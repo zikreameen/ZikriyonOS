@@ -350,13 +350,13 @@ fn cmd_help() {
     out!("  clear             clear the screen\n");
     out!("  uname             print kernel information\n");
     out!("  hostname [NAME]   print or set the hostname (updates the prompt)\n");
-    out!("  ls [dir]          list directory contents\n");
+    out!("  ls [dir|glob]     list directory contents (* and ? patterns work)\n");
     out!("  cat FILE          print a file\n");
     out!("  echo ...          print arguments\n");
     out!("  pwd               print working directory\n");
     out!("  cd [dir]          change directory\n");
-    out!("  mkdir DIR         create a directory\n");
-    out!("  rm PATH           remove a file or empty directory\n");
+    out!("  mkdir [-p] DIR    create a directory (with -p: parents too)\n");
+    out!("  rm [-r] PATH      remove a file or directory (with -r: whole tree)\n");
     out!("  touch FILE        create an empty file (or update it)\n");
     out!("  cp [-r] SRC DST   copy a file (with -r: a directory tree)\n");
     out!("  mv SRC DST        rename / move a file\n");
@@ -375,6 +375,9 @@ fn cmd_help() {
     out!("  head [-n N] FILE  print the first N lines (default 10)\n");
     out!("  tail [-n N] FILE  print the last N lines (default 10)\n");
     out!("  wc FILE           count lines, words and bytes\n");
+    out!("  chmod MODE FILE   change permissions (MODE is octal, e.g. 755)\n");
+    out!("  df                show filesystem usage (statfs)\n");
+    out!("  sync              flush buffered filesystem data to disk\n");
     out!("  grep PATTERN FILE print the lines that contain PATTERN\n");
     out!("  sleep SECONDS     pause for a number of seconds\n");
     out!("  reboot            reboot the machine\n");
@@ -1286,6 +1289,20 @@ fn cmd_ps() {
 }
 
 fn cmd_ls(arg: Option<&str>) {
+    if let Some(a) = arg {
+        if has_glob(a) {
+            let (dir, pat) = split_glob(a);
+            let mut any = false;
+            glob_each(&dir, pat, |name| {
+                out!("{}  ", name);
+                any = true;
+            });
+            if any {
+                out!("\n");
+            }
+            return;
+        }
+    }
     let p = match arg {
         Some(a) => resolve(a),
         None => PathBuf::from("."),
@@ -1375,14 +1392,44 @@ fn cmd_cd(arg: Option<&str>) {
     }
 }
 
-fn cmd_mkdir(arg: Option<&str>) {
-    let a = match arg {
+fn cmd_mkdir(arg: Option<&str>, arg2: Option<&str>) {
+    let (parents, a) = if arg == Some("-p") {
+        (true, arg2)
+    } else {
+        (false, arg)
+    };
+    let a = match a {
         Some(a) => a,
         None => {
-            out!("mkdir: missing operand\n");
+            out!("usage: mkdir [-p] DIR\n");
             return;
         }
     };
+    if parents {
+        // create every prefix of the path ("/mnt/a/b/c")
+        let mut cur = PathBuf::new();
+        for (i, part) in a.split('/').enumerate() {
+            if i == 0 && a.starts_with('/') {
+                cur.push("/");
+                continue;
+            }
+            if part.is_empty() {
+                continue;
+            }
+            cur.push(part);
+            cur.push("/");
+            let mut d = PathBuf::new();
+            let s = cur.as_str();
+            d.push(s.trim_end_matches('/'));
+            if d.len == 0 {
+                continue;
+            }
+            unsafe {
+                mkdir(d.as_ptr(), 0o755);
+            }
+        }
+        return;
+    }
     let p = resolve(a);
     let r = unsafe { mkdir(p.as_ptr(), 0o755) };
     if r < 0 {
@@ -1390,14 +1437,72 @@ fn cmd_mkdir(arg: Option<&str>) {
     }
 }
 
-fn cmd_rm(arg: Option<&str>) {
-    let a = match arg {
+fn cmd_rm(arg: Option<&str>, arg2: Option<&str>) {
+    let (recursive, a) = if arg == Some("-r") || arg == Some("-R") {
+        (true, arg2)
+    } else {
+        (false, arg)
+    };
+    let a = match a {
         Some(a) => a,
         None => {
-            out!("rm: missing operand\n");
+            out!("usage: rm [-r] PATH\n");
             return;
         }
     };
+    if has_glob(a) {
+        let (dir, pat) = split_glob(a);
+        let mut hits = 0usize;
+        let mut names: [u8; 1024] = [0; 1024];
+        let mut used = 0usize;
+        glob_each(&dir, pat, |name| {
+            // copy the name so we can rebuild the path afterwards
+            for &c in name.as_bytes() {
+                if used < names.len() - 1 {
+                    names[used] = c;
+                    used += 1;
+                }
+            }
+            names[used] = b'\n';
+            used += 1;
+            hits += 1;
+        });
+        if hits == 0 {
+            out!("rm: no match\n");
+            return;
+        }
+        // delete each matched name (names are newline separated)
+        let mut start = 0usize;
+        for i in 0..used {
+            if names[i] == b'\n' {
+                if let Ok(name) = core::str::from_utf8(&names[start..i]) {
+                    let mut full = PathBuf::from(dir.as_str());
+                    if dir.as_str() != "/" {
+                        full.push("/");
+                    }
+                    full.push(name);
+                    if recursive {
+                        remove_tree(full.as_str());
+                    } else {
+                        let mut r = unsafe { unlink(full.as_ptr()) };
+                        if r < 0 {
+                            r = unsafe { rmdir(full.as_ptr()) };
+                        }
+                        if r < 0 {
+                            out!("rm: {}: error {}\n", name, -r);
+                        }
+                    }
+                }
+                start = i + 1;
+            }
+        }
+        return;
+    }
+    if recursive {
+        let p = resolve(a);
+        remove_tree(p.as_str());
+        return;
+    }
     let p = resolve(a);
     let mut r = unsafe { unlink(p.as_ptr()) };
     if r < 0 {
@@ -1405,6 +1510,188 @@ fn cmd_rm(arg: Option<&str>) {
     }
     if r < 0 {
         out!("rm: {}: error {}\n", a, -r);
+    }
+}
+
+
+// ---------- v1.6.0: glob, recursive remove, df, chmod, sync ----------
+
+/// Simple glob matcher: '*' = any run of characters, '?' = one character.
+fn glob_match(pat: &[u8], name: &[u8]) -> bool {
+    if pat.is_empty() {
+        return name.is_empty();
+    }
+    match pat[0] {
+        b'*' => {
+            let mut i = 0usize;
+            loop {
+                if glob_match(&pat[1..], &name[i..]) {
+                    return true;
+                }
+                if i >= name.len() {
+                    return false;
+                }
+                i += 1;
+            }
+        }
+        b'?' => !name.is_empty() && glob_match(&pat[1..], &name[1..]),
+        c => !name.is_empty() && name[0] == c && glob_match(&pat[1..], &name[1..]),
+    }
+}
+
+fn has_glob(s: &str) -> bool {
+    s.bytes().any(|c| c == b'*' || c == b'?')
+}
+
+/// Split "/mnt/*.txt" into ("/mnt", "*.txt"); "*.txt" -> (".", "*.txt").
+fn split_glob(pattern: &str) -> (PathBuf, &str) {
+    match pattern.rfind('/') {
+        Some(0) => (PathBuf::from("/"), &pattern[1..]),
+        Some(i) => {
+            let mut d = PathBuf::new();
+            d.push(&pattern[..i]);
+            (d, &pattern[i + 1..])
+        }
+        None => (PathBuf::from("."), pattern),
+    }
+}
+
+/// List the entries of DIR that match PAT (no trailing newline handling here).
+fn glob_each(dir: &PathBuf, pat: &str, mut f: impl FnMut(&str)) {
+    let fd = unsafe { openat(dir.as_ptr(), O_RDONLY | O_DIRECTORY, 0) };
+    if fd < 0 {
+        out!("ls: cannot open '{}': error {}\n", dir.as_str(), -fd);
+        return;
+    }
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = unsafe { getdents64(fd, buf.as_mut_ptr(), buf.len()) };
+        if n <= 0 {
+            break;
+        }
+        let mut off = 0usize;
+        while off < n as usize {
+            let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
+            let name_b = &buf[off + 19..off + reclen];
+            let mut nl = 0;
+            while nl < name_b.len() && name_b[nl] != 0 {
+                nl += 1;
+            }
+            if let Ok(name) = core::str::from_utf8(&name_b[..nl]) {
+                if name != "." && name != ".." && glob_match(pat.as_bytes(), name.as_bytes()) {
+                    f(name);
+                }
+            }
+            off += reclen;
+        }
+    }
+    unsafe {
+        close(fd);
+    }
+}
+
+/// Delete a directory tree (rm -r).
+fn remove_tree(path: &str) {
+    let p = PathBuf::from(path);
+    let fd = unsafe { openat(p.as_ptr(), O_RDONLY | O_DIRECTORY, 0) };
+    if fd >= 0 {
+        let mut buf = [0u8; 4096];
+        loop {
+            let n = unsafe { getdents64(fd, buf.as_mut_ptr(), buf.len()) };
+            if n <= 0 {
+                break;
+            }
+            let mut off = 0usize;
+            while off < n as usize {
+                let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
+                let dtype = buf[off + 18];
+                let name_b = &buf[off + 19..off + reclen];
+                let mut nl = 0;
+                while nl < name_b.len() && name_b[nl] != 0 {
+                    nl += 1;
+                }
+                if let Ok(name) = core::str::from_utf8(&name_b[..nl]) {
+                    if name != "." && name != ".." {
+                        let mut cp = PathBuf::from(path);
+                        cp.push("/");
+                        cp.push(name);
+                        if dtype == 4 {
+                            remove_tree(cp.as_str());
+                        } else {
+                            unsafe {
+                                unlink(cp.as_ptr());
+                            }
+                        }
+                    }
+                }
+                off += reclen;
+            }
+        }
+        unsafe {
+            close(fd);
+        }
+    }
+    unsafe {
+        rmdir(p.as_ptr());
+    }
+}
+
+fn cmd_chmod(mode: Option<&str>, file: Option<&str>) {
+    let (m, f) = match (mode, file) {
+        (Some(m), Some(f)) => (m, f),
+        _ => {
+            out!("usage: chmod MODE FILE   (MODE is octal, e.g. 755)\n");
+            return;
+        }
+    };
+    let bits = match usize::from_str_radix(m, 8) {
+        Ok(v) => v,
+        Err(_) => {
+            out!("chmod: invalid mode '{}'\n", m);
+            return;
+        }
+    };
+    let p = resolve(f);
+    let r = unsafe { chmod(p.as_ptr(), bits) };
+    if r < 0 {
+        out!("chmod: {}: error {}\n", f, -r);
+    }
+}
+
+/// `df` — statfs(2) on every mount point in /proc/mounts.
+fn cmd_df() {
+    let mut buf = [0u8; 8192];
+    let n = read_file("/proc/mounts", &mut buf);
+    if n <= 0 {
+        out!("df: cannot read /proc/mounts (error {})\n", -n);
+        return;
+    }
+    out!("FILESYSTEM       MOUNTPOINT      SIZE   USED   AVAIL\n");
+    for line in core::str::from_utf8(&buf[..n as usize]).unwrap_or("").lines() {
+        let mut it = line.split_whitespace();
+        let dev = it.next().unwrap_or("-");
+        let mnt = it.next().unwrap_or("-");
+        let mut mp = PathBuf::from(mnt);
+        let mut st = [0u8; 128];
+        let r = unsafe { statfs(mp.as_ptr(), st.as_mut_ptr()) };
+        if r < 0 {
+            continue;
+        }
+        let bsize = u64::from_le_bytes([st[8], st[9], st[10], st[11], st[12], st[13], st[14], st[15]]);
+        let blocks = u64::from_le_bytes([st[16], st[17], st[18], st[19], st[20], st[21], st[22], st[23]]);
+        let bfree = u64::from_le_bytes([st[24], st[25], st[26], st[27], st[28], st[29], st[30], st[31]]);
+        let bavail = u64::from_le_bytes([st[32], st[33], st[34], st[35], st[36], st[37], st[38], st[39]]);
+        let total = blocks * bsize / (1024 * 1024);
+        let used = (blocks - bfree) * bsize / (1024 * 1024);
+        let avail = bavail * bsize / (1024 * 1024);
+        out!("{:<16} {:<14} {:>5}M {:>5}M {:>5}M\n", dev, mnt, total, used, avail);
+        let _ = &mut mp;
+    }
+}
+
+fn cmd_sync() {
+    unsafe {
+        sync();
     }
 }
 
@@ -1487,8 +1774,8 @@ pub fn run(line: &str) {
         }
         "pwd" => cmd_pwd(),
         "cd" => cmd_cd(arg),
-        "mkdir" => cmd_mkdir(arg),
-        "rm" => cmd_rm(arg),
+        "mkdir" => cmd_mkdir(arg, arg2),
+        "rm" => cmd_rm(arg, arg2),
         "mount" => {
             if arg.is_some() {
                 cmd_mount_op(arg, arg2, arg3)
@@ -1497,6 +1784,9 @@ pub fn run(line: &str) {
             }
         }
         "umount" => cmd_umount(arg),
+        "chmod" => cmd_chmod(arg, arg2),
+        "df" => cmd_df(),
+        "sync" => cmd_sync(),
         "touch" => cmd_touch(arg),
         "cp" => cmd_cp(arg, arg2, arg3),
         "mv" => cmd_mv(arg, arg2),
