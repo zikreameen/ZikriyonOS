@@ -1,0 +1,257 @@
+//! Raw x86_64 Linux syscalls for ZikriyonOS userland.
+//! No libc: every call is an inline `syscall` instruction.
+
+use core::arch::asm;
+
+pub const AT_FDCWD: isize = -100;
+pub const O_RDONLY: usize = 0;
+pub const O_WRONLY: usize = 1;
+pub const O_RDWR: usize = 2;
+pub const O_CREAT: usize = 0o100;
+pub const O_TRUNC: usize = 0o1000;
+pub const O_DIRECTORY: usize = 0o200000;
+pub const S_IFMT: u32 = 0o170000;
+pub const S_IFDIR: u32 = 0o040000;
+
+#[inline(always)]
+unsafe fn syscall6(nr: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5: usize, a6: usize) -> isize {
+    let ret: isize;
+    asm!(
+        "syscall",
+        inlateout("rax") nr as isize => ret,
+        in("rdi") a1,
+        in("rsi") a2,
+        in("rdx") a3,
+        in("r10") a4,
+        in("r8") a5,
+        in("r9") a6,
+        lateout("rcx") _,
+        lateout("r11") _,
+        options(nostack)
+    );
+    ret
+}
+
+#[inline(always)]
+pub unsafe fn syscall3(nr: usize, a1: usize, a2: usize, a3: usize) -> isize {
+    syscall6(nr, a1, a2, a3, 0, 0, 0)
+}
+
+#[inline(always)]
+pub unsafe fn syscall2(nr: usize, a1: usize, a2: usize) -> isize {
+    syscall6(nr, a1, a2, 0, 0, 0, 0)
+}
+
+#[inline(always)]
+pub unsafe fn syscall1(nr: usize, a1: usize) -> isize {
+    syscall6(nr, a1, 0, 0, 0, 0, 0)
+}
+
+#[inline(always)]
+pub unsafe fn syscall0(nr: usize) -> isize {
+    syscall6(nr, 0, 0, 0, 0, 0, 0)
+}
+
+// ---- syscall numbers (x86_64) ----
+pub const SYS_READ: usize = 0;
+pub const SYS_WRITE: usize = 1;
+pub const SYS_OPENAT: usize = 257;
+pub const SYS_CLOSE: usize = 3;
+pub const SYS_GETCWD: usize = 79;
+pub const SYS_CHDIR: usize = 80;
+pub const SYS_MKDIR: usize = 83;
+pub const SYS_UNLINK: usize = 87;
+pub const SYS_RMDIR: usize = 84;
+pub const SYS_UNAME: usize = 63;
+pub const SYS_GETDENTS64: usize = 217;
+pub const SYS_MOUNT: usize = 165;
+pub const SYS_REBOOT: usize = 169;
+pub const SYS_EXIT_GROUP: usize = 231;
+pub const SYS_SYNC: usize = 162;
+pub const SYS_GETPID: usize = 39;
+pub const SYS_UMOUNT2: usize = 166;
+
+pub unsafe fn write(fd: isize, buf: *const u8, len: usize) -> isize {
+    syscall3(SYS_WRITE, fd as usize, buf as usize, len)
+}
+
+pub unsafe fn read(fd: isize, buf: *mut u8, len: usize) -> isize {
+    syscall3(SYS_READ, fd as usize, buf as usize, len)
+}
+
+pub unsafe fn openat(path: *const u8, flags: usize, mode: usize) -> isize {
+    syscall6(SYS_OPENAT, AT_FDCWD as usize, path as usize, flags, mode, 0, 0)
+}
+
+pub unsafe fn close(fd: isize) -> isize {
+    syscall1(SYS_CLOSE, fd as usize)
+}
+
+pub unsafe fn chdir(path: *const u8) -> isize {
+    syscall1(SYS_CHDIR, path as usize)
+}
+
+pub unsafe fn getcwd(buf: *mut u8, len: usize) -> isize {
+    syscall2(SYS_GETCWD, buf as usize, len)
+}
+
+pub unsafe fn mkdir(path: *const u8, mode: usize) -> isize {
+    syscall2(SYS_MKDIR, path as usize, mode)
+}
+
+pub unsafe fn unlink(path: *const u8) -> isize {
+    syscall1(SYS_UNLINK, path as usize)
+}
+
+pub unsafe fn rmdir(path: *const u8) -> isize {
+    syscall1(SYS_RMDIR, path as usize)
+}
+
+pub unsafe fn getdents64(fd: isize, buf: *mut u8, len: usize) -> isize {
+    syscall3(SYS_GETDENTS64, fd as usize, buf as usize, len)
+}
+
+pub unsafe fn mount(src: *const u8, tgt: *const u8, fstype: *const u8, flags: usize, data: *const u8) -> isize {
+    syscall6(SYS_MOUNT, src as usize, tgt as usize, fstype as usize, flags, data as usize, 0)
+}
+
+pub unsafe fn umount2(tgt: *const u8, flags: usize) -> isize {
+    syscall2(SYS_UMOUNT2, tgt as usize, flags)
+}
+
+pub unsafe fn sync() {
+    syscall0(SYS_SYNC);
+}
+
+pub unsafe fn reboot(cmd: usize) -> isize {
+    // LINUX_REBOOT_MAGIC1 / MAGIC2 / RB_* commands
+    syscall6(SYS_REBOOT, 0xfee1dead, 672274793, cmd, 0, 0, 0)
+}
+
+pub unsafe fn exit_group(code: i32) -> ! {
+    syscall1(SYS_EXIT_GROUP, code as usize);
+    loop {
+        core::hint::spin_loop();
+    }
+}
+
+pub unsafe fn getpid() -> isize {
+    syscall0(SYS_GETPID)
+}
+
+// Linux reboot command codes
+pub const RB_AUTOBOOT: usize = 0x01234567;
+pub const RB_HALT_SYSTEM: usize = 0xcdef0123;
+pub const RB_POWER_OFF: usize = 0x4321fedc;
+
+// ---- uname ----
+#[repr(C)]
+pub struct Utsname {
+    pub sysname: [u8; 65],
+    pub nodename: [u8; 65],
+    pub release: [u8; 65],
+    pub version: [u8; 65],
+    pub machine: [u8; 65],
+    pub domainname: [u8; 65],
+}
+
+pub fn uname() -> Utsname {
+    let mut u = Utsname {
+        sysname: [0; 65],
+        nodename: [0; 65],
+        release: [0; 65],
+        version: [0; 65],
+        machine: [0; 65],
+        domainname: [0; 65],
+    };
+    unsafe {
+        syscall1(SYS_UNAME, &mut u as *mut Utsname as usize);
+    }
+    u
+}
+
+/// Return a `&str` view of a NUL-terminated utsname field.
+pub fn cstr(field: &[u8; 65]) -> &str {
+    let mut n = 0usize;
+    while n < field.len() && field[n] != 0 {
+        n += 1;
+    }
+    core::str::from_utf8(&field[..n]).unwrap_or("")
+}
+
+/// NUL-terminate a byte buffer holding a path.
+pub fn cpath(buf: &mut [u8]) -> &[u8] {
+    if buf.is_empty() {
+        return buf;
+    }
+    let last = buf.len() - 1;
+    buf[last] = 0;
+    &buf[..]
+}
+
+// ---- compiler intrinsics required by no_std ----
+#[no_mangle]
+pub unsafe extern "C" fn memcpy(dst: *mut u8, src: *const u8, n: usize) -> *mut u8 {
+    let mut i = 0;
+    while i < n {
+        *dst.add(i) = *src.add(i);
+        i += 1;
+    }
+    dst
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn memmove(dst: *mut u8, src: *const u8, n: usize) -> *mut u8 {
+    if (dst as usize) < (src as usize) {
+        let mut i = 0;
+        while i < n {
+            *dst.add(i) = *src.add(i);
+            i += 1;
+        }
+    } else {
+        let mut i = n;
+        while i > 0 {
+            i -= 1;
+            *dst.add(i) = *src.add(i);
+        }
+    }
+    dst
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn memset(dst: *mut u8, c: i32, n: usize) -> *mut u8 {
+    let mut i = 0;
+    while i < n {
+        *dst.add(i) = c as u8;
+        i += 1;
+    }
+    dst
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn memcmp(a: *const u8, b: *const u8, n: usize) -> i32 {
+    let mut i = 0;
+    while i < n {
+        let x = *a.add(i);
+        let y = *b.add(i);
+        if x != y {
+            return x as i32 - y as i32;
+        }
+        i += 1;
+    }
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bcmp(a: *const u8, b: *const u8, n: usize) -> i32 {
+    memcmp(a, b, n)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn strlen(s: *const u8) -> usize {
+    let mut n = 0;
+    while *s.add(n) != 0 {
+        n += 1;
+    }
+    n
+}

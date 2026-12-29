@@ -1,0 +1,128 @@
+# ZikriyonOS
+
+A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** kernel.
+
+- **OS name:** ZikriyonOS
+- **Kernel brand:** ZIKOS (`CONFIG_LOCALVERSION="-ZIKOS"`)
+- **Kernel:** Linux 7.3.11 LTS (x86_64), built from source
+- **Userland:** Rust PID 1 `zik-init` + built-in shell `zik-sh` — **no BusyBox, no libc**
+- **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
+
+```
+  ZikriyonOS 1.0  —  Kernel: ZIKOS
+  Linux 7.3.11-ZIKOS x86_64
+  PID 1: zik-init (Rust, static, no BusyBox)
+```
+
+## Repository layout
+
+```
+kernel/
+  zikos_defconfig              # ZIKOS kernel configuration (x86_64 defconfig + desktop/laptop support)
+  patches/0001-zikos-boot-logo.patch   # swaps the Linux boot logo for the ZIKOS 80x80 CLUT224 logo
+  assets/logo_zikos.ppm        # the ZIKOS logo source (plain PPM, 80x80)
+userland/
+  Cargo.toml                   # zik-init crate (#![no_std], no dependencies)
+  .cargo/config.toml           # static freestanding link flags (-nostdlib -static)
+  src/main.rs                  # PID 1: mounts /proc /sys /dev, banner, runs zik-sh
+  src/shell.rs                 # zik-sh: help, clear, uname, ls, cat, echo, pwd, cd, mkdir, rm, reboot, poweroff, exit
+  src/sys.rs                   # raw x86_64 syscall wrappers (inline asm, no libc)
+initramfs/
+  os-release                   # /etc/os-release (NAME="ZikriyonOS", ID=zikriyonos, ...)
+  build-initramfs.sh           # packs /init + /etc/os-release into initramfs.cpio.gz
+scripts/
+  build-kernel.sh              # fetch Linux LTS, apply ZIKOS patch, build bzImage
+  build-userland.sh            # build zik-init (static) and install it as initramfs/init
+  pack-iso.sh                  # optional bootable ISO (BIOS + UEFI)
+  test-qemu.sh                 # headless QEMU boot test with banner/prompt checks
+README.md
+.gitignore
+```
+
+## What "ZIKOS" branding does (and does not) change
+
+Only safe, user-visible branding — **no global search/replace of `linux` in kernel source or headers**:
+
+1. `CONFIG_LOCALVERSION="-ZIKOS"` → `uname -r` reports `7.3.11-ZIKOS`.
+2. `drivers/video/logo/logo_linux_clut224.ppm` is replaced by the ZIKOS 80x80 logo (via the patch).
+3. `/etc/os-release` in the initramfs: `NAME="ZikriyonOS"`, `ID=zikriyonos`,
+   `PRETTY_NAME="ZikriyonOS (ZIKOS Kernel)"`.
+4. The boot/init banner printed by `zik-init`.
+
+## Build
+
+Requirements on the build machine: `gcc`, `make`, `flex`, `bison`, `bc`, `libelf-dev`,
+`libssl-dev`, `cpio`, `gzip`, `curl`, `rustc`/`cargo`, and `qemu-system-x86_64` for the test.
+
+```bash
+# 1. Build the Rust userland (static, no libc) -> initramfs/init
+scripts/build-userland.sh
+
+# 2. Pack the initramfs
+initramfs/build-initramfs.sh
+
+# 3. Fetch + configure + build the ZIKOS kernel -> build/linux/arch/x86/boot/bzImage
+scripts/build-kernel.sh
+
+# 4. Boot it headless in QEMU
+scripts/test-qemu.sh
+```
+
+`build-kernel.sh` downloads the Linux 7.3.y LTS tarball (~270 MB), applies
+`kernel/patches/0001-zikos-boot-logo.patch`, copies `kernel/zikos_defconfig` to `.config`,
+runs `make olddefconfig` and builds `bzImage`.
+
+## Kernel configuration highlights (`kernel/zikos_defconfig`)
+
+| Area | Options |
+|---|---|
+| Brand | `LOCALVERSION="-ZIKOS"`, `LOGO=y`, `LOGO_LINUX_CLUT224=y` |
+| Storage / FS | `BLK_DEV_NVME`, `SATA_AHCI`, `USB_STORAGE`, `EXT4_FS`, `BTRFS_FS`, `VFAT_FS`, `DEVTMPFS`, `DEVTMPFS_MOUNT`, `PROC_FS`, `SYSFS` |
+| Boot / UEFI | `EFI`, `EFI_STUB`, `FB_EFI`, `FRAMEBUFFER_CONSOLE` |
+| Graphics | `DRM`, `DRM_I915`, `DRM_AMDGPU`, `DRM_SIMPLEDRM` |
+| Input / USB | `USB_XHCI_HCD`, `USB_EHCI_HCD`, `HID_GENERIC`, `INPUT_EVDEV`, `SERIO_I8042` |
+| Power / ACPI | `ACPI`, `ACPI_BATTERY`, `ACPI_AC`, `CPU_FREQ` |
+| Networking | `NET`, `INET`, `ETHERNET`, `CFG80211`, `MAC80211`, `WLAN`, `E1000E`, `R8169`, `IWLWIFI`, `ATH9K`, `RTW88` |
+| Audio | `SOUND`, `SND`, `SND_HDA_INTEL` |
+
+All drivers are built in (`=y`), so a single `bzImage` boots without any module tree.
+
+## zik-sh built-in commands
+
+`help`, `clear`, `uname`, `ls`, `cat`, `echo`, `pwd`, `cd`, `mkdir`, `rm`, `reboot`,
+`poweroff`, `exit`. Prompt: `zikriyon@ZIKOS:~$`.
+
+## Boot in QEMU
+
+```bash
+qemu-system-x86_64 -kernel build/linux/arch/x86/boot/bzImage \
+  -initrd initramfs/initramfs.cpio.gz -append "console=ttyS0" -nographic -m 512M
+```
+
+You should see the ZikriyonOS banner and the `zikriyon@ZIKOS:~$` prompt, with no kernel panic.
+
+## Testing on real hardware (Ventoy USB)
+
+1. Copy the two artifacts onto your Ventoy USB stick (exFAT/NTFS partition):
+   - `bzImage` — the ZIKOS kernel
+   - `initramfs.cpio.gz` — the Rust initramfs
+2. In Ventoy, press **F2 (Boot in wimboot / grub mode)** or use a GRUB entry:
+
+   ```
+   linux /bzImage console=tty0 console=ttyS0,115200
+   initrd /initramfs.cpio.gz
+   ```
+
+   Or boot from the GRUB shell: `linux (hd0,gpt1)/bzImage` then `initrd (hd0,gpt1)/initramfs.cpio.gz`
+   then `boot`.
+3. For UEFI machines the kernel has `EFI_STUB=y`, so it can also be booted directly
+   (`\bzImage` via EFI shell or `efibootmgr`).
+4. Serial console (115200 8N1) shows the same banner/prompt when `console=ttyS0` is in the command line.
+
+## Notes
+
+- The Rust userland is `#![no_std]` and calls the kernel through raw `syscall`
+  instructions, so the binary is a static ELF with no interpreter and no libc.
+  If the `x86_64-unknown-linux-musl` rust target is installed the build script
+  uses it; otherwise the host target still produces the same static, freestanding ELF.
+- No build artifacts (`build/`, `bzImage`, `initramfs.cpio.gz`, `target/`) are committed.

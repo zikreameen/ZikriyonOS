@@ -1,0 +1,15 @@
+# Build outputs — never commit
+build/
+linux-*/
+*.tar.xz
+*.tar.gz
+*.iso
+bzImage
+vmlinuz
+initramfs.cpio.gz
+initramfs/init
+target/
+
+# Editor / OS noise
+*.swp
+.DS_Store

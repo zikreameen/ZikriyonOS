@@ -1,0 +1,17 @@
+[package]
+name = "zik-init"
+version = "1.0.0"
+edition = "2021"
+description = "ZikriyonOS PID 1 init and zik-sh shell (no_std, no libc, no BusyBox)"
+license = "MIT"
+
+[[bin]]
+name = "zik-init"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

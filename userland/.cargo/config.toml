@@ -1,0 +1,9 @@
+[build]
+# Static, freestanding build: no crt, no libc, no interpreter.
+rustflags = [
+  "-C", "panic=abort",
+  "-C", "relocation-model=static",
+  "-C", "link-arg=-nostdlib",
+  "-C", "link-arg=-static",
+  "-C", "link-arg=-Wl,--build-id=none",
+]
