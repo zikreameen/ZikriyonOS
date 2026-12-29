@@ -196,7 +196,7 @@ fn banner() {
     put("\n");
     put(BANNER_ART);
     put("\n");
-    out!("  ZikriyonOS 1.20.0  —  Kernel: ZIKOS\n");
+    out!("  ZikriyonOS 1.21.0  —  Kernel: ZIKOS\n");
     out!("  Linux {} {} {}\n", cstr(&u.release), cstr(&u.machine), cstr(&u.sysname));
     out!("  PID 1: zik-init (Rust, static, no BusyBox)\n");
     put("  Type 'help' for the built-in commands.\n\n");
@@ -341,6 +341,7 @@ pub extern "C" fn zik_start() -> ! {
     set_default_hostname();
     banner();
     run_rc();
+    shell::boot_persist();
 
     let mut line = [0u8; 1024];
     let mut eof_count = 0u32;

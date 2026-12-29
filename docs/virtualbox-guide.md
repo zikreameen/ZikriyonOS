@@ -480,6 +480,20 @@ cat /etc/passwd        # name:hash:uid:gid:home
 Passwords are stored as an FNV-1a 64-bit hash (hex) in `/etc/passwd` — enough for a
 terminal OS milestone, not a secure KDF. The password prompt does not echo.
 
+## 5.20 v1.21.0 — persistence (disk se /etc load)
+
+```
+mkfs /dev/sda ext2              # ya: mkfs /dev/sda      (FAT16)
+mount /dev/sda /mnt ext4
+persist                         # /etc/passwd, /etc/zikrc, /etc/resolv.conf -> /mnt/etc
+poweroff
+```
+
+Agla boot: zik-init pehla mountable disk (ext4/vfat) dhoondh ke /mnt pe mount karta hai,
+`/mnt/etc/passwd` ko `/etc/passwd` me restore karta hai aur `/mnt/etc/zikrc` chalata hai —
+matlab `passwd` se badla password reboot ke baad bhi rehta hai. `restore` se aaj hi wapas
+load kar sakte ho.
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |

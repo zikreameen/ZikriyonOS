@@ -862,6 +862,8 @@ fn cmd_help() {
     out!("  source FILE       run a script file\n");
     out!("  whoami | id | users   current user, uid/gid, /etc/passwd users\n");
     out!("  login [USER] | su USER | passwd   log in / switch user / change password\n");
+    out!("  persist           save /etc (passwd, zikrc, resolv.conf) to the disk at /mnt\n");
+    out!("  restore           copy /mnt/etc back into /etc now\n");
     out!("  zikfetch          show ZikriyonOS system info\n");
     out!("  ls -R [dir]       recursive directory listing\n");
     out!("  find PATTERN [DIR]  find files by name (glob * and ?)\n");
@@ -3661,7 +3663,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 1.20.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 1.21.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -4229,6 +4231,183 @@ fn cmd_alias_line(rest: &str) {
 
 /// Run one line: handles pipes (`cmd1 | cmd2 ...`, up to 4 stages) by writing each
 /// stage's output to a temp file and giving that path to the next stage.
+// ---------- v1.21.0: persistence — boot-time disk mount, persistent /etc ----------
+
+/// Call F for every block device name in /sys/block (skips loop*, sr*, ram*, zram*).
+fn for_each_block(mut f: impl FnMut(&str)) {
+    let fd = unsafe { openat(b"/sys/block\0".as_ptr(), O_RDONLY | O_DIRECTORY, 0) };
+    if fd < 0 {
+        return;
+    }
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = unsafe { getdents64(fd, buf.as_mut_ptr(), buf.len()) };
+        if n <= 0 {
+            break;
+        }
+        let mut off = 0usize;
+        while off < n as usize {
+            let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
+            let name_ptr = &buf[off + 19..off + reclen];
+            let mut nl = 0;
+            while nl < name_ptr.len() && name_ptr[nl] != 0 {
+                nl += 1;
+            }
+            if let Ok(name) = core::str::from_utf8(&name_ptr[..nl]) {
+                if name != "." && name != ".." && !name.starts_with("loop") && !name.starts_with("sr") && !name.starts_with("ram") && !name.starts_with("zram") {
+                    f(name);
+                }
+            }
+            off += reclen;
+        }
+    }
+    unsafe {
+        close(fd);
+    }
+}
+
+fn is_mounted(mnt: &str) -> bool {
+    let mut buf = [0u8; 8192];
+    let n = read_file("/proc/mounts", &mut buf);
+    if n <= 0 {
+        return false;
+    }
+    let text = core::str::from_utf8(&buf[..n as usize]).unwrap_or("");
+    for line in text.lines() {
+        let mut it = line.split_whitespace();
+        let _dev = it.next();
+        if it.next() == Some(mnt) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Mount /dev/NAME on /mnt, trying ext4 then vfat. Returns true on success.
+fn try_mount_mnt(name: &str) -> bool {
+    let mut dev = PathBuf::from("/dev/");
+    dev.push(name);
+    let mnt = PathBuf::from("/mnt");
+    for fst in ["ext4", "vfat"] {
+        let mut fb = [0u8; 8];
+        let b = fst.as_bytes();
+        let mut i = 0;
+        while i < b.len() && i < 7 {
+            fb[i] = b[i];
+            i += 1;
+        }
+        fb[i] = 0;
+        let r = unsafe { mount(dev.as_ptr(), mnt.as_ptr(), fb.as_ptr(), 0, core::ptr::null()) };
+        if r == 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// Read a file from the persistent disk and copy it to /etc (boot-time restore).
+fn restore_etc_file(name: &str) {
+    let mut src = PathBuf::from("/mnt/etc/");
+    src.push(name);
+    let mut dst = PathBuf::from("/etc/");
+    dst.push(name);
+    let n = copy_one(src.as_str(), dst.as_str());
+    if n >= 0 {
+        out!("zik-init: restored /etc/{} from disk ({} bytes)\n", name, n);
+    }
+}
+
+/// Called by zik-init after /etc/zikrc: find the first disk that mounts at /mnt and
+/// load the persistent /etc from it (passwd, zikrc).
+pub fn boot_persist() {
+    if is_mounted("/mnt") {
+        return;
+    }
+    let mut mounted_name = [0u8; 16];
+    let mut mlen = 0usize;
+    for_each_block(|name| {
+        if mlen == 0 && try_mount_mnt(name) {
+            let b = name.as_bytes();
+            let n = if b.len() > 15 { 15 } else { b.len() };
+            mounted_name[..n].copy_from_slice(&b[..n]);
+            mlen = n;
+        }
+    });
+    if mlen == 0 {
+        return;
+    }
+    let dev = core::str::from_utf8(&mounted_name[..mlen]).unwrap_or("?");
+    out!("zik-init: persistent disk /dev/{} mounted at /mnt\n", dev);
+    // restore /etc files that exist on the disk
+    let mut chk = PathBuf::from("/mnt/etc/passwd");
+    let mut b = [0u8; 8];
+    let f = unsafe { openat(chk.as_ptr(), O_RDONLY, 0) };
+    if f >= 0 {
+        unsafe { close(f) };
+        restore_etc_file("passwd");
+    }
+    let _ = &mut b;
+    // run the disk's zikrc (if present) after the initramfs one
+    let mut z = PathBuf::from("/mnt/etc/zikrc");
+    let mut zb = [0u8; 2048];
+    let zn = read_file(z.as_str(), &mut zb);
+    if zn > 0 {
+        let text = core::str::from_utf8(&zb[..zn as usize]).unwrap_or("");
+        for line in text.lines() {
+            let l = line.trim();
+            if l.is_empty() || l.starts_with('#') {
+                continue;
+            }
+            run(l);
+        }
+        out!("zik-init: ran /mnt/etc/zikrc from disk\n");
+    }
+}
+
+/// `persist` — copy /etc (passwd, zikrc, resolv.conf) to the mounted disk at /mnt/etc.
+fn cmd_persist() {
+    if !is_mounted("/mnt") {
+        out!("persist: /mnt is not mounted — mount a disk first (e.g. mount /dev/vda /mnt)\n");
+        set_status(1);
+        return;
+    }
+    let e = PathBuf::from("/mnt/etc");
+    unsafe {
+        mkdir(e.as_ptr(), 0o755);
+    }
+    let files = ["passwd", "zikrc", "resolv.conf"];
+    let mut ok = 0;
+    for f in files {
+        let mut src = PathBuf::from("/etc/");
+        src.push(f);
+        let mut dst = PathBuf::from("/mnt/etc/");
+        dst.push(f);
+        let n = copy_one(src.as_str(), dst.as_str());
+        if n >= 0 {
+            ok += 1;
+            out!("  saved /etc/{} -> /mnt/etc/{} ({} bytes)\n", f, f, n);
+        } else {
+            out!("  persist: /etc/{}: error {}\n", f, -n);
+        }
+    }
+    unsafe {
+        sync();
+    }
+    out!("persist: {} files saved to /mnt/etc — they load on the next boot\n", ok);
+}
+
+/// `restore` — copy /mnt/etc files back into /etc now.
+fn cmd_restore() {
+    if !is_mounted("/mnt") {
+        out!("restore: /mnt is not mounted\n");
+        set_status(1);
+        return;
+    }
+    for f in ["passwd", "zikrc", "resolv.conf"] {
+        restore_etc_file(f);
+    }
+}
+
 // ---------- v1.20.0: users — /etc/passwd, login, su, passwd, whoami, id ----------
 
 static mut CURRENT_USER: [u8; 32] = [0; 32];
@@ -4975,6 +5154,8 @@ fn run_simple(line: &str) {
         "login" => cmd_login(arg),
         "su" => cmd_su(arg),
         "passwd" => cmd_passwd(),
+        "persist" => cmd_persist(),
+        "restore" => cmd_restore(),
         "zikfetch" => cmd_zikfetch(),
         "find" => cmd_find(arg, arg2),
         "edit" => cmd_edit(arg),
