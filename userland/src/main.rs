@@ -164,17 +164,21 @@ fn set_default_hostname() {
     set_prompt_hostname(DEFAULT_HOSTNAME);
 }
 
+/// ZikriyonOS wordmark — figlet "standard" font, spells Z-i-k-r-i-y-o-n-O-S.
+const BANNER_ART: &str = r#" ______ _         _                    ___  ____
+|__  (_) | ___ __(_)_   _  ___  _ __  / _ \/ ___|
+  / /| | |/ / '__| | | | |/ _ \| '_ \| | | \___ \
+ / /_| |   <| |  | | |_| | (_) | | | | |_| |___) |
+/____|_|_|\_\_|  |_|\__, |\___/|_| |_|\___/|____/
+                    |___/
+"#;
+
 fn banner() {
     let u = uname();
     put("\n");
-    put("  ______ _ _    _          ____   ___  ____  \n");
-    put(" |__  /_(_) | _(_)_ __ _  _/ __ \\ / _ \\/ ___| \n");
-    put("   / /| | | |/ / | '__| || \\ | | | | | \\___ \\ \n");
-    put("  / /_| | |   <| | |  | || | |_| | |_| |___) |\n");
-    put(" /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
-    put("                        |__/                  \n");
+    put(BANNER_ART);
     put("\n");
-    out!("  ZikriyonOS 1.2.5  —  Kernel: ZIKOS\n");
+    out!("  ZikriyonOS 1.3.0  —  Kernel: ZIKOS\n");
     out!("  Linux {} {} {}\n", cstr(&u.release), cstr(&u.machine), cstr(&u.sysname));
     out!("  PID 1: zik-init (Rust, static, no BusyBox)\n");
     put("  Type 'help' for the built-in commands.\n\n");

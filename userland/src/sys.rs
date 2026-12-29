@@ -71,6 +71,7 @@ pub const SYS_MKNODAT: usize = 259;
 pub const SYS_DUP2: usize = 33;
 pub const SYS_FSTAT: usize = 5;
 pub const SYS_POLL: usize = 7;
+pub const SYS_CLOCK_GETTIME: usize = 228;
 pub const SYS_EXIT_GROUP: usize = 231;
 pub const SYS_SYNC: usize = 162;
 pub const SYS_GETPID: usize = 39;
@@ -185,6 +186,13 @@ pub struct PollFd {
 /// poll(2); timeout -1 = wait forever. events 1 = POLLIN.
 pub unsafe fn poll(fds: *mut PollFd, nfds: usize, timeout: i32) -> isize {
     syscall3(SYS_POLL, fds as usize, nfds, timeout as isize as usize)
+}
+
+/// clock_gettime(CLOCK_REALTIME = 0); returns seconds since the Unix epoch.
+pub unsafe fn realtime_secs() -> i64 {
+    let mut ts = Timespec { tv_sec: 0, tv_nsec: 0 };
+    syscall2(SYS_CLOCK_GETTIME, 0, &mut ts as *mut Timespec as usize);
+    ts.tv_sec
 }
 
 pub unsafe fn dup2(oldfd: isize, newfd: isize) -> isize {

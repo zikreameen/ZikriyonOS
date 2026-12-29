@@ -349,6 +349,8 @@ fn cmd_help() {
     out!("  ps                list running processes from /proc\n");
     out!("  lsblk             list block devices (/sys/block)\n");
     out!("  uptime            show uptime from /proc/uptime\n");
+    out!("  date              print the current UTC date and time\n");
+    out!("  sleep SECONDS     pause for a number of seconds\n");
     out!("  reboot            reboot the machine\n");
     out!("  poweroff          power off the machine\n");
     out!("  exit              stop zik-sh (halts the machine)\n");
@@ -582,6 +584,49 @@ fn cmd_uptime() {
     }
 }
 
+/// Days since 1970-01-01 -> (year, month, day); Howard Hinnant's civil_from_days.
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+fn cmd_date() {
+    let t = unsafe { realtime_secs() };
+    let days = t.div_euclid(86400);
+    let secs = t.rem_euclid(86400);
+    let (y, mo, d) = civil_from_days(days);
+    let hh = secs / 3600;
+    let mm = (secs % 3600) / 60;
+    let ss = secs % 60;
+    out!("{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC\n", y, mo, d, hh, mm, ss);
+}
+
+fn cmd_sleep(arg: Option<&str>) {
+    let n: u64 = match arg {
+        Some(a) => a.parse().unwrap_or(0),
+        None => 0,
+    };
+    if n == 0 {
+        out!("usage: sleep SECONDS\n");
+        return;
+    }
+    let mut left = n;
+    while left > 0 {
+        unsafe {
+            sleep_ms(1000);
+        }
+        left -= 1;
+    }
+}
+
 fn cmd_ps() {
     let fd = unsafe { openat(b"/proc\0".as_ptr(), O_RDONLY | O_DIRECTORY, 0) };
     if fd < 0 {
@@ -812,6 +857,8 @@ pub fn run(line: &str) {
         "ps" => cmd_ps(),
         "lsblk" => cmd_lsblk(),
         "uptime" => cmd_uptime(),
+        "date" => cmd_date(),
+        "sleep" => cmd_sleep(arg),
         "reboot" => cmd_reboot(),
         "poweroff" => cmd_poweroff(),
         "exit" => {

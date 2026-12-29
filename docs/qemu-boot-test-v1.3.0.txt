@@ -1,0 +1,54 @@
+# ZikriyonOS v1.3.0 — ISO boot in QEMU (BIOS, default GRUB entry)
+# qemu-system-x86_64 -cdrom ZikriyonOS-v1.3.0.iso -boot d -m 512M -nographic
+# kernel 7.3.11-ZIKOS #5 (new ZIKOS emblem logo), banner: figlet ZikriyonOS
+# commands: help, date, sleep 1, uptime, uname, poweroff
+
+ted entry will be executed automatically in 0s.                   Booting `ZikriyonOS 1.3.0 (ZIKOS kernel 7.3.11)'
+
+
+ ______ _         _                    ___  ____
+|__  (_) | ___ __(_)_   _  ___  _ __  / _ \/ ___|
+  / /| | |/ / '__| | | | |/ _ \| '_ \| | | \___ \
+ / /_| |   <| |  | | |_| | (_) | | | | |_| |___) |
+/____|_|_|\_\_|  |_|\__, |\___/|_| |_|\___/|____/
+                    |___/
+
+  ZikriyonOS 1.3.0  —  Kernel: ZIKOS
+  Linux 7.3.11-ZIKOS x86_64 Linux
+  PID 1: zik-init (Rust, static, no BusyBox)
+  Type 'help' for the built-in commands.
+
+zikriyon@ZIKOS:~$ help
+helpZikriyonOS zik-sh — built-in commands:
+  help              show this help
+  clear             clear the screen
+  uname             print kernel information
+  hostname [NAME]   print or set the hostname (updates the prompt)
+  ls [dir]          list directory contents
+  cat FILE          print a file
+  echo ...          print arguments
+  pwd               print working directory
+  cd [dir]          change directory
+  mkdir DIR         create a directory
+  rm PATH           remove a file or empty directory
+  mount             list mounted filesystems (/proc/mounts)
+  free              show memory usage (/proc/meminfo)
+  dmesg             show the kernel ring buffer
+  ps                list running processes from /proc
+  lsblk             list block devices (/sys/block)
+  uptime            show uptime from /proc/uptime
+  date              print the current UTC date and time
+  sleep SECONDS     pause for a number of seconds
+  reboot            reboot the machine
+  poweroff          power off the machine
+  exit              stop zik-sh (halts the machine)
+zikriyon@ZIKOS:~$ date
+date2026-12-29 13:13:19 UTC
+zikriyon@ZIKOS:~$ sleep 1
+sleep 1zikriyon@ZIKOS:~$ uptime
+uptimeup 0 days, 00:00:06   idle 3s
+zikriyon@ZIKOS:~$ uname
+unameLinux ZIKOS 7.3.11-ZIKOS #5 SMP PREEMPT_DYNAMIC Tue Dec 29 13:12:21 UTC 2026 x86_64
+zikriyon@ZIKOS:~$ poweroff
+poweroffZikriyonOS: powering off...
+[    9.035084] reboot: Power down
