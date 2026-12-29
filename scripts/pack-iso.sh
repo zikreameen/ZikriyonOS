@@ -10,7 +10,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-5.6.0}"
+VERSION="${1:-5.7.0}"
 KERNEL="$ROOT/build/linux/arch/x86/boot/bzImage"
 INITRD="$ROOT/initramfs/initramfs.cpio.gz"
 ISO="$ROOT/build/ZikriyonOS-v${VERSION}.iso"
@@ -89,7 +89,10 @@ else
   BIOS_ISO="$ROOT/build/bios-only.iso"
   FULL="$ROOT/build/iso-full"
   grub-mkrescue -d "$GRUB_DIR/i386-pc" -o "$BIOS_ISO" "$STAGE" -- -volid ZIKRIYONOS
+  # part_msdos/part_gpt: without them GRUB only sees (hd0) and cannot find a
+  # partitioned ESP (installed disk) — the search for /boot/bzImage would fail.
   grub-mkstandalone -d "$GRUB_DIR/x86_64-efi" -O x86_64-efi \
+    --modules="part_msdos part_gpt" \
     -o "$STAGE/EFI/BOOT/BOOTX64.EFI" \
     "boot/grub/grub.cfg=$STAGE/boot/grub/grub.cfg"
   # The El Torito EFI boot image must be a FAT filesystem image that holds

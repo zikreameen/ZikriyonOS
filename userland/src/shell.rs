@@ -1379,6 +1379,17 @@ fn format_fat16(a: &str) -> isize {
         out!("mkfs: {}: not a block device or too small\n", a);
         return -19;
     }
+    format_fat16_at(a, 0, total)
+}
+
+/// Write a FAT16 filesystem at byte offset BASE on device A, covering TOTAL sectors.
+/// (Used by `install DEVICE part` to format the partition starting at LBA 2048.)
+fn format_fat16_at(a: &str, base: u64, total: u64) -> isize {
+    let a = a.trim_end_matches('/');
+    if total < 8192 {
+        out!("mkfs: {}: partition too small for FAT16\n", a);
+        return -19;
+    }
     let (spc, fatsz) = match fat16_geometry(total) {
         Some(g) => g,
         None => {
@@ -1408,7 +1419,7 @@ fn format_fat16(a: &str) -> isize {
     put16(&mut bs, 22, fatsz as u16);
     put16(&mut bs, 24, 63);
     put16(&mut bs, 26, 255);
-    put32(&mut bs, 28, 0);
+    put32(&mut bs, 28, (base / 512) as u32); // hidden sectors = partition start LBA
     put32(&mut bs, 32, total as u32);
     bs[36] = 0x80;
     bs[38] = 0x29;
@@ -1426,17 +1437,17 @@ fn format_fat16(a: &str) -> isize {
     let zeros = [0u8; 512];
 
     unsafe {
-        pwrite_all(fd, bs.as_ptr(), 512, 0);
-        pwrite_all(fd, fat0.as_ptr(), 512, 512);
+        pwrite_all(fd, bs.as_ptr(), 512, base);
+        pwrite_all(fd, fat0.as_ptr(), 512, base + 512);
         for i in 1..fatsz as u64 {
-            pwrite_all(fd, zeros.as_ptr(), 512, (1 + i) * 512);
+            pwrite_all(fd, zeros.as_ptr(), 512, base + (1 + i) * 512);
         }
-        let f2 = (1 + fatsz as u64) * 512;
+        let f2 = base + (1 + fatsz as u64) * 512;
         pwrite_all(fd, fat0.as_ptr(), 512, f2);
         for i in 1..fatsz as u64 {
             pwrite_all(fd, zeros.as_ptr(), 512, f2 + i * 512);
         }
-        let root = (1 + 2 * fatsz as u64) * 512;
+        let root = base + (1 + 2 * fatsz as u64) * 512;
         for i in 0..32u64 {
             pwrite_all(fd, zeros.as_ptr(), 512, root + i * 512);
         }
@@ -1655,11 +1666,12 @@ fn cmd_mkfs(arg: Option<&str>, arg2: Option<&str>) {
 
 /// `install DISK` — copy the running ISO's kernel, initramfs and UEFI GRUB loader onto a
 /// FAT16-formatted disk so the machine can boot ZikriyonOS from the disk (UEFI).
-fn cmd_install(arg: Option<&str>) {
+fn cmd_install(arg: Option<&str>, arg2: Option<&str>) {
     let dev = match arg {
         Some(a) => a,
         None => {
-            out!("usage: install DEVICE   (writes a bootable ZikriyonOS disk; boot from the ISO first)\n");
+            out!("usage: install DEVICE [part]   (writes a bootable ZikriyonOS disk; boot from the ISO first)\n");
+            out!("       part = MBR partition table + ESP (FAT16) partition 1 instead of a superfloppy\n");
             return;
         }
     };
@@ -1673,7 +1685,58 @@ fn cmd_install(arg: Option<&str>) {
     unsafe {
         close(f);
     }
-    if format_fat16(dev) != 0 {
+    // `install DEVICE part` -> MBR partition table with one ESP (type 0xEF) at LBA 2048
+    let mut partpath = PathBuf::from(dev);
+    let mut use_part = false;
+    if arg2 == Some("part") {
+        let name = dev.trim_end_matches('/').rsplit('/').next().unwrap_or(dev);
+        let mut sp = PathBuf::from("/sys/block/");
+        sp.push(name);
+        sp.push("/size");
+        let mut sbuf = [0u8; 64];
+        let total: u64 = match proc_read(sp.as_str(), &mut sbuf) {
+            Some(t) => t.trim().parse().unwrap_or(0),
+            None => 0,
+        };
+        let start_lba: u32 = 2048;
+        if total <= start_lba as u64 + 8192 {
+            out!("install: {} is too small for a partition table\n", dev);
+            return;
+        }
+        let count: u32 = (total - start_lba as u64) as u32;
+        let dp = PathBuf::from(dev);
+        let fd = unsafe { openat(dp.as_ptr(), O_RDWR, 0) };
+        if fd < 0 {
+            out!("install: cannot open {}: error {}\n", dev, -fd);
+            return;
+        }
+        let mut mbr = [0u8; 512];
+        let e = 446usize;
+        mbr[e] = 0x00;
+        mbr[e + 1] = 0x00;
+        mbr[e + 2] = 0x02;
+        mbr[e + 3] = 0x00;
+        mbr[e + 4] = 0xEF; // EFI System Partition (FAT16)
+        mbr[e + 5] = 0xFE;
+        mbr[e + 6] = 0xFF;
+        mbr[e + 7] = 0xFF;
+        put32(&mut mbr, e + 8, start_lba);
+        put32(&mut mbr, e + 12, count);
+        mbr[510] = 0x55;
+        mbr[511] = 0xAA;
+        unsafe {
+            pwrite_all(fd, mbr.as_ptr(), 512, 0);
+            ioctl(fd, 0x125F, 0); // BLKRRPART: re-read the partition table
+            close(fd);
+        }
+        out!("install: MBR partition table written — partition 1: LBA {} + {} sectors (type 0xEF ESP)\n", start_lba, count);
+        if format_fat16_at(dev, start_lba as u64 * 512, count as u64) != 0 {
+            out!("install: formatting the partition failed\n");
+            return;
+        }
+        partpath.push("1");
+        use_part = true;
+    } else if format_fat16(dev) != 0 {
         out!("install: formatting {} failed\n", dev);
         return;
     }
@@ -1682,10 +1745,10 @@ fn cmd_install(arg: Option<&str>) {
     unsafe {
         mkdir(iso.as_ptr(), 0o755);
     }
-    let devp = PathBuf::from(dev);
+    let devp = if use_part { partpath } else { PathBuf::from(dev) };
     let r = unsafe { mount(devp.as_ptr(), mnt.as_ptr(), b"vfat\0".as_ptr(), 0, core::ptr::null()) };
     if r < 0 {
-        out!("install: mount {} /mnt failed: error {}\n", dev, -r);
+        out!("install: mount {} /mnt failed: error {}\n", devp.as_str(), -r);
         return;
     }
     // iso9660 is read-only: mount it with MS_RDONLY (1), otherwise the kernel tries a
@@ -3918,7 +3981,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 5.6.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 5.7.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -6378,7 +6441,7 @@ fn run_simple(line: &str) {
         "cp" => cmd_cp(arg, arg2, arg3),
         "mv" => cmd_mv(arg, arg2),
         "mkfs" => cmd_mkfs(arg, arg2),
-        "install" => cmd_install(arg),
+        "install" => cmd_install(arg, arg2),
         "free" => cmd_free(),
         "dmesg" => cmd_dmesg(),
         "ps" => cmd_ps(),

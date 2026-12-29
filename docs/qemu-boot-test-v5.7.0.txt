@@ -1,0 +1,47 @@
+# ZikriyonOS v5.7.0 — install DEVICE part (MBR + ESP) + UEFI disk boot (QEMU, 64 MB virtio disk)
+# BOOT 1 (ISO + disk): install /dev/vda part
+#   -> MBR partition table written — partition 1: LBA 2048 + 129024 sectors (type 0xEF ESP)
+#   -> FAT16 on /dev/vda (129024 sectors) -> bzImage + initramfs + BOOTX64.EFI copied
+# BOOT 2 (disk only, OVMF UEFI): GRUB finds (hd0,msdos1) -> boots -> prompt -> uname -> poweroff
+# NOTE: part_msdos/part_gpt modules added to grub-mkstandalone so GRUB sees the partition.
+
+install /dev/vda part
+install: MBR partition table written — partition 1: LBA 2048 + 129024 sectors (type 0xEF ESP)
+mkfs: FAT16 on /dev/vda — 129024 sectors, 2 sectors/cluster, FAT 252 sectors
+  copied /iso/boot/bzImage -> /mnt/boot/bzImage (21197824 bytes)
+  copied /iso/boot/initramfs.cpio.gz -> /mnt/boot/initramfs.cpio.gz (257767 bytes)
+  copied /iso/EFI/BOOT/BOOTX64.EFI -> /mnt/EFI/BOOT/BOOTX64.EFI (2990080 bytes)
+install: done — /
+=== DISK BOOT ===
+[=3h[=3h[=3hBdsDxe: failed to load Boot0001 "UEFI QEMU DVD-ROM QM00003 " from PciRoot(0x0)/Pci(0x1,0x1)/Ata(Secondary,Master,0x0): Not Found
+BdsDxe: loading Boot0002 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x4,0x0)
+BdsDxe: starting Boot0002 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x4,0x0)
+Welcome to GRUB!
+
+GNU GRUB  version 2.06-13+deb12u2
+
+������������������������������������������������������������������������������������������������Ŀ����������������������������������������������������������������������������������������������������������������������������������������     Use the ^ and v keys to select which entry is highlighted.                              
+      Press enter to boot the selected OS, `e' to edit the commands before booting or `c' for 
+      a command-line.                                                                         [05;:0H *ZikriyonOS 5.7.0 (ZIKOS kernel 7.3.11)                                                          ZikriyonOS 5.7.0 (Safe Console / nomodeset)                                                     ZikriyonOS 5.7.0 (verbose console)                                                              ZikriyonOS 5.7.0 (Safe Console / nomodeset, verbose)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           [23;:0H    The highlighted entry will be executed automatically in 10s.                                       The highlighted entry will be executed automatically in 9s.                                        The highlighted entry will be executed automatically in 8s.                                        The highlighted entry will be executed automatically in 7s.                                        The highlighted entry will be executed automatically in 6s.                                        The highlighted entry will be executed automatically in 5s.                                        The highlighted entry will be executed automatically in 4s.                                        The highlighted entry will be executed automatically in 3s.                                        The highlighted entry will be executed automatically in 2s.                                        The highlighted entry will be executed automatically in 1s.                                        The highlighted entry will be executed automatically in 0s.                                       Booting `ZikriyonOS 5.7.0 (ZIKOS kernel 7.3.11)'
+
+
+ ______ _         _                    ___  ____
+|__  (_) | ___ __(_)_   _  ___  _ __  / _ \/ ___|
+  / /| | |/ / '__| | | | |/ _ \| '_ \| | | \___ \
+ / /_| |   <| |  | | |_| | (_) | | | | |_| |___) |
+/____|_|_|\_\_|  |_|\__, |\___/|_| |_|\___/|____/
+                    |___/
+
+  ZikriyonOS 5.7.0  —  Kernel: ZIKOS
+  Linux 7.3.11-ZIKOS x86_64 Linux
+  PID 1: zik-init (Rust, static, no BusyBox)
+  Type 'help' for the built-in commands.
+
+ZikriyonOS 5.7.0 — ZIKOS kernel ready. Type 'help' for the built-in commands.
+keymap: spacehold = 180 ms
+keymap: space + c = copy
+keymap: space + x = cut
+keymap: space + v = paste
+[    2.795238] EXT4-fs (vda): VFS: Can't find ext4 filesystem
+[    2.799075] FAT-fs (vda): bogus number of reserved sectors
+zikriyon@ZIKOS:~$ 
