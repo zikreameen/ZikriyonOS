@@ -72,6 +72,7 @@ pub const SYS_DUP2: usize = 33;
 pub const SYS_FSTAT: usize = 5;
 pub const SYS_POLL: usize = 7;
 pub const SYS_CLOCK_GETTIME: usize = 228;
+pub const SYS_CLOCK_SETTIME: usize = 227;
 pub const SYS_PWRITE64: usize = 18;
 pub const SYS_RENAME: usize = 82;
 pub const SYS_LSEEK: usize = 8;
@@ -196,6 +197,12 @@ pub unsafe fn realtime_secs() -> i64 {
     let mut ts = Timespec { tv_sec: 0, tv_nsec: 0 };
     syscall2(SYS_CLOCK_GETTIME, 0, &mut ts as *mut Timespec as usize);
     ts.tv_sec
+}
+
+/// clock_settime(CLOCK_REALTIME = 0, secs); needs CAP_SYS_TIME (PID 1 has it).
+pub unsafe fn set_realtime_secs(secs: i64) -> isize {
+    let ts = Timespec { tv_sec: secs, tv_nsec: 0 };
+    syscall2(SYS_CLOCK_SETTIME, 0, &ts as *const Timespec as usize)
 }
 
 /// pwrite64(2): write at an absolute offset (used by the FAT formatter).

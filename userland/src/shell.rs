@@ -358,7 +358,7 @@ fn cmd_help() {
     out!("  mkdir DIR         create a directory\n");
     out!("  rm PATH           remove a file or empty directory\n");
     out!("  touch FILE        create an empty file (or update it)\n");
-    out!("  cp SRC DST        copy a file\n");
+    out!("  cp [-r] SRC DST   copy a file (with -r: a directory tree)\n");
     out!("  mv SRC DST        rename / move a file\n");
     out!("  mkfs DEVICE       write a FAT16 filesystem on a block device\n");
     out!("  mount             list mounted filesystems (/proc/mounts)\n");
@@ -370,6 +370,12 @@ fn cmd_help() {
     out!("  lsblk             list block devices (/sys/block)\n");
     out!("  uptime            show uptime from /proc/uptime\n");
     out!("  date              print the current UTC date and time\n");
+    out!("  date -s EPOCH     set the system clock (Unix epoch seconds)\n");
+    out!("  hwclock [-s]      show the RTC time, or set the system clock from it\n");
+    out!("  head [-n N] FILE  print the first N lines (default 10)\n");
+    out!("  tail [-n N] FILE  print the last N lines (default 10)\n");
+    out!("  wc FILE           count lines, words and bytes\n");
+    out!("  grep PATTERN FILE print the lines that contain PATTERN\n");
     out!("  sleep SECONDS     pause for a number of seconds\n");
     out!("  reboot            reboot the machine\n");
     out!("  poweroff          power off the machine\n");
@@ -433,14 +439,120 @@ fn cmd_touch(arg: Option<&str>) {
     }
 }
 
-fn cmd_cp(src: Option<&str>, dst: Option<&str>) {
+/// Copy a directory tree (cp -r): create DST and copy every entry recursively.
+fn copy_tree(src: &str, dst: &str) {
+    let ps = PathBuf::from(src);
+    let fd = unsafe { openat(ps.as_ptr(), O_RDONLY | O_DIRECTORY, 0) };
+    if fd < 0 {
+        out!("cp: {}: error {}\n", src, -fd);
+        return;
+    }
+    let pd = PathBuf::from(dst);
+    let r = unsafe { mkdir(pd.as_ptr(), 0o755) };
+    if r < 0 && r != -17 {
+        out!("cp: cannot create directory {}: error {}\n", dst, -r);
+        unsafe {
+            close(fd);
+        }
+        return;
+    }
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = unsafe { getdents64(fd, buf.as_mut_ptr(), buf.len()) };
+        if n <= 0 {
+            break;
+        }
+        let mut off = 0usize;
+        while off < n as usize {
+            let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
+            let dtype = buf[off + 18];
+            let name_b = &buf[off + 19..off + reclen];
+            let mut nl = 0;
+            while nl < name_b.len() && name_b[nl] != 0 {
+                nl += 1;
+            }
+            if let Ok(name) = core::str::from_utf8(&name_b[..nl]) {
+                if name != "." && name != ".." {
+                    let mut sp = PathBuf::from(src);
+                    sp.push("/");
+                    sp.push(name);
+                    let mut dp = PathBuf::from(dst);
+                    dp.push("/");
+                    dp.push(name);
+                    if dtype == 4 {
+                        copy_tree(sp.as_str(), dp.as_str());
+                    } else {
+                        let _ = copy_one(sp.as_str(), dp.as_str());
+                    }
+                }
+            }
+            off += reclen;
+        }
+    }
+    unsafe {
+        close(fd);
+    }
+}
+
+/// Copy one regular file; returns bytes copied or a negative errno.
+fn copy_one(s: &str, d: &str) -> isize {
+    let ps = PathBuf::from(s);
+    let pd = PathBuf::from(d);
+    let fi = unsafe { openat(ps.as_ptr(), O_RDONLY, 0) };
+    if fi < 0 {
+        return fi;
+    }
+    let fo = unsafe { openat(pd.as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644) };
+    if fo < 0 {
+        unsafe {
+            close(fi);
+        }
+        return fo;
+    }
+    let mut buf = [0u8; 4096];
+    let mut total = 0isize;
+    loop {
+        let n = unsafe { read(fi, buf.as_mut_ptr(), buf.len()) };
+        if n <= 0 {
+            break;
+        }
+        let mut off = 0usize;
+        while off < n as usize {
+            let w = unsafe { write(fo, buf.as_ptr().add(off), n as usize - off) };
+            if w <= 0 {
+                break;
+            }
+            off += w as usize;
+        }
+        total += n as isize;
+    }
+    unsafe {
+        close(fi);
+        close(fo);
+    }
+    total
+}
+
+fn cmd_cp(arg: Option<&str>, arg2: Option<&str>, arg3: Option<&str>) {
+    let (recursive, src, dst) = if arg == Some("-r") || arg == Some("-R") {
+        (true, arg2, arg3)
+    } else {
+        (false, arg, arg2)
+    };
     let (s, d) = match (src, dst) {
         (Some(s), Some(d)) => (s, d),
         _ => {
-            out!("usage: cp SRC DST\n");
+            out!("usage: cp [-r] SRC DST\n");
             return;
         }
     };
+    if recursive {
+        let ps = resolve(s);
+        let pd = resolve(d);
+        copy_tree(ps.as_str(), pd.as_str());
+        out!("copied tree {} -> {}\n", s, d);
+        return;
+    }
     let ps = resolve(s);
     let pd = resolve(d);
     let fi = unsafe { openat(ps.as_ptr(), O_RDONLY, 0) };
@@ -501,7 +613,7 @@ fn cmd_mv(src: Option<&str>, dst: Option<&str>) {
         return;
     }
     // fallback: copy then remove the source (e.g. across filesystems)
-    cmd_cp(Some(s), Some(d));
+    cmd_cp(Some(s), Some(d), None);
     let u = unsafe { unlink(ps.as_ptr()) };
     if u < 0 {
         out!("mv: could not remove {}: error {}\n", s, -u);
@@ -917,6 +1029,200 @@ fn cmd_date() {
     out!("{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC\n", y, mo, d, hh, mm, ss);
 }
 
+
+fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u64;
+    let mp = if m > 2 { m - 3 } else { m + 9 } as u64;
+    let doy = (153 * mp + 2) / 5 + d as u64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe as i64 - 719468
+}
+
+/// `date -s EPOCH` — set the system clock (needs CAP_SYS_TIME, PID 1 has it).
+fn cmd_date_set(epoch: &str) {
+    let t: i64 = match epoch.parse() {
+        Ok(v) => v,
+        Err(_) => {
+            out!("date: invalid epoch '{}'\n", epoch);
+            return;
+        }
+    };
+    let r = unsafe { set_realtime_secs(t) };
+    if r < 0 {
+        out!("date: clock_settime failed: error {}\n", -r);
+    } else {
+        out!("date: system clock set to {} (epoch {})\n", t, t);
+    }
+}
+
+/// `hwclock` — read the RTC from /proc/driver/rtc; `hwclock -s` copies it into the
+/// system clock (clock_settime).
+fn cmd_hwclock(arg: Option<&str>) {
+    let mut buf = [0u8; 1024];
+    let n = read_file("/proc/driver/rtc", &mut buf);
+    if n <= 0 {
+        out!("hwclock: cannot read /proc/driver/rtc (error {})\n", -n);
+        return;
+    }
+    let text = core::str::from_utf8(&buf[..n as usize]).unwrap_or("");
+    let mut date_s = "";
+    let mut time_s = "";
+    for line in text.lines() {
+        if let Some(v) = line.strip_prefix("rtc_date") {
+            date_s = v.trim_start_matches(|c: char| c == ':' || c == ' ' || c == '\t');
+        } else if let Some(v) = line.strip_prefix("rtc_time") {
+            time_s = v.trim_start_matches(|c: char| c == ':' || c == ' ' || c == '\t');
+        }
+    }
+    let date_s = date_s.trim();
+    let time_s = time_s.trim();
+    if date_s.is_empty() || time_s.is_empty() {
+        out!("hwclock: unexpected /proc/driver/rtc format\n");
+        return;
+    }
+    out!("RTC: {} {}\n", date_s, time_s);
+    if arg == Some("-s") || arg == Some("--hctosys") {
+        // parse YYYY-MM-DD and HH:MM:SS
+        let mut dp = date_s.split('-');
+        let y: i64 = dp.next().unwrap_or("0").parse().unwrap_or(0);
+        let mo: u32 = dp.next().unwrap_or("0").parse().unwrap_or(0);
+        let d: u32 = dp.next().unwrap_or("0").parse().unwrap_or(0);
+        let mut tp = time_s.split(':');
+        let hh: i64 = tp.next().unwrap_or("0").parse().unwrap_or(0);
+        let mm: i64 = tp.next().unwrap_or("0").parse().unwrap_or(0);
+        let ss: i64 = tp.next().unwrap_or("0").parse().unwrap_or(0);
+        if y < 1970 || mo == 0 || d == 0 {
+            out!("hwclock: invalid RTC date\n");
+            return;
+        }
+        let epoch = days_from_civil(y, mo, d) * 86400 + hh * 3600 + mm * 60 + ss;
+        let r = unsafe { set_realtime_secs(epoch) };
+        if r < 0 {
+            out!("hwclock: clock_settime failed: error {}\n", -r);
+        } else {
+            out!("hwclock: system clock set from RTC (epoch {})\n", epoch);
+        }
+    }
+}
+
+static mut TEXT_BUF: [u8; 65536] = [0; 65536];
+
+/// Read a text file into TEXT_BUF, returning its length (or negative errno).
+fn read_text_file(path: &str) -> isize {
+    unsafe { read_file(path, &mut TEXT_BUF) }
+}
+
+fn text_str(n: isize) -> &'static str {
+    if n <= 0 {
+        return "";
+    }
+    core::str::from_utf8(unsafe { &TEXT_BUF[..n as usize] }).unwrap_or("")
+}
+
+fn cmd_head(arg: Option<&str>, arg2: Option<&str>, arg3: Option<&str>) {
+    let (count, file) = if arg == Some("-n") {
+        (arg2.unwrap_or("10").parse().unwrap_or(10), arg3)
+    } else {
+        (10usize, arg)
+    };
+    let f = match file {
+        Some(f) => f,
+        None => {
+            out!("usage: head [-n N] FILE\n");
+            return;
+        }
+    };
+    let p = resolve(f);
+    let n = read_text_file(p.as_str());
+    if n < 0 {
+        out!("head: {}: error {}\n", f, -n);
+        return;
+    }
+    for (i, line) in text_str(n).lines().enumerate() {
+        if i >= count {
+            break;
+        }
+        out!("{}\n", line);
+    }
+}
+
+fn cmd_tail(arg: Option<&str>, arg2: Option<&str>, arg3: Option<&str>) {
+    let (count, file) = if arg == Some("-n") {
+        (arg2.unwrap_or("10").parse().unwrap_or(10), arg3)
+    } else {
+        (10usize, arg)
+    };
+    let f = match file {
+        Some(f) => f,
+        None => {
+            out!("usage: tail [-n N] FILE\n");
+            return;
+        }
+    };
+    let p = resolve(f);
+    let n = read_text_file(p.as_str());
+    if n < 0 {
+        out!("tail: {}: error {}\n", f, -n);
+        return;
+    }
+    let t = text_str(n);
+    let lines: usize = t.lines().count();
+    let start = if lines > count { lines - count } else { 0 };
+    for (i, line) in t.lines().enumerate() {
+        if i >= start {
+            out!("{}\n", line);
+        }
+    }
+}
+
+fn cmd_wc(arg: Option<&str>) {
+    let f = match arg {
+        Some(f) => f,
+        None => {
+            out!("usage: wc FILE\n");
+            return;
+        }
+    };
+    let p = resolve(f);
+    let n = read_text_file(p.as_str());
+    if n < 0 {
+        out!("wc: {}: error {}\n", f, -n);
+        return;
+    }
+    let t = text_str(n);
+    let lines = t.lines().count();
+    let words = t.split_whitespace().count();
+    out!("{} {} {} {}\n", lines, words, n, f);
+}
+
+fn cmd_grep(arg: Option<&str>, arg2: Option<&str>) {
+    let (pat, f) = match (arg, arg2) {
+        (Some(p), Some(f)) => (p, f),
+        _ => {
+            out!("usage: grep PATTERN FILE\n");
+            return;
+        }
+    };
+    let p = resolve(f);
+    let n = read_text_file(p.as_str());
+    if n < 0 {
+        out!("grep: {}: error {}\n", f, -n);
+        return;
+    }
+    let mut hits = 0usize;
+    for (i, line) in text_str(n).lines().enumerate() {
+        if line.contains(pat) {
+            out!("{}: {}\n", i + 1, line);
+            hits += 1;
+        }
+    }
+    if hits == 0 {
+        out!("grep: no match\n");
+    }
+}
+
 fn cmd_sleep(arg: Option<&str>) {
     let n: u64 = match arg {
         Some(a) => a.parse().unwrap_or(0),
@@ -1192,7 +1498,7 @@ pub fn run(line: &str) {
         }
         "umount" => cmd_umount(arg),
         "touch" => cmd_touch(arg),
-        "cp" => cmd_cp(arg, arg2),
+        "cp" => cmd_cp(arg, arg2, arg3),
         "mv" => cmd_mv(arg, arg2),
         "mkfs" => cmd_mkfs(arg),
         "free" => cmd_free(),
@@ -1200,7 +1506,21 @@ pub fn run(line: &str) {
         "ps" => cmd_ps(),
         "lsblk" => cmd_lsblk(),
         "uptime" => cmd_uptime(),
-        "date" => cmd_date(),
+        "date" => {
+            if arg == Some("-s") {
+                match arg2 {
+                    Some(e) => cmd_date_set(e),
+                    None => out!("usage: date -s EPOCH\n"),
+                }
+            } else {
+                cmd_date()
+            }
+        }
+        "hwclock" => cmd_hwclock(arg),
+        "head" => cmd_head(arg, arg2, arg3),
+        "tail" => cmd_tail(arg, arg2, arg3),
+        "wc" => cmd_wc(arg),
+        "grep" => cmd_grep(arg, arg2),
         "sleep" => cmd_sleep(arg),
         "reboot" => cmd_reboot(),
         "poweroff" => cmd_poweroff(),
