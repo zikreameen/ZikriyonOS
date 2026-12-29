@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""ZikriyonOS GUI smoke test: boots the ISO with a VGA device, starts ZikD (gui),
+takes screendumps via the QEMU monitor and checks that the desktop is drawn and
+that it reacts to input (F1 opens the launcher).
+
+usage: python3 tests/gui_smoke.py ZikriyonOS.iso
+"""
+import os
+import pty
+import select
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+PROMPT = b"zikriyon@ZIKOS:~$ "
+
+
+def read_ppm(path):
+    """Parse a binary P6 PPM -> (w, h, bytes)."""
+    with open(path, "rb") as f:
+        data = f.read()
+    # header: P6 <w> <h> <max>\n (whitespace separated)
+    parts = []
+    i = 0
+    while len(parts) < 4:
+        while i < len(data) and data[i:i + 1].isspace():
+            i += 1
+        if data[i:i + 1] == b"#":
+            while i < len(data) and data[i:i + 1] != b"\n":
+                i += 1
+            continue
+        j = i
+        while j < len(data) and not data[j:j + 1].isspace():
+            j += 1
+        parts.append(data[i:j])
+        i = j
+    i += 1  # single whitespace after maxval
+    w = int(parts[1])
+    h = int(parts[2])
+    return w, h, data[i:i + w * h * 3]
+
+
+def brightness_stats(px):
+    """Return (non-black ratio, mean brightness) of an RGB byte string."""
+    n = len(px) // 3
+    if n == 0:
+        return 0.0, 0.0
+    step = max(1, n // 20000)
+    lit = 0
+    total = 0
+    cnt = 0
+    for k in range(0, n, step):
+        r = px[k * 3]
+        g = px[k * 3 + 1]
+        b = px[k * 3 + 2]
+        v = r + g + b
+        total += v
+        cnt += 1
+        if v > 24:
+            lit += 1
+    return lit / cnt, total / (cnt * 3)
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        print("usage: python3 tests/gui_smoke.py ZikriyonOS.iso")
+        return 2
+    iso = sys.argv[1]
+    if not os.path.exists(iso):
+        print("gui_smoke: no such ISO:", iso)
+        return 2
+    tmp = tempfile.mkdtemp(prefix="zikos-gui-")
+    mon_path = os.path.join(tmp, "mon.sock")
+
+    master, slave = pty.openpty()
+    env = dict(os.environ)
+    env["QEMU_AUDIO_DRV"] = "none"
+    qemu = [
+        "qemu-system-x86_64", "-cdrom", iso, "-boot", "d", "-m", "512M",
+        "-nographic", "-no-reboot", "-vga", "std",
+        "-monitor", "unix:%s,server,nowait" % mon_path,
+    ]
+    proc = subprocess.Popen(qemu, stdin=slave, stdout=slave, stderr=slave, env=env)
+    os.close(slave)
+
+    buf = b""
+
+    def drain(sec):
+        nonlocal buf
+        end = time.time() + sec
+        while time.time() < end:
+            r, _, _ = select.select([master], [], [], 0.2)
+            if r:
+                try:
+                    d = os.read(master, 65536)
+                except OSError:
+                    return
+                if not d:
+                    return
+                buf += d
+
+    end = time.time() + 120
+    while time.time() < end and PROMPT not in buf:
+        drain(0.2)
+    if PROMPT not in buf:
+        print("gui_smoke: FAIL — no shell prompt after boot")
+        proc.kill()
+        return 1
+
+    mon = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    for _ in range(20):
+        try:
+            mon.connect(mon_path)
+            break
+        except OSError:
+            time.sleep(0.2)
+    time.sleep(0.3)
+    try:
+        mon.recv(65536)
+    except OSError:
+        pass
+
+    def mcmd(c, wait=0.7):
+        mon.sendall(c.encode() + b"\n")
+        time.sleep(wait)
+        try:
+            mon.recv(65536)
+        except OSError:
+            pass
+
+    os.write(master, b"gui\r")
+    drain(2.5)
+    shot1 = os.path.join(tmp, "s1.ppm")
+    mcmd("screendump " + shot1, 1.0)
+
+    failed = 0
+    try:
+        w, h, px = read_ppm(shot1)
+    except Exception as e:  # noqa: BLE001
+        print("gui_smoke: FAIL — cannot read screendump:", e)
+        proc.kill()
+        return 1
+    lit, mean = brightness_stats(px)
+    ok = w >= 640 and h >= 480 and lit > 0.02
+    print("%s  desktop drawn (%dx%d, %.1f%% lit, mean %.1f)" % ("PASS" if ok else "FAIL", w, h, lit * 100, mean))
+    if not ok:
+        failed += 1
+
+    # F1 opens the launcher -> the screen must change
+    mcmd("sendkey f1", 0.8)
+    shot2 = os.path.join(tmp, "s2.ppm")
+    mcmd("screendump " + shot2, 1.0)
+    try:
+        _, _, px2 = read_ppm(shot2)
+        changed = sum(1 for a, b in zip(px[::97], px2[::97]) if a != b)
+        ok2 = changed > 0
+    except Exception:  # noqa: BLE001
+        ok2 = False
+    print("%s  F1 opens the launcher (screen changed)" % ("PASS" if ok2 else "FAIL"))
+    if not ok2:
+        failed += 1
+
+    # close the launcher, move focus off the terminal, quit the desktop
+    mcmd("sendkey esc", 0.4)
+    mcmd("sendkey tab", 0.4)
+    mcmd("sendkey esc", 0.6)
+    drain(1.0)
+    os.write(master, b"poweroff\r")
+    drain(2.0)
+    try:
+        proc.wait(timeout=10)
+    except Exception:  # noqa: BLE001
+        proc.kill()
+
+    print("gui_smoke: %s" % ("all passed" if failed == 0 else "%d failed" % failed))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

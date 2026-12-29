@@ -104,3 +104,6 @@ jobs:
 
       - name: Run the UEFI smoke test (OVMF)
         run: python3 tests/smoke_uefi.py zikos.iso
+
+      - name: Run the GUI smoke test (ZikD desktop + F1 launcher)
+        run: python3 tests/gui_smoke.py zikos.iso
