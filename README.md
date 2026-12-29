@@ -9,7 +9,7 @@ A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** ker
 - **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
 
 ```
-  ZikriyonOS 4.0.0  —  Kernel: ZIKOS
+  ZikriyonOS 4.1.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
   PID 1: zik-init (Rust, static, no BusyBox)
 ```
@@ -80,6 +80,10 @@ docs/
   qemu-boot-test-v4.0.0.txt    # v4.0.0: smoke 35/35 + UEFI smoke
   release-notes-v4.0.0.md      # v4.0.0: framebuffer graphics
   fb-gui-v4.0.0-screenshot.png # fb gui screendump (1280x800)
+  qemu-boot-test-v4.1.0.txt    # v4.1.0: ZikD gui + evdev keys test
+  release-notes-v4.1.0.md      # v4.1.0: ZikD, ZikWM, Noor design
+  zikd-noor-v4.1.0-focus1.png  # ZikD desktop, focus on zik-sh
+  zikd-noor-v4.1.0-focus2.png  # ZikD desktop, focus on zos
   release-notes-v2.0.0.md      # v2.0.0 Terminal Edition release notes
   hardware-test-checklist.md   # HP EliteBook / VirtualBox (BIOS + UEFI) checklist
   release-notes-v1.24.0.md     # 1.x series summary + v2.0.0 plan
@@ -139,7 +143,7 @@ All drivers are built in (`=y`), so a single `bzImage` boots without any module 
 ## zik-sh built-in commands
 
 `help`, `clear`, `uname`, `hostname [NAME]`, `ls`, `cat`, `echo`, `pwd`, `cd`, `mkdir`,
-`rm` (`-r`), `touch`, `cp` (`-r`), `mv`, `mkfs` (`[ext2]`), `install`, `mount`, `umount`, `chmod`, `stat`, `df`, `sync`, `free`, `dmesg`, `ps`, `lsblk`, `uptime`, `date` (`-s`), `hwclock`, `sleep`, `head`, `tail`, `wc`, `grep`, `keymap`, `set`, `unset`, `alias`, `unalias`, `netinfo`, `ifconfig`, `dhcp`, `ping`, `nslookup`, `wget` (http+https), `zikfetch`, `ziktest`, `zos`, `fb`, `find`, `edit`, `true`, `false`, `source`, `whoami`, `id`, `users`, `login`, `su`, `passwd`, `persist`, `restore`, `log`, `man`, plus `for`/`if`/`;`/`$?` control flow, `reboot`, `poweroff`, `exit`.
+`rm` (`-r`), `touch`, `cp` (`-r`), `mv`, `mkfs` (`[ext2]`), `install`, `mount`, `umount`, `chmod`, `stat`, `df`, `sync`, `free`, `dmesg`, `ps`, `lsblk`, `uptime`, `date` (`-s`), `hwclock`, `sleep`, `head`, `tail`, `wc`, `grep`, `keymap`, `set`, `unset`, `alias`, `unalias`, `netinfo`, `ifconfig`, `dhcp`, `ping`, `nslookup`, `wget` (http+https), `zikfetch`, `ziktest`, `zos`, `fb`, `gui`, `find`, `edit`, `true`, `false`, `source`, `whoami`, `id`, `users`, `login`, `su`, `passwd`, `persist`, `restore`, `log`, `man`, plus `for`/`if`/`;`/`$?` control flow, `reboot`, `poweroff`, `exit`.
 
 **Dynamic hostname prompt (v1.1.0):** the hostname defaults to `ZIKOS` at boot, so the
 prompt starts as `zikriyon@ZIKOS:~$`. `hostname <name>` calls `sethostname(2)` and the
@@ -163,6 +167,10 @@ Other new built-ins read `/proc` and the kernel ring buffer directly:
 Runbook: [`docs/virtualbox-guide.md`](docs/virtualbox-guide.md) — VM settings
 (4 vCPU, 2048–4096 MB RAM, VMSVGA/VBoxSVGA, Enable EFI toggle), BIOS vs UEFI test,
 serial log capture and troubleshooting.
+
+**v4.1.0 — ZikD display server + ZikWM (Noor design):** `gui` builtin — apna display server
+(fbdev + evdev), angular windows (cut corner), left rail with Z emblem, floating clock pill,
+Tab focus / arrows move / Esc quit. Koi X11, Wayland, KDE nahi.
 
 **v4.0.0 — framebuffer graphics:** `fb` builtin — /dev/fb0 par drawing (mmap): `fb info`,
 `fb clear`, `fb rect`, `fb text`/`btext` (8x8 font), `fb logo X Y [SCALE]`, `fb gui` (desktop
@@ -357,7 +365,7 @@ Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.3.txt`](docs/qemu-boot-tes
 ```
 zik-init: _start reached (PID 1)                    <- asm _start, raw write(2)
 zik-init: PID 1 entered, mounting /proc /sys /dev   <- early_diag(), stdout+stderr+console+ttyS0
-  ZikriyonOS 4.0.0  —  Kernel: ZIKOS
+  ZikriyonOS 4.1.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
 zikriyon@ZIKOS:~$
 ```

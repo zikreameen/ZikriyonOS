@@ -1,0 +1,7 @@
+# ZikriyonOS v4.1.0 — ZikD display server (ZikWM, Noor design) test in QEMU
+# qemu-system-x86_64 -cdrom ZikriyonOS-v4.1.0.iso -boot d -m 512M -nographic -vga std -monitor unix:...
+# steps: gui -> screendump (focus 1: zik-sh) -> sendkey tab -> screendump -> sendkey down down -> screendump
+#        -> sendkey esc -> back to zik-sh -> poweroff
+# keyboard found via /sys/class/input/event1/device/name = AT Translated Set 2 keyboard
+
+
