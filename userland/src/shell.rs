@@ -1666,6 +1666,8 @@ fn cmd_mkfs(arg: Option<&str>, arg2: Option<&str>) {
 
 /// `install DISK` — copy the running ISO's kernel, initramfs and UEFI GRUB loader onto a
 /// FAT16-formatted disk so the machine can boot ZikriyonOS from the disk (UEFI).
+static mut BIOS_BUF: [u8; 300000] = [0; 300000];
+
 fn cmd_install(arg: Option<&str>, arg2: Option<&str>) {
     let dev = match arg {
         Some(a) => a,
@@ -1769,15 +1771,16 @@ fn cmd_install(arg: Option<&str>, arg2: Option<&str>) {
         }
         return;
     }
-    for d in [b"/mnt/boot\0".as_ptr(), b"/mnt/EFI\0".as_ptr(), b"/mnt/EFI/BOOT\0".as_ptr()] {
+    for d in [b"/mnt/boot\0".as_ptr(), b"/mnt/boot/grub\0".as_ptr(), b"/mnt/EFI\0".as_ptr(), b"/mnt/EFI/BOOT\0".as_ptr()] {
         unsafe {
             mkdir(d, 0o755);
         }
     }
-    let pairs: [(&str, &str); 3] = [
+    let pairs: [(&str, &str); 4] = [
         ("/iso/boot/bzImage", "/mnt/boot/bzImage"),
         ("/iso/boot/initramfs.cpio.gz", "/mnt/boot/initramfs.cpio.gz"),
         ("/iso/EFI/BOOT/BOOTX64.EFI", "/mnt/EFI/BOOT/BOOTX64.EFI"),
+        ("/iso/boot/grub/grub.cfg", "/mnt/boot/grub/grub.cfg"),
     ];
     let mut ok = 0;
     for (s, d) in pairs {
@@ -1789,12 +1792,31 @@ fn cmd_install(arg: Option<&str>, arg2: Option<&str>) {
             ok += 1;
         }
     }
+    // BIOS disk boot: boot.img code (446 bytes) into the MBR, core.img at LBA 1
+    if use_part {
+        let bn = unsafe { read_file("/iso/boot/grub/bios/boot.img", &mut BIOS_BUF[..4096]) };
+        let cn = unsafe { read_file("/iso/boot/grub/bios/core.img", &mut BIOS_BUF[4096..]) };
+        if bn >= 512 && cn > 0 {
+            let dp2 = PathBuf::from(dev);
+            let dfd = unsafe { openat(dp2.as_ptr(), O_RDWR, 0) };
+            if dfd >= 0 {
+                unsafe {
+                    pwrite_all(dfd, BIOS_BUF.as_ptr(), 446, 0);
+                    pwrite_all(dfd, BIOS_BUF.as_ptr().add(4096), cn as usize, 512);
+                    close(dfd);
+                }
+                out!("install: BIOS boot code + core.img written (core {} bytes at LBA 1)\n", cn);
+            }
+        } else {
+            out!("install: BIOS boot images not found in the ISO (/boot/grub/bios) — BIOS disk boot skipped\n");
+        }
+    }
     unsafe {
         sync();
         umount2(iso.as_ptr(), 0);
         umount2(mnt.as_ptr(), 0);
     }
-    if ok == 3 {
+    if ok == 4 {
         out!("install: done — {} is bootable (UEFI): /EFI/BOOT/BOOTX64.EFI + /boot/bzImage + /boot/initramfs.cpio.gz\n", dev);
         out!("         set the VM to boot from this disk with EFI enabled.\n");
     } else {
@@ -3981,7 +4003,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 5.8.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 5.9.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];

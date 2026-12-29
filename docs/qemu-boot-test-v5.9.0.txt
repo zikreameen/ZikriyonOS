@@ -1,0 +1,261 @@
+# ZikriyonOS v5.9.0 — BIOS + UEFI disk boot after `install DEVICE part` (QEMU, 64 MB virtio disk)
+# BOOT 1 (ISO + disk): install /dev/vda part
+#   -> MBR partition table + ESP, FAT16, 4 files (incl. /boot/grub/grub.cfg)
+#   -> BIOS boot code + core.img written (core 159563 bytes at LBA 1)
+# BOOT 2a (disk only, SeaBIOS): Booting from Hard Disk -> GRUB -> kernel -> prompt
+# BOOT 2b (disk only, OVMF UEFI): GRUB -> kernel -> prompt
+
+install /dev/vda part
+install: MBR partition table written — partition 1: LBA 2048 + 129024 sectors (type 0xEF ESP)
+mkfs: FAT16 on /dev/vda — 129024 sectors, 2 sectors/cluster, FAT 252 sectors
+  copied /iso/boot/bzImage -> /mnt/boot/bzImage (21197824 bytes)
+  copied /iso/boot/initramfs.cpio.gz -> /mnt/boot/initramfs.cpio.gz (258357 bytes)
+  copied /iso/EFI/BOOT/BOOTX64.EFI -> /mnt/EFI/BOOT/BOOTX64.EFI (2990080 bytes)
+  copied /iso/boot/grub/grub.cfg -> /mnt/boot/grub/grub.cfg (1556 bytes)
+install: BIOS boot code + core.img written (core 159563 bytes at LBA 1)
+install: done — 
+=== BIOS DISK BOOT ===
+cSeaBIOS (version 1.16.2-debian-1.16.2-1)
+
+
+iPXE (http://ipxe.org) 00:03.0 CA00 PCI2.10 PnP PMM+1EFCF110+1EF0F110 CA00
+Press Ctrl-B to configure iPXE (PCI 00:03.0)...                                                                               
+
+
+Booting from Hard Disk...
+GRUB loading...
+Welcome to GRUB!GNU GRUB  version 2.06-13+deb12u2┌────────────────────────────────────────────────────────────────────────────┐││││││││││││││││││││││││││└────────────────────────────────────────────────────────────────────────────┘     Use the ↑ and ↓ keys to select which entry is highlighted.          
+      Press enter to boot the selected OS, `e' to edit the commands       
+      before booting or `c' for a command-line.                            *ZikriyonOS 5.9.0 (ZIKOS kernel 7.3.11)                                      ZikriyonOS 5.9.0 (Safe Console / nomodeset)                                 ZikriyonOS 5.9.0 (verbose console)                                          ZikriyonOS 5.9.0 (Safe Console / nomodeset, verbose)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    
+
+
+
+
+
+   The highlighted entry will be executed automatically in 10s.                
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   The highlighted entry will be executed automatically in 9s.                 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   The highlighted entry will be executed automatically in 8s.                 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   The highlighted entry will be executed automatically in 7s.                 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   The highlighted entry will be executed automatically in 6s.                 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   The highlighted entry will be executed automatically in 5s.                 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   The highlighted entry will be executed automatically in 4s.                 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   The highlighted entry will be executed automatically in 3s.                 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   The highlighted entry will be executed automatically in 2s.                 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   The highlighted entry will be executed automatically in 1s.                 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   The highlighted entry will be executed automatically in 0s.                   Booting `ZikriyonOS 5.9.0 (ZIKOS kernel 7.3.11)'
+
+
+ ______ _         _                    ___  ____
+|__  (_) | ___ __(_)_   _  ___  _ __  / _ \/ ___|
+  / /| | |/ / '__| | | | |/ _ \| '_ \| | | \___ \
+ / /_| |   <| |  | | |_| | (_) | | | | |_| |___) |
+/____|_|_|\_\_|  |_|\__, |\___/|_| |_|\___/|____/
+                    |___/
+
+  ZikriyonOS 5.9.0  —  Kernel: ZIKOS
+  Linux 7.3.11-ZIKOS x86_64 Linux
+  PID 1: zik-init (Rust, static, no BusyBox)
+  Type 'help' for the built-in commands.
+
+ZikriyonOS 5.9.0 — ZIKOS kernel ready. Type 'help' for the built-in commands.
+keymap: spacehold = 180 ms
+keymap: space + c = copy
+keymap: space + x = cut
+keymap: space + v = paste
+[    2.789255] EXT4-fs (vda): VFS: Can't find ext4 filesystem
+[    2.798460] FAT-fs (vda): bogus number of reserved sectors
+zikriyon@ZIKOS:~$ 
+=== UEFI DISK BOOT ===
+`ZikriyonOS 5.9.0 (ZIKOS kernel 7.3.11)'
+
+
+ ______ _         _                    ___  ____
+|__  (_) | ___ __(_)_   _  ___  _ __  / _ \/ ___|
+  / /| | |/ / '__| | | | |/ _ \| '_ \| | | \___ \
+ / /_| |   <| |  | | |_| | (_) | | | | |_| |___) |
+/____|_|_|\_\_|  |_|\__, |\___/|_| |_|\___/|____/
+                    |___/
+
+  ZikriyonOS 5.9.0  —  Kernel: ZIKOS
+  Linux 7.3.11-ZIKOS x86_64 Linux
+  PID 1: zik-init (Rust, static, no BusyBox)
+  Type 'help' for the built-in commands.
+
+ZikriyonOS 5.9.0 — ZIKOS kernel ready. Type 'help' for the built-in commands.
+keymap: spacehold = 180 ms
+keymap: space + c = copy
+keymap: space + x = cut
+keymap: space + v = paste
+[    2.799253] EXT4-fs (vda): VFS: Can't find ext4 filesystem
+[    2.804612] FAT-fs (vda): bogus number of reserved sectors
+zikriyon@ZIKOS:~$ 

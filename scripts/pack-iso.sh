@@ -10,7 +10,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-5.8.0}"
+VERSION="${1:-5.9.0}"
 KERNEL="$ROOT/build/linux/arch/x86/boot/bzImage"
 INITRD="$ROOT/initramfs/initramfs.cpio.gz"
 ISO="$ROOT/build/ZikriyonOS-v${VERSION}.iso"
@@ -75,6 +75,20 @@ menuentry "ZikriyonOS ${VERSION} (Safe Console / nomodeset, verbose)" {
     initrd /boot/initramfs.cpio.gz
 }
 EOF
+
+# --- BIOS disk boot: boot.img (MBR code) + core.img (i386-pc GRUB core) ---
+# `install DEVICE part` writes these into the MBR gap of the installed disk:
+#   boot.img bytes 0..446 -> MBR boot code (partition table stays), kernel_sector=1
+#   core.img             -> LBA 1.. (diskboot blocklist: start 2, len = core sectors)
+# core.img prefix is (hd0,msdos1)/boot/grub -> the installer copies grub.cfg to
+# /boot/grub/grub.cfg on the ESP.
+mkdir -p "$STAGE/boot/grub/bios"
+cp "$GRUB_DIR/i386-pc/boot.img" "$STAGE/boot/grub/bios/boot.img"
+grub-mkimage -d "$GRUB_DIR/i386-pc" -O i386-pc \
+  -p '(hd0,msdos1)/boot/grub' \
+  -o "$STAGE/boot/grub/bios/core.img" \
+  biosdisk part_msdos fat search search_fs_file configfile normal linux gzio \
+  test echo ls help all_video vbe video_bochs video_cirrus minicmd
 
 # Path A: grub-mkrescue with the system GRUB module root builds BIOS + UEFI in one step.
 # (grub-mkrescue can exit 0 even when it failed to find its modules, so verify the
