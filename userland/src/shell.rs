@@ -1059,6 +1059,7 @@ fn cmd_help() {
     out!("  zos list|search|info|install|installed|remove   package manager (/zos/repo)\n");
     out!("  fb info|clear|rect|text|logo|gui   framebuffer graphics (/dev/fb0)\n");
     out!("  gui [on|off]      start the ZikD display server (ZikWM, Noor); on = autostart at boot\n");
+    out!("  zikdm [on|off]    ZikDM login screen before the desktop (user + password)\n");
     out!("  zikfetch          show ZikriyonOS system info\n");
     out!("  ls -R [dir]       recursive directory listing\n");
     out!("  find PATTERN [DIR]  find files by name (glob * and ?)\n");
@@ -3916,7 +3917,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 5.3.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 5.4.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -5342,6 +5343,14 @@ pub fn boot_persist() {
         }
     }
     {
+        let mut dp = PathBuf::from("/mnt/etc/zikdm");
+        let dfd = unsafe { openat(dp.as_ptr(), O_RDONLY, 0) };
+        if dfd >= 0 {
+            unsafe { close(dfd) };
+            restore_etc_file("zikdm");
+        }
+    }
+    {
         let mut tp = PathBuf::from("/mnt/etc/timezone");
         let tfd = unsafe { openat(tp.as_ptr(), O_RDONLY, 0) };
         if tfd >= 0 {
@@ -5378,7 +5387,7 @@ fn cmd_persist() {
     unsafe {
         mkdir(e.as_ptr(), 0o755);
     }
-    let files = ["passwd", "zikrc", "resolv.conf", "timezone", "autogui"];
+    let files = ["passwd", "zikrc", "resolv.conf", "timezone", "autogui", "zikdm"];
     let mut ok = 0;
     for f in files {
         let mut src = PathBuf::from("/etc/");
@@ -5406,7 +5415,7 @@ fn cmd_restore() {
         set_status(1);
         return;
     }
-    for f in ["passwd", "zikrc", "resolv.conf", "timezone", "autogui"] {
+    for f in ["passwd", "zikrc", "resolv.conf", "timezone", "autogui", "zikdm"] {
         restore_etc_file(f);
     }
 }
@@ -5505,6 +5514,47 @@ fn passwd_lookup(name: &str) -> Option<(u64, u32, u32, [u8; 32], usize)> {
         return Some((hash, uid, gid, hb, hbn));
     }
     None
+}
+
+
+/// ZikDM: check USER's password against /etc/passwd (FNV-1a hash).
+pub fn passwd_check(user: &str, pw: &str) -> bool {
+    match passwd_lookup(user) {
+        Some(e) => hash_pw(pw) == e.0,
+        None => false,
+    }
+}
+
+/// ZikDM: switch the shell's current user after a successful login.
+pub fn login_as(user: &str) -> bool {
+    if passwd_lookup(user).is_some() {
+        set_cur_user(user);
+        true
+    } else {
+        false
+    }
+}
+
+/// First user name in /etc/passwd (for the ZikDM login screen default).
+pub fn first_user(buf: &mut [u8]) -> usize {
+    let mut b = [0u8; 2048];
+    let n = read_file("/etc/passwd", &mut b);
+    if n <= 0 {
+        return 0;
+    }
+    let text = core::str::from_utf8(&b[..n as usize]).unwrap_or("");
+    for line in text.lines() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        if let Some(u) = l.split(':').next() {
+            let m = if u.len() < buf.len() { u.len() } else { buf.len() };
+            buf[..m].copy_from_slice(&u.as_bytes()[..m]);
+            return m;
+        }
+    }
+    0
 }
 
 fn cmd_whoami() {
@@ -6256,9 +6306,36 @@ fn run_simple(line: &str) {
                 unsafe { unlink(b"/etc/autogui\0".as_ptr()) };
                 out!("gui: autostart OFF\n");
             } else {
+                // ZikDM: login screen first when /etc/zikdm exists
+                let dm = unsafe { openat(b"/etc/zikdm\0".as_ptr(), O_RDONLY, 0) };
+                if dm >= 0 {
+                    unsafe { close(dm) };
+                    if !crate::wm::login_screen() {
+                        out!("ZikDM: login cancelled\n");
+                        set_status(1);
+                        return;
+                    }
+                }
                 out!("ZikD: display server starting (ZikWM / Noor) — Tab focus, arrows move, q/Esc quit\n");
                 crate::wm::gui_run();
                 out!("ZikD: display server stopped\n");
+            }
+        }
+        "zikdm" => {
+            if arg == Some("on") {
+                let fd = unsafe { openat(b"/etc/zikdm\0".as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644) };
+                if fd >= 0 {
+                    unsafe { close(fd) };
+                    out!("ZikDM: login screen ON — gui / boot pe user + password poochega (/etc/zikdm)\n");
+                } else {
+                    out!("zikdm: cannot write /etc/zikdm\n");
+                    set_status(1);
+                }
+            } else if arg == Some("off") {
+                unsafe { unlink(b"/etc/zikdm\0".as_ptr()) };
+                out!("ZikDM: login screen OFF\n");
+            } else {
+                out!("zikdm on|off — ZikDM login screen before the ZikD desktop\n");
             }
         }
         "zikfetch" => cmd_zikfetch(),

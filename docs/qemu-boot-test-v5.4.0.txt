@@ -1,0 +1,7 @@
+# ZikriyonOS v5.4.0 — ZikDM login screen test (QEMU -vga std 1280x800)
+# zikdm on -> gui -> ZikDM login screen (logo, user zikriyon, password dots) -> screendump
+#           -> sendkey z i k o s + ret -> desktop -> screendump
+#           -> tab, esc -> shell -> whoami -> poweroff
+# screenshots: docs/zikdm-login-v5.4.0.png, docs/zikdm-desktop-v5.4.0.png
+
+ 

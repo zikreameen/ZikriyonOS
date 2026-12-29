@@ -345,7 +345,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 5.3.0", &mut n);
+    push("version: ZikriyonOS 5.4.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1108,6 +1108,128 @@ fn mouse_open() -> isize {
     -1
 }
 
+
+// ---------- v5.4.0: ZikDM — the ZikriyonOS login screen ----------
+
+/// ZikDM login screen: user name + password, checked against /etc/passwd.
+/// Returns true when the login succeeds (and the shell's current user is set).
+pub fn login_screen() -> bool {
+    unsafe {
+        if !fb_open() {
+            crate::shell::put("ZikDM: cannot open /dev/fb0\n");
+            return false;
+        }
+        let kfd = evdev_open();
+        if kfd < 0 {
+            crate::shell::put("ZikDM: no keyboard device\n");
+            return false;
+        }
+        // default user: the first name in /etc/passwd
+        let mut user = [0u8; 32];
+        let ulen = crate::shell::first_user(&mut user);
+        let mut pw = [0u8; 48];
+        let mut pwlen = 0usize;
+        let mut msg: &str = "Enter password";
+        let mut ev = [0u8; 24];
+        ioctl(0, 0x4B3A, 1); // KD_GRAPHICS
+        loop {
+            // ---- draw ----
+            draw_dm_bg();
+            let uname = core::str::from_utf8(&user[..ulen]).unwrap_or("");
+            draw_dm_card(uname, pwlen, msg);
+            // ---- input ----
+            let mut pf = [PollFd { fd: kfd as i32, events: 1, revents: 0 }];
+            let pr = poll(pf.as_mut_ptr(), 1, 500);
+            if pr <= 0 {
+                continue;
+            }
+            loop {
+                let n = read(kfd, ev.as_mut_ptr(), 24);
+                if n < 24 {
+                    break;
+                }
+                let etype = u16::from_le_bytes([ev[16], ev[17]]);
+                let code = u16::from_le_bytes([ev[18], ev[19]]);
+                let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
+                if etype != 1 || value != 1 {
+                    continue;
+                }
+                if code == 1 {
+                    ioctl(0, 0x4B3A, 0);
+                    return false;
+                }
+                if code == 14 {
+                    if pwlen > 0 {
+                        pwlen -= 1;
+                    }
+                    continue;
+                }
+                if code == 28 {
+                    let u = core::str::from_utf8(&user[..ulen]).unwrap_or("");
+                    let p = core::str::from_utf8(&pw[..pwlen]).unwrap_or("");
+                    if crate::shell::passwd_check(u, p) {
+                        crate::shell::login_as(u);
+                        ioctl(0, 0x4B3A, 0);
+                        return true;
+                    }
+                    pwlen = 0;
+                    msg = "Incorrect password — try again";
+                    continue;
+                }
+                if let Some(c) = key_char(code) {
+                    if pwlen < 47 {
+                        pw[ pwlen] = c;
+                        pwlen += 1;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// ZikDM background: the Noor gradient.
+unsafe fn draw_dm_bg() {
+    let mut y = 0u32;
+    while y < FB_H {
+        let t = (y * 255 / (FB_H - 1)) as u32;
+        let r = (BG_TOP.0 as u32 * (255 - t) + BG_BOT.0 as u32 * t) / 255;
+        let g = (BG_TOP.1 as u32 * (255 - t) + BG_BOT.1 as u32 * t) / 255;
+        let b = (BG_TOP.2 as u32 * (255 - t) + BG_BOT.2 as u32 * t) / 255;
+        fb_rect(0, y, FB_W, 1, r as u8, g as u8, b as u8);
+        y += 1;
+    }
+}
+
+/// ZikDM card: the logo, the user, the password dots and a message.
+unsafe fn draw_dm_card(user: &str, pwlen: usize, msg: &str) {
+    let cw = 420u32;
+    let ch = 380u32;
+    let cx = (FB_W - cw) / 2;
+    let cy = (FB_H - ch) / 2;
+    fb_rect(cx + 6, cy + 8, cw, ch, 4, 4, 10);
+    fb_rect(cx, cy, cw, ch, 18, 16, 36);
+    fb_rect(cx, cy, cw, 2, AMBER.0, AMBER.1, AMBER.2);
+    // logo
+    fb_ppm(cx + (cw - 160) / 2, cy + 24, 2, "/usr/share/zikos/logo.ppm");
+    fb_text(cx + 128, cy + 200, "ZikriyonOS", 2, TEXT.0, TEXT.1, TEXT.2);
+    // user row
+    fb_text(cx + 40, cy + 250, "user", 1, DIM.0, DIM.1, DIM.2);
+    fb_rect(cx + 40, cy + 266, cw - 80, 26, 30, 28, 58);
+    fb_text(cx + 50, cy + 275, user, 1, TEXT.0, TEXT.1, TEXT.2);
+    // password row: dots
+    fb_text(cx + 40, cy + 306, "password", 1, DIM.0, DIM.1, DIM.2);
+    fb_rect(cx + 40, cy + 322, cw - 80, 26, 30, 28, 58);
+    let mut dx = cx + 50;
+    let mut i = 0usize;
+    while i < pwlen {
+        fb_rect(dx, cy + 332, 8, 8, AMBER.0, AMBER.1, AMBER.2);
+        dx += 14;
+        i += 1;
+    }
+    fb_rect(dx, cy + 330, 7, 10, TEXT.0, TEXT.1, TEXT.2); // cursor
+    fb_text(cx + 40, cy + 356, msg, 1, DIM.0, DIM.1, DIM.2);
+}
+
 /// Run the ZikD display server. Returns when the user presses q or Esc.
 pub fn gui_run() {
     unsafe {
@@ -1121,7 +1243,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 5.3.0 — ZikD terminal");
+        term_push("ZikriyonOS 5.4.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
