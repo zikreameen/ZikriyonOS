@@ -9,7 +9,7 @@ A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** ker
 - **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
 
 ```
-  ZikriyonOS 5.7.0  —  Kernel: ZIKOS
+  ZikriyonOS 5.8.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
   PID 1: zik-init (Rust, static, no BusyBox)
 ```
@@ -129,6 +129,8 @@ docs/
   release-notes-v5.6.0.md      # v5.6.0: GUI smoke test in CI
   qemu-boot-test-v5.7.0.txt    # v5.7.0: install part + UEFI disk boot
   release-notes-v5.7.0.md      # v5.7.0: MBR + ESP installer
+  qemu-boot-test-v5.8.0.txt    # v5.8.0: BIOS smoke + GUI smoke
+  release-notes-v5.8.0.md      # v5.8.0: Desktop Edition RC
   release-notes-v2.0.0.md      # v2.0.0 Terminal Edition release notes
   hardware-test-checklist.md   # HP EliteBook / VirtualBox (BIOS + UEFI) checklist
   release-notes-v1.24.0.md     # 1.x series summary + v2.0.0 plan
@@ -212,6 +214,10 @@ Other new built-ins read `/proc` and the kernel ring buffer directly:
 Runbook: [`docs/virtualbox-guide.md`](docs/virtualbox-guide.md) — VM settings
 (4 vCPU, 2048–4096 MB RAM, VMSVGA/VBoxSVGA, Enable EFI toggle), BIOS vs UEFI test,
 serial log capture and troubleshooting.
+
+**v5.8.0 — Desktop Edition release candidate:** hardware checklist (13 sections: GUI,
+ZikDM, setup, install part), release notes; BIOS smoke 35/35 + GUI smoke green.
+v6.0.0 ke liye baki: real hardware test + BIOS disk boot.
 
 **v5.7.0 — partition-table installer:** `install DEVICE part` — MBR partition table +
 ESP (type 0xEF, LBA 2048) + FAT16 us partition pe; GRUB me part_msdos/part_gpt modules
@@ -456,7 +462,7 @@ Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.3.txt`](docs/qemu-boot-tes
 ```
 zik-init: _start reached (PID 1)                    <- asm _start, raw write(2)
 zik-init: PID 1 entered, mounting /proc /sys /dev   <- early_diag(), stdout+stderr+console+ttyS0
-  ZikriyonOS 5.7.0  —  Kernel: ZIKOS
+  ZikriyonOS 5.8.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
 zikriyon@ZIKOS:~$
 ```

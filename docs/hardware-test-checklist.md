@@ -1,4 +1,4 @@
-# ZikriyonOS v1.24.0 — hardware test checklist
+# ZikriyonOS v5.8.0 — hardware test checklist (Desktop Edition)
 
 Ye checklist HP EliteBook (Intel Core i7, 16 GB, Windows 11 Pro) + Oracle VirtualBox
 (BIOS aur UEFI dono) ke liye hai. Har step ke saath expected result likha hai.
@@ -6,11 +6,11 @@ Ye checklist HP EliteBook (Intel Core i7, 16 GB, Windows 11 Pro) + Oracle Virtua
 ## 1. ISO boot (BIOS)
 
 1. Naya VM: Name `ZikriyonOS`, Type Linux, Version **Other Linux (64-bit)**,
-   ISO `ZikriyonOS-v1.24.0.iso`, Memory 2048 MB, Processors 2,
+   ISO `ZikriyonOS-v5.8.0.iso`, Memory 2048 MB, Processors 2,
    **Do Not Add a Virtual Hard Disk**.
 2. Settings: Enable EFI **Off**, Boot Order Optical first, Display VMSVGA 128 MB
    (3D Off), Audio Off.
-3. Start -> GRUB menu -> **"ZikriyonOS 1.24.0 (Safe Console / nomodeset)"**.
+3. Start -> GRUB menu -> **"ZikriyonOS 5.8.0 (Safe Console / nomodeset)"**.
 
 Expected: banner (figlet ZikriyonOS), `zikriyon@ZIKOS:~$` prompt.
 
@@ -88,6 +88,52 @@ wget http://example.com/    -> 200 OK ... (HTTP only)
 log hello                   -> log: wrote 'hello'
 log                         -> timestamp + hello
 poweroff                    -> filesystems unmounted, disks synced -> Power down
+```
+
+## 9. GUI (ZikD + ZikWM, Noor design)
+
+```
+gui                       -> ZikD desktop: rail, clock+date pill, 5 windows
+fb info                   -> 1280x800 bpp 32 stride 5120
+sendkey f1 / F1           -> launcher (Terminal, zos, Files, System, Settings, Editor, Calc, Quit)
+Tab / arrows              -> focus / move the focused window
+F5                        -> maximise;  F4 -> close;  drag title / corner -> move / resize
+mouse right click         -> desktop context menu
+gui                       -> terminal window: type uname + Enter -> output in the window
+```
+
+Settings window: Enter toggles — gui autostart on/off, timezone cycle, wallpaper
+(Noor / Qamar / Sahar).
+
+## 10. ZikDM login screen
+
+```
+zikdm on                  -> /etc/zikdm
+gui                       -> ZikDM card: user zikriyon, password dots (password: zikos)
+wrong password            -> "Incorrect password — try again"
+zikdm off                 -> login screen off
+```
+
+## 11. setup (first-boot wizard)
+
+```
+setup                     -> hostname, timezone, gui autostart?, ZikDM login?
+```
+
+## 12. Desktop at boot
+
+```
+gui on                    -> /etc/autogui
+mkfs /dev/sda ext2 ; mount /dev/sda /mnt ext4 ; persist ; poweroff
+reboot                    -> zik-init restores /etc (passwd, zikrc, timezone, autogui, zikdm)
+                          -> ZikD desktop opens by itself
+```
+
+## 13. Installer with partition table
+
+```
+install /dev/sda part     -> MBR + ESP (0xEF) partition 1 at LBA 2048 + FAT16 + 3 boot files
+                          -> reboot with EFI on, boot from the disk (UEFI) -> prompt
 ```
 
 ## Result table
