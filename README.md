@@ -9,7 +9,7 @@ A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** ker
 - **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
 
 ```
-  ZikriyonOS 1.2  —  Kernel: ZIKOS
+  ZikriyonOS 1.2.1  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
   PID 1: zik-init (Rust, static, no BusyBox)
 ```
@@ -40,6 +40,7 @@ docs/
   qemu-boot-test.txt           # v1.0.0 boot transcript
   qemu-boot-test-v1.1.0.txt    # v1.1.0 boot transcript (new built-ins + dynamic hostname)
   qemu-boot-test-v1.2.0.txt    # v1.2.0 boot transcript (lsblk + uptime added)
+  qemu-boot-test-v1.2.1.txt    # v1.2.1 ISO boot via the Safe Console (nomodeset) GRUB entry
   virtualbox-guide.md          # VirtualBox runbook (BIOS + UEFI, VMSVGA/VBoxSVGA)
 README.md
 .gitignore
@@ -121,6 +122,15 @@ Runbook: [`docs/virtualbox-guide.md`](docs/virtualbox-guide.md) — VM settings
 (4 vCPU, 2048–4096 MB RAM, VMSVGA/VBoxSVGA, Enable EFI toggle), BIOS vs UEFI test,
 serial log capture and troubleshooting.
 
+**v1.2.1 — important for VirtualBox:** the DRM guest drivers fail to bind there
+(`drm:vmwgfx unsupported hypervisor` with VMSVGA, `drm:vbox_hw_init *ERROR*
+vboxvideo: vbva_enable failed; hgsm_get_mode_hints failed: -5` with VBoxSVGA) and the
+machine stopped at `reboot: System halted`. The ISO's GRUB menu now has a
+**“ZikriyonOS 1.2.1 (Safe Console / nomodeset)”** entry (and a verbose twin) that adds
+`nomodeset` so no DRM driver binds and the VGA/EFI text console is used — pick it in
+VirtualBox and you get the banner and `zikriyon@ZIKOS:~$`. `zik-init` also retries a
+failed console read for ~10 s before halting instead of stopping at the first error.
+
 ## Boot in QEMU
 
 ```bash
@@ -148,33 +158,33 @@ You should see the ZikriyonOS banner and the `zikriyon@ZIKOS:~$` prompt, with no
    (`\bzImage` via EFI shell or `efibootmgr`).
 4. Serial console (115200 8N1) shows the same banner/prompt when `console=ttyS0` is in the command line.
 
-## Verified build (v1.2.0)
+## Verified build (v1.2.1)
 
 | Item | Value |
 |---|---|
 | Kernel | Linux 7.3.11 LTS (`7.3.y`), `uname -r` → `7.3.11-ZIKOS` (build #3) |
-| `bzImage` | 21,349,376 bytes (20.4 MB) — adds `DRM_VBOXVIDEO` + `DRM_VMWGFX` for VirtualBox |
-| `initramfs.cpio.gz` | 31,302 bytes (30.6 KB) |
-| `ZikriyonOS-v1.2.0.iso` | 27,097,088 bytes (25.8 MB) — BIOS + UEFI (El Torito) |
+| `bzImage` | 21,349,376 bytes (20.4 MB) — same kernel as v1.2.0 |
+| `initramfs.cpio.gz` | 31,368 bytes (30.6 KB) — zik-init retries a failed console read |
+| `ZikriyonOS-v1.2.1.iso` | 27,097,088 bytes (25.8 MB) — BIOS + UEFI, GRUB menu with Safe Console entries |
 | `zik-init` (static ELF) | 62,016 bytes, statically linked, stripped |
-| QEMU test | `lsblk`, `uptime`, `hostname edge-pc1` → prompt `zikriyon@edge-pc1:~$`, clean `poweroff`, no panic |
-| ISO test | boots in QEMU BIOS mode to the `zikriyon@ZIKOS:~$` prompt |
+| QEMU test | ISO boots via the default entry and via **Safe Console / nomodeset** → `zikriyon@ZIKOS:~$`, no panic |
 
-Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.0.txt`](docs/qemu-boot-test-v1.2.0.txt)
-(v1.1.0: [`docs/qemu-boot-test-v1.1.0.txt`](docs/qemu-boot-test-v1.1.0.txt),
+Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.1.txt`](docs/qemu-boot-test-v1.2.1.txt)
+(v1.2.0: [`docs/qemu-boot-test-v1.2.0.txt`](docs/qemu-boot-test-v1.2.0.txt),
+ v1.1.0: [`docs/qemu-boot-test-v1.1.0.txt`](docs/qemu-boot-test-v1.1.0.txt),
  v1.0.0: [`docs/qemu-boot-test.txt`](docs/qemu-boot-test.txt))
 
 ```
-zikriyon@ZIKOS:~$ lsblk
-NAME              SIZE  TYPE
-sr0               1023 MiB  disk
-vda                 64 MiB  disk
-zikriyon@ZIKOS:~$ uptime
-up 0 days, 00:00:04   idle 2s
-zikriyon@ZIKOS:~$ hostname edge-pc1
-hostname set to edge-pc1
-zikriyon@edge-pc1:~$ uname
-Linux edge-pc1 7.3.11-ZIKOS #3 SMP PREEMPT_DYNAMIC ... x86_64
+GRUB menu (10 s):
+  * ZikriyonOS 1.2.1 (ZIKOS kernel 7.3.11)
+    ZikriyonOS 1.2.1 (Safe Console / nomodeset)      <- pick this in VirtualBox
+    ZikriyonOS 1.2.1 (verbose console)
+    ZikriyonOS 1.2.1 (Safe Console / nomodeset, verbose)
+
+  ZikriyonOS 1.2.1  —  Kernel: ZIKOS
+  Linux 7.3.11-ZIKOS x86_64
+zikriyon@ZIKOS:~$ uname
+Linux ZIKOS 7.3.11-ZIKOS #3 SMP PREEMPT_DYNAMIC ... x86_64
 ```
 
 ## Notes

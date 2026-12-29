@@ -72,9 +72,15 @@ pub fn put(s: &str) {
 // ---------- line reading ----------
 
 /// Read one line from stdin (fd 0). Returns None on EOF.
+///
+/// If the read fails with an error (for example when a DRM driver unbinds and the
+/// framebuffer console that /dev/console pointed at disappears) we do not halt at
+/// once: sleep 200 ms and retry for up to ~10 s, so the shell survives a console
+/// re-registration instead of ending in `reboot: System halted`.
 pub fn read_line(buf: &mut [u8]) -> Option<usize> {
     let mut len = 0usize;
     let mut c = [0u8; 1];
+    let mut read_errors = 0u32;
     loop {
         let n = unsafe { read(0, c.as_mut_ptr(), 1) };
         if n == 0 {
@@ -84,8 +90,16 @@ pub fn read_line(buf: &mut [u8]) -> Option<usize> {
             return Some(len);
         }
         if n < 0 {
-            return None;
+            read_errors += 1;
+            if read_errors > 50 {
+                return None;
+            }
+            unsafe {
+                sleep_ms(200);
+            }
+            continue;
         }
+        read_errors = 0;
         if c[0] == b'\n' || c[0] == b'\r' {
             return Some(len);
         }

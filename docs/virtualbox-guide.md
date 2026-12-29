@@ -1,18 +1,18 @@
-# ZikriyonOS in Oracle VirtualBox — runbook (v1.2.0)
+# ZikriyonOS in Oracle VirtualBox — runbook (v1.2.1)
 
 Test ZikriyonOS on an HP EliteBook (Intel Core i7, 16 GB RAM, 475 GB, Windows 11 Pro)
 with Oracle VirtualBox, in both **BIOS** and **UEFI** modes, from the
-`ZikriyonOS-v1.2.0.iso` release asset.
+`ZikriyonOS-v1.2.1.iso` release asset.
 
 ## 1. Download
 
-From the release page <https://github.com/zikreameen/ZikriyonOS/releases/tag/v1.2.0>:
+From the release page <https://github.com/zikreameen/ZikriyonOS/releases/tag/v1.2.1>:
 
 | File | Size | Use |
 |---|---|---|
-| `ZikriyonOS-v1.2.0.iso` | ~26 MB | Boot in VirtualBox (BIOS + UEFI) — **this is the one you need** |
-| `ZikriyonOS-v1.2.0-bzImage` | ~20 MB | Direct kernel boot (`-kernel`, Ventoy, EFI stub) |
-| `ZikriyonOS-v1.2.0-initramfs.cpio.gz` | ~14 KB | Rust initramfs (zik-init + zik-sh) |
+| `ZikriyonOS-v1.2.1.iso` | ~26 MB | Boot in VirtualBox (BIOS + UEFI) — **this is the one you need** |
+| `ZikriyonOS-v1.2.1-bzImage` | ~20 MB | Direct kernel boot (`-kernel`, Ventoy, EFI stub) |
+| `ZikriyonOS-v1.2.1-initramfs.cpio.gz` | ~31 KB | Rust initramfs (zik-init + zik-sh) |
 
 No VirtualBox Guest Additions are needed and none are supported (no package manager yet).
 
@@ -24,7 +24,7 @@ No VirtualBox Guest Additions are needed and none are supported (no package mana
 |---|---|
 | Name | `ZikriyonOS` |
 | Type / Version | Linux → **Other Linux (64-bit)** |
-| ISO Image | `ZikriyonOS-v1.2.0.iso` |
+| ISO Image | `ZikriyonOS-v1.2.1.iso` |
 | Memory size | **2048 MB** (4096 MB is fine) |
 | Processors | **2–4 vCPU** |
 | Hard disk | **Do not add a disk** (skip — the OS is live in RAM) |
@@ -36,7 +36,7 @@ Then `Settings`:
 | System → Motherboard | Base Memory | 2048–4096 MB |
 | System → Motherboard | **Enable EFI (special OSes only)** | **OFF = BIOS test**, **ON = UEFI test** |
 | System → Motherboard | Boot Order | **Optical** first, then Hard Disk |
-| Storage | Controller: IDE (or SATA) → Optical Drive | `ZikriyonOS-v1.2.0.iso` attached (live CD, tick **Live CD**) |
+| Storage | Controller: IDE (or SATA) → Optical Drive | `ZikriyonOS-v1.2.1.iso` attached (live CD, tick **Live CD**) |
 | Display | Graphics Controller | **VMSVGA** (default) or **VBoxSVGA**; Video memory 64–128 MB |
 | Serial Ports → COM1 | Enable | Port Mode **Raw File** → path e.g. `C:\zikos-serial.log` (optional, captures `ttyS0`) |
 
@@ -47,8 +47,9 @@ Then `Settings`:
 ## 3. Boot
 
 1. Select the VM → **Start**.
-2. GRUB menu appears for 3 seconds → choose
-   **“ZikriyonOS 1.2 (ZIKOS kernel 7.3.11)”** (or let it auto-boot).
+2. GRUB menu appears for 10 seconds. In VirtualBox choose
+   **“ZikriyonOS 1.2.1 (Safe Console / nomodeset)”** (see §5.1) — on real hardware the
+   first entry, **“ZikriyonOS 1.2.1 (ZIKOS kernel 7.3.11)”**, is the default.
 3. You should see the ZIKOS boot logo, then:
 
 ```
@@ -86,6 +87,42 @@ The ISO is hybrid: it carries an El Torito **BIOS** image (`boot/grub/i386-pc/el
 and an **EFI** image (`/EFI/BOOT/BOOTX64.EFI`, a GRUB standalone with the same `grub.cfg`).
 The kernel also has `CONFIG_EFI_STUB=y`, so `bzImage` itself can be started from an EFI shell.
 
+## 5.1 Known VirtualBox DRM issue (v1.2.0) and the fix (v1.2.1)
+
+On VirtualBox 7.x / Windows 11 both graphics controllers failed when the kernel's
+DRM guest drivers tried to bind, and the machine stopped with `reboot: System halted`
+instead of reaching the shell:
+
+| Controller | Kernel driver | Error seen |
+|---|---|---|
+| **VMSVGA** | `vmwgfx` | `drm:vmwgfx unsupported hypervisor` → `reboot: System halted` |
+| **VBoxSVGA** | `vboxvideo` | `[drm:vbox_hw_init] *ERROR* vboxvideo: vbva_enable failed; hgsm_get_mode_hints failed: -5` → `reboot: System halted` |
+
+Cause: VirtualBox is not a real VMware/VMware-SVGA hypervisor for `vmwgfx`, and
+`vboxvideo`'s VBVA/host-mode-hint handshake fails on the VirtualBox 7 VBoxSVGA device.
+When the DRM driver unbinds, the framebuffer console that zik-init was reading from is
+torn down, the console read fails, and PID 1 halts (`reboot: System halted`).
+
+**Fix (v1.2.1):** the ISO's GRUB menu now has a **Safe Console / nomodeset** entry
+(`… console=tty0 console=ttyS0,115200 nomodeset quiet`) that stops any DRM driver from
+binding, so the plain VGA/EFI text console is used and zik-init reaches
+`zikriyon@ZIKOS:~$`. `zik-init` also retries a failed console read for a few seconds
+before halting, instead of halting on the first error.
+
+**What to do in VirtualBox:**
+
+1. Boot the ISO and, in the GRUB menu (10 s), pick
+   **“ZikriyonOS 1.2.1 (Safe Console / nomodeset)”**.
+2. Or edit the default entry (`e` → add `nomodeset` to the `linux` line → `Ctrl+X`).
+3. Keep the Display → Graphics Controller on **VMSVGA** (or VBoxSVGA) — with
+   `nomodeset` both work, because no DRM driver binds.
+4. You then get the banner and `zikriyon@ZIKOS:~$`; `lsblk`, `uptime`, `ps`, `free`,
+   `mount`, `dmesg`, `hostname edge-pc1`, `poweroff` all work as documented.
+
+There is no 3D acceleration and no ZIKOS boot logo in Safe Console mode — that is
+expected: `nomodeset` keeps the firmware/VGA text console. On real hardware
+(i915 / amdgpu) the default entry is used and the logo renders.
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |
@@ -93,6 +130,8 @@ The kernel also has `CONFIG_EFI_STUB=y`, so `bzImage` itself can be started from
 | “FATAL: No bootable medium found” | ISO not attached, or Boot Order does not have Optical first |
 | EFI shell prompt (`Shell>`) | EFI is on but the ISO EFI entry was not used: check Storage → the ISO is attached and Boot Order → Optical |
 | Black screen after GRUB | Display → change Graphics Controller between VMSVGA / VBoxSVGA; enable 3D off |
+| `drm:vmwgfx unsupported hypervisor` + `reboot: System halted` | VMSVGA without `nomodeset` — boot the **Safe Console / nomodeset** GRUB entry (§5.1) |
+| `[drm:vbox_hw_init] *ERROR* vboxvideo: vbva_enable failed; hgsm_get_mode_hints failed: -5` + `reboot: System halted` | VBoxSVGA without `nomodeset` — boot the **Safe Console / nomodeset** GRUB entry (§5.1) |
 | Boot stops at “Run /init as init process” | initramfs not attached — the ISO bundles it; rebuild the ISO with `scripts/pack-iso.sh` |
 | Serial log empty | COM1 not enabled, or `console=ttyS0,115200` not in the GRUB line (the default entry has it) |
 | No network | expected: the userland has no network stack yet |
@@ -103,7 +142,7 @@ The kernel also has `CONFIG_EFI_STUB=y`, so `bzImage` itself can be started from
 scripts/build-userland.sh          # Rust zik-init -> initramfs/init
 initramfs/build-initramfs.sh       # -> initramfs/initramfs.cpio.gz
 scripts/build-kernel.sh            # Linux 7.3.11 LTS + ZIKOS patch -> build/linux/arch/x86/boot/bzImage
-scripts/pack-iso.sh 1.2.0          # -> build/ZikriyonOS-v1.2.0.iso (BIOS + UEFI)
+scripts/pack-iso.sh 1.2.1          # -> build/ZikriyonOS-v1.2.1.iso (BIOS + UEFI)
 ```
 
 `pack-iso.sh` needs `xorriso`, `grub-mkrescue`, `grub-mkstandalone`,

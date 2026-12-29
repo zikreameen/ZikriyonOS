@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ZikriyonOS — build a BIOS + UEFI bootable ISO from bzImage + initramfs.
 # Usage: scripts/pack-iso.sh [VERSION]
-#   VERSION defaults to 1.2.0  ->  build/ZikriyonOS-v1.2.0.iso
+#   VERSION defaults to 1.2.1  ->  build/ZikriyonOS-v1.2.1.iso
 #
 # Requirements: xorriso, grub-mkrescue, grub-mkstandalone,
 #               grub-pc-bin (i386-pc modules) + grub-efi-amd64-bin (x86_64-efi modules).
@@ -10,7 +10,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-1.2.0}"
+VERSION="${1:-1.2.1}"
 KERNEL="$ROOT/build/linux/arch/x86/boot/bzImage"
 INITRD="$ROOT/initramfs/initramfs.cpio.gz"
 ISO="$ROOT/build/ZikriyonOS-v${VERSION}.iso"
@@ -35,16 +35,31 @@ cp "$KERNEL" "$STAGE/boot/bzImage"
 cp "$INITRD" "$STAGE/boot/initramfs.cpio.gz"
 
 cat > "$STAGE/boot/grub/grub.cfg" <<EOF
-set timeout=3
+set timeout=10
 set default=0
 
+# Default: DRM graphics (i915 / amdgpu / simpledrm / bochs / vboxvideo / vmwgfx).
 menuentry "ZikriyonOS ${VERSION} (ZIKOS kernel 7.3.11)" {
     linux /boot/bzImage console=tty0 console=ttyS0,115200 quiet
     initrd /boot/initramfs.cpio.gz
 }
 
+# Safe console: no DRM driver binds (nomodeset) -> plain VGA/EFI text console.
+# Use this in VirtualBox if the default entry stops at
+#   drm:vmwgfx unsupported hypervisor  /  drm:vbox_hw_init vbva_enable failed
+#   reboot: System halted
+menuentry "ZikriyonOS ${VERSION} (Safe Console / nomodeset)" {
+    linux /boot/bzImage console=tty0 console=ttyS0,115200 nomodeset quiet
+    initrd /boot/initramfs.cpio.gz
+}
+
 menuentry "ZikriyonOS ${VERSION} (verbose console)" {
     linux /boot/bzImage console=tty0 console=ttyS0,115200
+    initrd /boot/initramfs.cpio.gz
+}
+
+menuentry "ZikriyonOS ${VERSION} (Safe Console / nomodeset, verbose)" {
+    linux /boot/bzImage console=tty0 console=ttyS0,115200 nomodeset
     initrd /boot/initramfs.cpio.gz
 }
 EOF

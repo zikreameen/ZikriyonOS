@@ -66,6 +66,7 @@ pub const SYS_UNAME: usize = 63;
 pub const SYS_GETDENTS64: usize = 217;
 pub const SYS_MOUNT: usize = 165;
 pub const SYS_REBOOT: usize = 169;
+pub const SYS_NANOSLEEP: usize = 35;
 pub const SYS_EXIT_GROUP: usize = 231;
 pub const SYS_SYNC: usize = 162;
 pub const SYS_GETPID: usize = 39;
@@ -135,6 +136,21 @@ pub unsafe fn klog_read(buf: *mut u8, len: usize, action: usize) -> isize {
 
 pub unsafe fn sync() {
     syscall0(SYS_SYNC);
+}
+
+#[repr(C)]
+pub struct Timespec {
+    pub tv_sec: i64,
+    pub tv_nsec: i64,
+}
+
+/// Sleep for `ms` milliseconds (nanosleep(2)).
+pub unsafe fn sleep_ms(ms: u64) {
+    let ts = Timespec {
+        tv_sec: (ms / 1000) as i64,
+        tv_nsec: ((ms % 1000) * 1_000_000) as i64,
+    };
+    syscall2(SYS_NANOSLEEP, &ts as *const Timespec as usize, 0);
 }
 
 pub unsafe fn reboot(cmd: usize) -> isize {
