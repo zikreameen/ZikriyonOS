@@ -9,7 +9,7 @@ A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** ker
 - **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
 
 ```
-  ZikriyonOS 5.9.0  —  Kernel: ZIKOS
+  ZikriyonOS 6.0.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
   PID 1: zik-init (Rust, static, no BusyBox)
 ```
@@ -133,6 +133,8 @@ docs/
   release-notes-v5.8.0.md      # v5.8.0: Desktop Edition RC
   qemu-boot-test-v5.9.0.txt    # v5.9.0: BIOS + UEFI disk boot
   release-notes-v5.9.0.md      # v5.9.0: BIOS disk boot
+  qemu-boot-test-v6.0.0.txt    # v6.0.0: BIOS + GUI + UEFI smoke
+  release-notes-v6.0.0.md      # v6.0.0: Desktop Edition 1.0
   release-notes-v2.0.0.md      # v2.0.0 Terminal Edition release notes
   hardware-test-checklist.md   # HP EliteBook / VirtualBox (BIOS + UEFI) checklist
   release-notes-v1.24.0.md     # 1.x series summary + v2.0.0 plan
@@ -216,6 +218,10 @@ Other new built-ins read `/proc` and the kernel ring buffer directly:
 Runbook: [`docs/virtualbox-guide.md`](docs/virtualbox-guide.md) — VM settings
 (4 vCPU, 2048–4096 MB RAM, VMSVGA/VBoxSVGA, Enable EFI toggle), BIOS vs UEFI test,
 serial log capture and troubleshooting.
+
+**v6.0.0 — Desktop Edition 1.0 (pehla stable GUI desktop OS release):** ZikD + ZikWM
+(Noor) + launcher + files + terminal + settings + notes + calc + ZikDM + setup + zos +
+BIOS/UEFI installer; BIOS/UEFI/GUI smoke green.
 
 **v5.9.0 — BIOS disk boot:** `install DEVICE part` ab MBR boot code (boot.img) + GRUB
 i386-pc core.img (LBA 1) bhi likhta hai -> installed disk BIOS aur UEFI dono se boot hota hai.
@@ -467,7 +473,7 @@ Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.3.txt`](docs/qemu-boot-tes
 ```
 zik-init: _start reached (PID 1)                    <- asm _start, raw write(2)
 zik-init: PID 1 entered, mounting /proc /sys /dev   <- early_diag(), stdout+stderr+console+ttyS0
-  ZikriyonOS 5.9.0  —  Kernel: ZIKOS
+  ZikriyonOS 6.0.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
 zikriyon@ZIKOS:~$
 ```
