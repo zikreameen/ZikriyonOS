@@ -450,6 +450,21 @@ wget http://example.com/                  # or print the body
 `GET PATH HTTP/1.0`, checks the status (200 only), and writes the body. HTTP only
 (no TLS). In VirtualBox NAT the guest reaches the host at 10.0.2.2.
 
+## 5.18 v1.19.0 — shell control flow
+
+```
+for x in a b c; do echo item $x; done
+if true; then echo yes; else echo no; fi
+if false; then echo yes; else echo no; fi
+grep zzz /etc/os-release; echo status $?     # -> status 1
+echo one; echo two; echo three               # ; runs several commands
+source /tmp/script.zik                        # run a script file
+```
+
+Exit status: `$?` is 0 on success and 1 on failure (grep with no match, ping with no
+reply, wget error, cat/touch/mkdir/rm/cp errors). `true` / `false` set it directly.
+Note: no quoting yet — a `;` always splits commands.
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |

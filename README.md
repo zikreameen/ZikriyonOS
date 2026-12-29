@@ -9,7 +9,7 @@ A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** ker
 - **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
 
 ```
-  ZikriyonOS 1.18.0  —  Kernel: ZIKOS
+  ZikriyonOS 1.19.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
   PID 1: zik-init (Rust, static, no BusyBox)
 ```
@@ -63,6 +63,7 @@ docs/
   qemu-boot-test-v1.16.0.txt   # v1.16.0: ls -R, find, edit
   qemu-boot-test-v1.17.0.txt   # v1.17.0: dhcp (DISCOVER/OFFER/REQUEST/ACK)
   qemu-boot-test-v1.18.0.txt   # v1.18.0: wget (HTTP over TCP)
+  qemu-boot-test-v1.19.0.txt   # v1.19.0: for/if/;/status/source control flow
   virtualbox-guide.md          # VirtualBox runbook (BIOS + UEFI, VMSVGA/VBoxSVGA)
 README.md
 .gitignore
@@ -119,7 +120,7 @@ All drivers are built in (`=y`), so a single `bzImage` boots without any module 
 ## zik-sh built-in commands
 
 `help`, `clear`, `uname`, `hostname [NAME]`, `ls`, `cat`, `echo`, `pwd`, `cd`, `mkdir`,
-`rm` (`-r`), `touch`, `cp` (`-r`), `mv`, `mkfs` (`[ext2]`), `install`, `mount`, `umount`, `chmod`, `stat`, `df`, `sync`, `free`, `dmesg`, `ps`, `lsblk`, `uptime`, `date` (`-s`), `hwclock`, `sleep`, `head`, `tail`, `wc`, `grep`, `keymap`, `set`, `unset`, `alias`, `unalias`, `netinfo`, `ifconfig`, `dhcp`, `ping`, `nslookup`, `wget`, `zikfetch`, `find`, `edit`, `reboot`, `poweroff`, `exit`.
+`rm` (`-r`), `touch`, `cp` (`-r`), `mv`, `mkfs` (`[ext2]`), `install`, `mount`, `umount`, `chmod`, `stat`, `df`, `sync`, `free`, `dmesg`, `ps`, `lsblk`, `uptime`, `date` (`-s`), `hwclock`, `sleep`, `head`, `tail`, `wc`, `grep`, `keymap`, `set`, `unset`, `alias`, `unalias`, `netinfo`, `ifconfig`, `dhcp`, `ping`, `nslookup`, `wget`, `zikfetch`, `find`, `edit`, `true`, `false`, `source`, plus `for`/`if`/`;`/`$?` control flow, `reboot`, `poweroff`, `exit`.
 
 **Dynamic hostname prompt (v1.1.0):** the hostname defaults to `ZIKOS` at boot, so the
 prompt starts as `zikriyon@ZIKOS:~$`. `hostname <name>` calls `sethostname(2)` and the
@@ -143,6 +144,10 @@ Other new built-ins read `/proc` and the kernel ring buffer directly:
 Runbook: [`docs/virtualbox-guide.md`](docs/virtualbox-guide.md) — VM settings
 (4 vCPU, 2048–4096 MB RAM, VMSVGA/VBoxSVGA, Enable EFI toggle), BIOS vs UEFI test,
 serial log capture and troubleshooting.
+
+**v1.19.0 — shell control flow:** `for V in a b c; do CMD; done`, `if CMD; then CMD; else
+CMD; fi`, `;` to run several commands, `$?` exit status (grep/ping/wget/cat/touch/mkdir/rm/
+cp set it), `true` / `false`, and `source FILE` to run a script file.
 
 **v1.18.0 — TCP + wget:** `wget http://HOST[:PORT]/PATH [OUTFILE]` — HTTP/1.0 GET over a
 TCP socket (`socket`/`connect`/`read`), host resolved via DNS (`/etc/resolv.conf`),
@@ -294,7 +299,7 @@ Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.3.txt`](docs/qemu-boot-tes
 ```
 zik-init: _start reached (PID 1)                    <- asm _start, raw write(2)
 zik-init: PID 1 entered, mounting /proc /sys /dev   <- early_diag(), stdout+stderr+console+ttyS0
-  ZikriyonOS 1.18.0  —  Kernel: ZIKOS
+  ZikriyonOS 1.19.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
 zikriyon@ZIKOS:~$
 ```

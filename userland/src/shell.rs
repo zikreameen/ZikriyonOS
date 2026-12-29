@@ -855,6 +855,11 @@ fn cmd_help() {
     out!("  dhcp [DEV]        DHCP client: get IPv4 automatically (DISCOVER/OFFER/REQUEST/ACK)\n");
     out!("  nslookup NAME     DNS A lookup over UDP (/etc/resolv.conf nameserver)\n");
     out!("  wget URL [FILE]   download over HTTP/1.0 (TCP socket, DNS from /etc/resolv.conf)\n");
+    out!("  for V in a b c; do CMD; done      loop over words\n");
+    out!("  if CMD; then CMD; else CMD; fi    conditional on the exit status ($?)\n");
+    out!("  true | false      set the exit status to 0 / 1\n");
+    out!("  a; b; c           run several commands on one line\n");
+    out!("  source FILE       run a script file\n");
     out!("  zikfetch          show ZikriyonOS system info\n");
     out!("  ls -R [dir]       recursive directory listing\n");
     out!("  find PATTERN [DIR]  find files by name (glob * and ?)\n");
@@ -917,6 +922,7 @@ fn cmd_touch(arg: Option<&str>) {
     let fd = unsafe { openat(p.as_ptr(), O_WRONLY | O_CREAT, 0o644) };
     if fd < 0 {
         out!("touch: {}: error {}\n", a, -fd);
+        set_status(1);
         return;
     }
     unsafe {
@@ -1043,6 +1049,7 @@ fn cmd_cp(arg: Option<&str>, arg2: Option<&str>, arg3: Option<&str>) {
     let fi = unsafe { openat(ps.as_ptr(), O_RDONLY, 0) };
     if fi < 0 {
         out!("cp: {}: error {}\n", s, -fi);
+        set_status(1);
         return;
     }
     let fo = unsafe { openat(pd.as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644) };
@@ -1984,6 +1991,7 @@ fn cmd_grep(arg: Option<&str>, arg2: Option<&str>) {
     }
     if hits == 0 {
         out!("grep: no match\n");
+        set_status(1);
     }
 }
 
@@ -2494,6 +2502,7 @@ fn cmd_cat(arg: Option<&str>) {
     let fd = unsafe { openat(p.as_ptr(), O_RDONLY, 0) };
     if fd < 0 {
         out!("cat: {}: error {}\n", a, -fd);
+        set_status(1);
         return;
     }
     let mut buf = [0u8; 2048];
@@ -2570,6 +2579,7 @@ fn cmd_mkdir(arg: Option<&str>, arg2: Option<&str>) {
     let r = unsafe { mkdir(p.as_ptr(), 0o755) };
     if r < 0 {
         out!("mkdir: {}: error {}\n", a, -r);
+        set_status(1);
     }
 }
 
@@ -2646,6 +2656,7 @@ fn cmd_rm(arg: Option<&str>, arg2: Option<&str>) {
     }
     if r < 0 {
         out!("rm: {}: error {}\n", a, -r);
+        set_status(1);
     }
 }
 
@@ -3006,6 +3017,7 @@ fn cmd_wget(arg: Option<&str>, arg2: Option<&str>) {
             Some(v) => v,
             None => {
                 out!("wget: cannot resolve {}\n", host);
+                set_status(1);
                 return;
             }
         },
@@ -3023,6 +3035,7 @@ fn cmd_wget(arg: Option<&str>, arg2: Option<&str>) {
     let r = unsafe { connect(fd, sa.as_ptr(), 16) };
     if r < 0 {
         out!("wget: connect {}:{} failed: error {}\n", ip_str(&ip), port, -r);
+        set_status(1);
         unsafe { close(fd) };
         return;
     }
@@ -3093,6 +3106,7 @@ fn cmd_wget(arg: Option<&str>, arg2: Option<&str>) {
                 out!("wget: {} {}\n", status, it.next().unwrap_or(""));
                 if status != 200 {
                     out!("wget: server returned HTTP {}\n", status);
+                    set_status(1);
                     unsafe { close(fd) };
                     return;
                 }
@@ -3645,7 +3659,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 1.18.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 1.19.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -3950,6 +3964,9 @@ fn cmd_ping(arg: Option<&str>, arg2: Option<&str>) {
         close(fd);
     }
     out!("--- {} ping statistics --- {} sent, {} received\n", ip_str(&ip), count, ok);
+    if ok == 0 {
+        set_status(1);
+    }
 }
 
 // ---------- v1.13.0: shell variables ($NAME) and aliases ----------
@@ -4042,6 +4059,16 @@ fn expand_vars(line: &str, out: &mut [u8]) -> usize {
     let mut i = 0usize;
     let mut n = 0usize;
     while i < b.len() {
+        if b[i] == b'$' && i + 1 < b.len() && b[i + 1] == b'?' {
+            for &c in status_str().as_bytes() {
+                if n + 1 < out.len() {
+                    out[n] = c;
+                    n += 1;
+                }
+            }
+            i += 2;
+            continue;
+        }
         if b[i] == b'$' && i + 1 < b.len() {
             let start = i + 1;
             let mut j = start;
@@ -4200,9 +4227,162 @@ fn cmd_alias_line(rest: &str) {
 
 /// Run one line: handles pipes (`cmd1 | cmd2 ...`, up to 4 stages) by writing each
 /// stage's output to a temp file and giving that path to the next stage.
+// ---------- v1.19.0: shell control flow — for / if / ; / $? / source ----------
+
+static mut LAST_STATUS: i32 = 0;
+
+pub fn set_status(v: i32) {
+    unsafe {
+        LAST_STATUS = v;
+    }
+}
+
+fn status_str() -> &'static str {
+    static mut STBUF: [u8; 8] = [0; 8];
+    unsafe {
+        let v = LAST_STATUS;
+        let neg = v < 0;
+        let mut u = if neg { -v } else { v } as u32;
+        let mut tmp = [0u8; 8];
+        let mut n = 0usize;
+        if u == 0 {
+            tmp[0] = b'0';
+            n = 1;
+        } else {
+            while u > 0 {
+                tmp[n] = b'0' + (u % 10) as u8;
+                u /= 10;
+                n += 1;
+            }
+        }
+        let mut k = 0usize;
+        if neg {
+            STBUF[0] = b'-';
+            k = 1;
+        }
+        let mut i = 0usize;
+        while i < n {
+            STBUF[k + i] = tmp[n - 1 - i];
+            i += 1;
+        }
+        core::str::from_utf8(&STBUF[..k + n]).unwrap_or("0")
+    }
+}
+
+/// `for NAME in WORD ...; do BODY; done`
+fn run_for(line: &str) {
+    let rest = line[3..].trim();
+    let inpos = match rest.find(" in ") {
+        Some(i) => i,
+        None => {
+            out!("for: usage: for NAME in WORDS; do CMD; done\n");
+            return;
+        }
+    };
+    let name = rest[..inpos].trim();
+    let after = &rest[inpos + 4..];
+    let (words, body) = match after.find("; do") {
+        Some(i) => (&after[..i], after[i + 4..].trim()),
+        None => match after.find(";do") {
+            Some(i) => (&after[..i], after[i + 3..].trim()),
+            None => {
+                out!("for: expected '; do'\n");
+                return;
+            }
+        },
+    };
+    let body = body.strip_suffix("done").unwrap_or(body).trim();
+    let body = body.strip_suffix(';').unwrap_or(body).trim();
+    if name.is_empty() {
+        out!("for: missing variable name\n");
+        return;
+    }
+    for w in words.split_whitespace() {
+        var_set(name, w);
+        run(body);
+    }
+}
+
+/// `if COND; then BODY; else BODY; fi`
+fn run_if(line: &str) {
+    let rest = line[2..].trim();
+    let thenpos = match rest.find("; then") {
+        Some(i) => i,
+        None => {
+            out!("if: usage: if CMD; then CMD; [else CMD;] fi\n");
+            return;
+        }
+    };
+    let cond = rest[..thenpos].trim();
+    let after = rest[thenpos + 6..].trim();
+    let (tpart, epart) = match after.find("; else") {
+        Some(i) => (&after[..i], Some(after[i + 6..].trim())),
+        None => (after, None),
+    };
+    let tpart = tpart.strip_suffix("; fi").unwrap_or(tpart);
+    let tpart = tpart.strip_suffix("fi").unwrap_or(tpart).trim();
+    let tpart = tpart.strip_suffix(';').unwrap_or(tpart).trim();
+    let epart = epart.map(|e| e.strip_suffix("fi").unwrap_or(e).trim());
+    let epart = epart.map(|e| e.strip_suffix(';').unwrap_or(e).trim());
+    run(cond);
+    let st = unsafe { LAST_STATUS };
+    if st == 0 {
+        if !tpart.is_empty() {
+            run(tpart);
+        }
+    } else if let Some(e) = epart {
+        if !e.is_empty() {
+            run(e);
+        }
+    }
+}
+
+/// `source FILE` — run the lines of a script file (comments and blank lines skipped).
+fn cmd_source(arg: Option<&str>) {
+    let f = match arg {
+        Some(a) => a,
+        None => {
+            out!("usage: source FILE\n");
+            return;
+        }
+    };
+    let p = resolve(f);
+    let mut buf = [0u8; 4096];
+    let n = read_file(p.as_str(), &mut buf);
+    if n <= 0 {
+        out!("source: {}: error {}\n", f, -n);
+        set_status(1);
+        return;
+    }
+    let text = core::str::from_utf8(&buf[..n as usize]).unwrap_or("");
+    for line in text.lines() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        run(l);
+    }
+}
+
 pub fn run(line: &str) {
     let line = line.trim();
     if line.is_empty() {
+        return;
+    }
+    // control flow first (their bodies may contain ';' and pipes)
+    if line.starts_with("for ") {
+        run_for(line);
+        return;
+    }
+    if line.starts_with("if ") {
+        run_if(line);
+        return;
+    }
+    // `a; b; c` — run the commands one after another
+    if line.contains(';') {
+        for part in line.split(';') {
+            run(part);
+        }
         return;
     }
     // 1) expand $NAME variables
@@ -4344,6 +4524,7 @@ fn run_simple(line: &str) {
     if line.is_empty() {
         return;
     }
+    set_status(0);
     // simple output redirection:  cmd ... > FILE
     if let Some(pos) = line.find('>') {
         let left = line[..pos].trim();
@@ -4431,6 +4612,9 @@ fn run_simple(line: &str) {
         "nslookup" => cmd_nslookup(arg, arg2),
         "dhcp" => cmd_dhcp(arg),
         "wget" => cmd_wget(arg, arg2),
+        "true" => set_status(0),
+        "false" => set_status(1),
+        "source" => cmd_source(arg),
         "zikfetch" => cmd_zikfetch(),
         "find" => cmd_find(arg, arg2),
         "edit" => cmd_edit(arg),
