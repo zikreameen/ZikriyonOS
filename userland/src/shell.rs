@@ -163,10 +163,225 @@ pub static mut LAST_READ_ERR: isize = 0;
 /// framebuffer console that /dev/console pointed at disappears) we retry briefly
 /// (5 x 100 ms) and record the errno in LAST_READ_ERR; zik-init then reports it and
 /// re-attaches /dev/console instead of halting at once.
+// ---------- v1.10.0: line editing — raw mode, history, Tab, Ctrl keys ----------
+
+const TCGETS: usize = 0x5401;
+const TCSETS: usize = 0x5402;
+
+static mut RAW_ON: bool = false;
+
+/// Put the console tty in non-canonical mode (no kernel echo, no signal generation,
+/// no IXON flow control) so the shell can see every key: arrows, Tab, Ctrl+C/L/U.
+fn enable_raw_mode() {
+    unsafe {
+        if RAW_ON {
+            return;
+        }
+        let mut any = false;
+        let mut i = 0;
+        while i < 2 {
+            let fd = IN_FDS[i];
+            i += 1;
+            if fd < 0 {
+                continue;
+            }
+            let mut t = [0u8; 36];
+            if ioctl(fd, TCGETS, t.as_mut_ptr() as usize) != 0 {
+                continue;
+            }
+            let mut iflag = u32::from_le_bytes([t[0], t[1], t[2], t[3]]);
+            let mut lflag = u32::from_le_bytes([t[12], t[13], t[14], t[15]]);
+            // IXON(0x400) ICRNL(0x100) INLCR(0x40) IGNCR(0x80) ISTRIP(0x20) BRKINT(0x2)
+            iflag &= !(0x400 | 0x100 | 0x40 | 0x80 | 0x20 | 0x2);
+            // ICANON(0x2) ECHO(0x8) ISIG(0x1) IEXTEN(0x8000)
+            lflag &= !(0x2 | 0x8 | 0x1 | 0x8000);
+            let ib = iflag.to_le_bytes();
+            let lb = lflag.to_le_bytes();
+            let mut j = 0;
+            while j < 4 {
+                t[j] = ib[j];
+                t[12 + j] = lb[j];
+                j += 1;
+            }
+            if ioctl(fd, TCSETS, t.as_mut_ptr() as usize) == 0 {
+                any = true;
+            }
+        }
+        RAW_ON = any;
+    }
+}
+
+// command history: 16 lines of 128 bytes
+const HIST_MAX: usize = 16;
+const HIST_LINE: usize = 128;
+static mut HIST: [[u8; HIST_LINE]; HIST_MAX] = [[0; HIST_LINE]; HIST_MAX];
+static mut HIST_LEN: [usize; HIST_MAX] = [0; HIST_MAX];
+static mut HIST_COUNT: usize = 0; // entries stored (<= HIST_MAX)
+static mut HIST_POS: usize = 0; // 0 = editing the new line, n = browsing
+
+fn hist_push(line: &[u8]) {
+    if line.is_empty() {
+        return;
+    }
+    unsafe {
+        if HIST_COUNT == HIST_MAX {
+            // shift up
+            let mut i = 0;
+            while i + 1 < HIST_MAX {
+                HIST[i] = HIST[i + 1];
+                HIST_LEN[i] = HIST_LEN[i + 1];
+                i += 1;
+            }
+            HIST_COUNT = HIST_MAX - 1;
+        }
+        let n = if line.len() > HIST_LINE { HIST_LINE } else { line.len() };
+        let mut i = 0;
+        while i < n {
+            HIST[HIST_COUNT][i] = line[i];
+            i += 1;
+        }
+        HIST_LEN[HIST_COUNT] = n;
+        HIST_COUNT += 1;
+        HIST_POS = 0;
+    }
+}
+
+fn hist_entry(i: usize) -> &'static [u8] {
+    unsafe { &HIST[i][..HIST_LEN[i]] }
+}
+
+/// Redraw the line: erase LEN chars, print NEW.
+fn replace_line(len: usize, new_line: &[u8]) {
+    let mut i = 0;
+    while i < len {
+        put("\x08 \x08");
+        i += 1;
+    }
+    if let Ok(t) = core::str::from_utf8(new_line) {
+        put(t);
+    }
+}
+
+const BUILTIN_NAMES: [&str; 37] = [
+    "help", "clear", "uname", "hostname", "ls", "cat", "echo", "pwd", "cd", "mkdir", "rm",
+    "touch", "cp", "mv", "mkfs", "install", "mount", "umount", "chmod", "stat", "df", "sync",
+    "free", "dmesg", "ps", "lsblk", "uptime", "date", "hwclock", "sleep", "head", "tail",
+    "wc", "grep", "reboot", "poweroff", "exit",
+];
+
+/// Tab completion: builtin names for the first word, file paths for words with '/'.
+fn complete_word(buf: &mut [u8], len: &mut usize) {
+    let mut ws = *len;
+    while ws > 0 && buf[ws - 1] != b' ' {
+        ws -= 1;
+    }
+    let word = match core::str::from_utf8(&buf[ws..*len]) {
+        Ok(w) => w,
+        Err(_) => return,
+    };
+    if word.contains('/') {
+        // path completion
+        let (dir, pat) = split_glob(word);
+        // pattern = pat + '*' (no format! in no_std)
+        let mut pb = [0u8; 128];
+        let mut plen = 0usize;
+        for &ch in pat.as_bytes() {
+            if plen < 126 {
+                pb[plen] = ch;
+                plen += 1;
+            }
+        }
+        pb[plen] = b'*';
+        plen += 1;
+        let gpat = core::str::from_utf8(&pb[..plen]).unwrap_or("*");
+        let mut one: [u8; 256] = [0; 256];
+        let mut one_len = 0usize;
+        let mut count = 0usize;
+        let mut matches = [0u8; 512];
+        let mut mlen = 0usize;
+        glob_each(&dir, gpat, |name| {
+            count += 1;
+            one_len = name.len();
+            if one_len < 256 {
+                one[..one_len].copy_from_slice(name.as_bytes());
+            }
+            if mlen + name.len() + 1 < matches.len() {
+                matches[mlen..mlen + name.len()].copy_from_slice(name.as_bytes());
+                mlen += name.len();
+                matches[mlen] = b' ';
+                mlen += 1;
+            }
+        });
+        if count == 1 {
+            // append the rest of the name
+            let base = pat.len();
+            if one_len > base {
+                let mut i = base;
+                while i < one_len && *len + 1 < buf.len() {
+                    buf[*len] = one[i];
+                    *len += 1;
+                    i += 1;
+                }
+                if let Ok(t) = core::str::from_utf8(&one[base..one_len]) {
+                    put(t);
+                }
+            }
+        } else if count > 1 {
+            put("\n");
+            if let Ok(t) = core::str::from_utf8(&matches[..mlen]) {
+                out!("{}\n", t);
+            }
+            print_prompt();
+            if let Ok(t) = core::str::from_utf8(&buf[..*len]) {
+                put(t);
+            }
+        }
+        return;
+    }
+    // builtin name completion
+    let mut count = 0usize;
+    let mut hit: &str = "";
+    let mut list = [0u8; 512];
+    let mut llen = 0usize;
+    for b in BUILTIN_NAMES.iter() {
+        if b.starts_with(word) {
+            count += 1;
+            hit = b;
+            if llen + b.len() + 1 < list.len() {
+                list[llen..llen + b.len()].copy_from_slice(b.as_bytes());
+                llen += b.len();
+                list[llen] = b' ';
+                llen += 1;
+            }
+        }
+    }
+    if count == 1 {
+        let rest = &hit[word.len()..];
+        if *len + rest.len() < buf.len() {
+            buf[*len..*len + rest.len()].copy_from_slice(rest.as_bytes());
+            *len += rest.len();
+            put(rest);
+        }
+    } else if count > 1 {
+        put("\n");
+        if let Ok(t) = core::str::from_utf8(&list[..llen]) {
+            out!("{}\n", t);
+        }
+        print_prompt();
+        if let Ok(t) = core::str::from_utf8(&buf[..*len]) {
+            put(t);
+        }
+    }
+}
+
 pub fn read_line(buf: &mut [u8]) -> Option<usize> {
+    enable_raw_mode();
     let mut len = 0usize;
     let mut c = [0u8; 1];
     let mut read_errors = 0u32;
+    unsafe {
+        HIST_POS = 0;
+    }
     loop {
         let infd = unsafe { wait_input() };
         let n = unsafe { read(infd, c.as_mut_ptr(), 1) };
@@ -193,22 +408,96 @@ pub fn read_line(buf: &mut [u8]) -> Option<usize> {
             continue;
         }
         read_errors = 0;
-        if c[0] == b'\n' || c[0] == b'\r' {
+        let b = c[0];
+        if b == b'\n' || b == b'\r' {
+            put("\n");
+            hist_push(&buf[..len]);
             return Some(len);
         }
-        if c[0] == 0x7f || c[0] == 0x08 {
-            // backspace
+        if b == 0x7f || b == 0x08 {
             if len > 0 {
                 len -= 1;
                 put("\x08 \x08");
             }
             continue;
         }
+        if b == 0x03 {
+            // Ctrl+C: cancel the line
+            put("^C\n");
+            return Some(0);
+        }
+        if b == 0x0c {
+            // Ctrl+L: clear screen and redraw
+            put("\x1b[2J\x1b[H");
+            print_prompt();
+            if let Ok(t) = core::str::from_utf8(&buf[..len]) {
+                put(t);
+            }
+            continue;
+        }
+        if b == 0x15 {
+            // Ctrl+U: erase the line
+            while len > 0 {
+                len -= 1;
+                put("\x08 \x08");
+            }
+            continue;
+        }
+        if b == b'\t' {
+            complete_word(buf, &mut len);
+            continue;
+        }
+        if b == 0x1b {
+            // escape sequence: ESC [ A/B (history), C/D ignored
+            let mut seq = [0u8; 2];
+            let mut got = 0usize;
+            while got < 2 {
+                let nn = unsafe { read(infd, seq.as_mut_ptr().add(got), 1) };
+                if nn <= 0 {
+                    break;
+                }
+                got += 1;
+                if got == 1 && seq[0] != b'[' {
+                    break;
+                }
+            }
+            if got == 2 && seq[0] == b'[' {
+                unsafe {
+                    if seq[1] == b'A' && HIST_POS < HIST_COUNT {
+                        HIST_POS += 1;
+                        let idx = HIST_COUNT - HIST_POS;
+                        let e = hist_entry(idx);
+                        let mut copy = [0u8; HIST_LINE];
+                        let m = if e.len() < buf.len() { e.len() } else { buf.len() };
+                        copy[..m].copy_from_slice(&e[..m]);
+                        replace_line(len, &copy[..m]);
+                        buf[..m].copy_from_slice(&copy[..m]);
+                        len = m;
+                    } else if seq[1] == b'B' && HIST_POS > 0 {
+                        HIST_POS -= 1;
+                        if HIST_POS == 0 {
+                            replace_line(len, b"");
+                            len = 0;
+                        } else {
+                            let idx = HIST_COUNT - HIST_POS;
+                            let e = hist_entry(idx);
+                            let mut copy = [0u8; HIST_LINE];
+                            let m = if e.len() < buf.len() { e.len() } else { buf.len() };
+                            copy[..m].copy_from_slice(&e[..m]);
+                            replace_line(len, &copy[..m]);
+                            buf[..m].copy_from_slice(&copy[..m]);
+                            len = m;
+                        }
+                    }
+                }
+            }
+            continue;
+        }
         if len + 1 < buf.len() {
-            buf[len] = c[0];
+            buf[len] = b;
             len += 1;
-            let s = [c[0]];
-            if let Ok(t) = core::str::from_utf8(&s) {
+            let sb = [b];
+            if let Ok(t) = core::str::from_utf8(&sb) {
                 put(t);
             }
         }
@@ -383,6 +672,7 @@ fn cmd_help() {
     out!("  sync              flush buffered filesystem data to disk\n");
     out!("  grep PATTERN FILE print the lines that contain PATTERN\n");
     out!("  sleep SECONDS     pause for a number of seconds\n");
+    out!("  Keys: Tab completes, Up/Down history, Ctrl+C cancel, Ctrl+L clear, Ctrl+U erase line\n");
     out!("  reboot            reboot the machine\n");
     out!("  poweroff          power off the machine\n");
     out!("  exit              stop zik-sh (halts the machine)\n");

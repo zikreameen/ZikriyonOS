@@ -75,6 +75,7 @@ pub const SYS_CLOCK_GETTIME: usize = 228;
 pub const SYS_CLOCK_SETTIME: usize = 227;
 pub const SYS_STATFS: usize = 137;
 pub const SYS_NEWFSTATAT: usize = 262;
+pub const SYS_IOCTL: usize = 16;
 pub const SYS_CHMOD: usize = 90;
 pub const SYS_PWRITE64: usize = 18;
 pub const SYS_RENAME: usize = 82;
@@ -215,6 +216,10 @@ pub unsafe fn pwrite64(fd: isize, buf: *const u8, len: usize, off: u64) -> isize
 
 pub unsafe fn rename(old: *const u8, new: *const u8) -> isize {
     syscall2(SYS_RENAME, old as usize, new as usize)
+}
+
+pub unsafe fn ioctl(fd: isize, req: usize, arg: usize) -> isize {
+    syscall3(SYS_IOCTL, fd as usize, req, arg)
 }
 
 pub unsafe fn statfs(path: *const u8, buf: *mut u8) -> isize {
