@@ -438,6 +438,18 @@ nslookup example.com
 `dhcp` brings the link up itself (IFF_UP) and uses a UDP broadcast socket, so no manual
 `ifconfig` is needed. Works with QEMU user-mode network and VirtualBox NAT (both DHCP).
 
+## 5.17 v1.18.0 — TCP + wget
+
+```
+dhcp eth0                                 # get an IP first
+wget http://example.com/ /tmp/index.html  # HTTP/1.0 GET -> file
+wget http://example.com/                  # or print the body
+```
+
+`wget` opens a TCP socket, resolves the host with DNS (`/etc/resolv.conf`), sends
+`GET PATH HTTP/1.0`, checks the status (200 only), and writes the body. HTTP only
+(no TLS). In VirtualBox NAT the guest reaches the host at 10.0.2.2.
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |

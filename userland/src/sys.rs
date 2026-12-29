@@ -77,6 +77,7 @@ pub const SYS_STATFS: usize = 137;
 pub const SYS_NEWFSTATAT: usize = 262;
 pub const SYS_IOCTL: usize = 16;
 pub const SYS_SOCKET: usize = 41;
+pub const SYS_CONNECT: usize = 42;
 pub const SYS_SENDTO: usize = 44;
 pub const SYS_RECVFROM: usize = 45;
 pub const SYS_BIND: usize = 49;
@@ -232,6 +233,10 @@ pub unsafe fn rename(old: *const u8, new: *const u8) -> isize {
 
 pub unsafe fn socket(domain: i32, ty: i32, proto: i32) -> isize {
     syscall3(SYS_SOCKET, domain as usize, ty as usize, proto as usize)
+}
+
+pub unsafe fn connect(fd: isize, addr: *const u8, alen: usize) -> isize {
+    syscall3(SYS_CONNECT, fd as usize, addr as usize, alen)
 }
 
 pub unsafe fn sendto(

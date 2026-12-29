@@ -854,6 +854,7 @@ fn cmd_help() {
     out!("  ping IP [COUNT]   ICMP echo (raw socket; kernel does ARP/routing)\n");
     out!("  dhcp [DEV]        DHCP client: get IPv4 automatically (DISCOVER/OFFER/REQUEST/ACK)\n");
     out!("  nslookup NAME     DNS A lookup over UDP (/etc/resolv.conf nameserver)\n");
+    out!("  wget URL [FILE]   download over HTTP/1.0 (TCP socket, DNS from /etc/resolv.conf)\n");
     out!("  zikfetch          show ZikriyonOS system info\n");
     out!("  ls -R [dir]       recursive directory listing\n");
     out!("  find PATTERN [DIR]  find files by name (glob * and ?)\n");
@@ -2864,6 +2865,279 @@ fn halt() -> ! {
 
 // ---------- dispatcher ----------
 
+// ---------- v1.18.0: TCP + wget (HTTP/1.0 GET over a TCP socket) ----------
+
+/// Resolve NAME to the first A record (uses the DNS server from /etc/resolv.conf).
+fn dns_resolve_a(name: &str, server: [u8; 4]) -> Option<[u8; 4]> {
+    let fd = unsafe { socket(2, 2, 0) }; // AF_INET, SOCK_DGRAM
+    if fd < 0 {
+        return None;
+    }
+    let mut q = [0u8; 512];
+    q[0] = 0x12;
+    q[1] = 0x34;
+    q[2] = 0x01;
+    q[5] = 1;
+    let mut n = 12usize;
+    for label in name.split('.') {
+        let lb = label.as_bytes();
+        if lb.is_empty() || lb.len() > 63 || n + lb.len() + 2 >= q.len() {
+            unsafe { close(fd) };
+            return None;
+        }
+        q[n] = lb.len() as u8;
+        n += 1;
+        q[n..n + lb.len()].copy_from_slice(lb);
+        n += lb.len();
+    }
+    q[n] = 0;
+    n += 1;
+    q[n] = 0;
+    q[n + 1] = 1;
+    q[n + 2] = 0;
+    q[n + 3] = 1;
+    n += 4;
+    let mut sa = [0u8; 16];
+    sa[0] = 2;
+    sa[3] = 53;
+    sa[4..8].copy_from_slice(&server);
+    if unsafe { sendto(fd, q.as_ptr(), n, 0, sa.as_ptr(), 16) } < 0 {
+        unsafe { close(fd) };
+        return None;
+    }
+    let mut pf = [PollFd { fd: fd as i32, events: 1, revents: 0 }];
+    let pr = unsafe { poll(pf.as_mut_ptr(), 1, 3000) };
+    if pr <= 0 || pf[0].revents & 1 == 0 {
+        unsafe { close(fd) };
+        return None;
+    }
+    let mut resp = [0u8; 512];
+    let mut from = [0u8; 16];
+    let mut flen = 16usize;
+    let rn = unsafe { recvfrom(fd, resp.as_mut_ptr(), resp.len(), 0, from.as_mut_ptr(), &mut flen) };
+    unsafe { close(fd) };
+    if rn < 12 {
+        return None;
+    }
+    let rn = rn as usize;
+    if resp[3] & 0x0f != 0 {
+        return None;
+    }
+    let ancount = ((resp[6] as usize) << 8) | resp[7] as usize;
+    let qdcount = ((resp[4] as usize) << 8) | resp[5] as usize;
+    let mut p = 12usize;
+    let mut k = 0;
+    while k < qdcount && p < rn {
+        while p < rn {
+            if resp[p] == 0 {
+                p += 1;
+                break;
+            }
+            if resp[p] & 0xc0 == 0xc0 {
+                p += 2;
+                break;
+            }
+            p += resp[p] as usize + 1;
+        }
+        p += 4;
+        k += 1;
+    }
+    let mut i = 0;
+    while i < ancount && p + 12 <= rn {
+        while p < rn {
+            if resp[p] == 0 {
+                p += 1;
+                break;
+            }
+            if resp[p] & 0xc0 == 0xc0 {
+                p += 2;
+                break;
+            }
+            p += resp[p] as usize + 1;
+        }
+        if p + 10 > rn {
+            break;
+        }
+        let rtype = ((resp[p] as usize) << 8) | resp[p + 1] as usize;
+        let rdlen = ((resp[p + 8] as usize) << 8) | resp[p + 9] as usize;
+        p += 10;
+        if rtype == 1 && rdlen == 4 && p + 4 <= rn {
+            let mut ip = [0u8; 4];
+            ip.copy_from_slice(&resp[p..p + 4]);
+            return Some(ip);
+        }
+        p += rdlen;
+        i += 1;
+    }
+    None
+}
+
+/// `wget http://HOST[:PORT]/PATH [OUTFILE]` — HTTP/1.0 GET over a TCP socket.
+fn cmd_wget(arg: Option<&str>, arg2: Option<&str>) {
+    let url = match arg {
+        Some(u) => u,
+        None => {
+            out!("usage: wget http://HOST[:PORT]/PATH [OUTFILE]\n");
+            return;
+        }
+    };
+    let rest = match url.strip_prefix("http://") {
+        Some(r) => r,
+        None => {
+            out!("wget: only http:// URLs are supported\n");
+            return;
+        }
+    };
+    let (hostport, path) = match rest.find('/') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, "/"),
+    };
+    let (host, port) = match hostport.find(':') {
+        Some(i) => (&hostport[..i], hostport[i + 1..].parse::<u16>().unwrap_or(80)),
+        None => (hostport, 80u16),
+    };
+    if host.is_empty() {
+        out!("wget: bad URL\n");
+        return;
+    }
+    let ip = match parse_ip(host) {
+        Some(v) => v,
+        None => match dns_resolve_a(host, dns_server()) {
+            Some(v) => v,
+            None => {
+                out!("wget: cannot resolve {}\n", host);
+                return;
+            }
+        },
+    };
+    let fd = unsafe { socket(2, 1, 0) }; // AF_INET, SOCK_STREAM
+    if fd < 0 {
+        out!("wget: socket failed: error {}\n", -fd);
+        return;
+    }
+    let mut sa = [0u8; 16];
+    sa[0] = 2;
+    sa[2] = (port >> 8) as u8;
+    sa[3] = port as u8;
+    sa[4..8].copy_from_slice(&ip);
+    let r = unsafe { connect(fd, sa.as_ptr(), 16) };
+    if r < 0 {
+        out!("wget: connect {}:{} failed: error {}\n", ip_str(&ip), port, -r);
+        unsafe { close(fd) };
+        return;
+    }
+    // build the request
+    let mut req = [0u8; 512];
+    let mut n = 0usize;
+    let mut push = |t: &str, n: &mut usize| {
+        for &c in t.as_bytes() {
+            if *n < req.len() - 1 {
+                req[*n] = c;
+                *n += 1;
+            }
+        }
+    };
+    push("GET ", &mut n);
+    push(path, &mut n);
+    push(" HTTP/1.0\r\nHost: ", &mut n);
+    push(host, &mut n);
+    push("\r\nUser-Agent: zik-sh/1.18 (ZikriyonOS)\r\nConnection: close\r\n\r\n", &mut n);
+    let mut off = 0usize;
+    while off < n {
+        let w = unsafe { write(fd, req.as_ptr().add(off), n - off) };
+        if w <= 0 {
+            out!("wget: send failed: error {}\n", -w);
+            unsafe { close(fd) };
+            return;
+        }
+        off += w as usize;
+    }
+    // read the response
+    let mut buf = [0u8; 4096];
+    let mut hdr_done = false;
+    let mut body: usize = 0;
+    let mut status = 0u32;
+    let mut hdr = [0u8; 4096];
+    let mut hlen = 0usize;
+    let mut outfd: isize = -1;
+    let mut written = 0usize;
+    let mut first = true;
+    loop {
+        let rn = unsafe { read(fd, buf.as_mut_ptr(), buf.len()) };
+        if rn <= 0 {
+            break;
+        }
+        let rn = rn as usize;
+        let mut start = 0usize;
+        if !hdr_done {
+            // collect the header until \r\n\r\n
+            let mut i = 0;
+            while i < rn && hlen < hdr.len() {
+                hdr[hlen] = buf[i];
+                hlen += 1;
+                i += 1;
+                if hlen >= 4 && hdr[hlen - 4] == b'\r' && hdr[hlen - 3] == b'\n' && hdr[hlen - 2] == b'\r' && hdr[hlen - 1] == b'\n' {
+                    hdr_done = true;
+                    start = i;
+                    break;
+                }
+            }
+            if hdr_done && first {
+                first = false;
+                let h = core::str::from_utf8(&hdr[..hlen]).unwrap_or("");
+                // parse the status line: HTTP/1.x NNN ...
+                let line = h.split("\r\n").next().unwrap_or("");
+                let mut it = line.split_whitespace();
+                let _ver = it.next().unwrap_or("");
+                status = it.next().and_then(|c| c.parse().ok()).unwrap_or(0);
+                out!("wget: {} {}\n", status, it.next().unwrap_or(""));
+                if status != 200 {
+                    out!("wget: server returned HTTP {}\n", status);
+                    unsafe { close(fd) };
+                    return;
+                }
+                if let Some(f) = arg2 {
+                    let p = resolve(f);
+                    outfd = unsafe { openat(p.as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644) };
+                    if outfd < 0 {
+                        out!("wget: cannot create {}: error {}\n", f, -outfd);
+                        unsafe { close(fd) };
+                        return;
+                    }
+                }
+            }
+            if !hdr_done {
+                continue;
+            }
+        }
+        // body bytes: buf[start..rn]
+        let b = &buf[start..rn];
+        body += b.len();
+        if outfd >= 0 {
+            let mut o = 0usize;
+            while o < b.len() {
+                let w = unsafe { write(outfd, b.as_ptr().add(o), b.len() - o) };
+                if w <= 0 {
+                    break;
+                }
+                o += w as usize;
+            }
+            written += b.len();
+        } else {
+            if let Ok(t) = core::str::from_utf8(b) {
+                put(t);
+            }
+        }
+    }
+    unsafe { close(fd) };
+    if outfd >= 0 {
+        unsafe { close(outfd) };
+        out!("\nwget: saved {} bytes to {}\n", written, arg2.unwrap_or(""));
+    } else {
+        out!("\nwget: received {} bytes\n", body);
+    }
+}
+
 // ---------- v1.17.0: DHCP client (DISCOVER -> OFFER -> REQUEST -> ACK) ----------
 
 /// Read the MAC address of DEV from /sys/class/net/<dev>/address ("52:54:00:12:34:56").
@@ -3371,7 +3645,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 1.17.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 1.18.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -4156,6 +4430,7 @@ fn run_simple(line: &str) {
         "ping" => cmd_ping(arg, arg2),
         "nslookup" => cmd_nslookup(arg, arg2),
         "dhcp" => cmd_dhcp(arg),
+        "wget" => cmd_wget(arg, arg2),
         "zikfetch" => cmd_zikfetch(),
         "find" => cmd_find(arg, arg2),
         "edit" => cmd_edit(arg),
