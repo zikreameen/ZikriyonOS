@@ -1,0 +1,7 @@
+# ZikriyonOS v4.4.0 — window buttons + files navigation test (QEMU -vga std 1280x800)
+# gui -> f1 -> down down ret (files focused) -> down down (selection) -> screendump
+#     -> f4 (close files window, focus -> terminal) -> screendump
+#     -> f1 -> down down ret (Files reopens the closed window) -> screendump -> tab, esc -> poweroff
+# screenshots: docs/zikd-files-nav-v4.4.0.png, docs/zikd-close-v4.4.0.png
+
+

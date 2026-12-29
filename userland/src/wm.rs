@@ -47,6 +47,13 @@ static mut TERM_INLEN: usize = 0;
 static mut TERM_LINES: [[u8; 58]; 8] = [[0; 58]; 8];
 static mut TERM_LEN: [usize; 8] = [0; 8];
 static mut TERM_N: usize = 0;
+static mut CLOSED: [bool; 4] = [false; 4];
+static mut MINI: [bool; 4] = [false; 4];
+static mut HSAVE: [u32; 4] = [0; 4];
+static mut FILE_SEL: usize = 0;
+static mut FILE_PATH: [u8; 64] = [0; 64];
+static mut FILE_PATH_LEN: usize = 0;
+static mut TITLE_BUF: [u8; 80] = [0; 80];
 static mut LAUNCHER: bool = false;
 static mut LAUNCH_SEL: usize = 0;
 static mut FILE_LINES: [[u8; 58]; 8] = [[0; 58]; 8];
@@ -56,6 +63,10 @@ const LAUNCH_ITEMS: [&str; 5] = ["Terminal", "zos", "Files", "System", "Quit"];
 
 /// Read a directory and keep the first 8 names for the files window.
 unsafe fn files_load(dir: &str) {
+    let n = if dir.len() > 63 { 63 } else { dir.len() };
+    FILE_PATH[..n].copy_from_slice(&dir.as_bytes()[..n]);
+    FILE_PATH_LEN = n;
+    FILE_SEL = 0;
     let mut pb = PathBuf::from(dir);
     let fd = openat(pb.as_ptr(), O_RDONLY | O_DIRECTORY, 0);
     if fd < 0 {
@@ -94,11 +105,42 @@ unsafe fn draw_files_body(w: &Win) {
     let mut ly = w.y + 42;
     let mut i = 0usize;
     while i < FILE_N {
+        if i == FILE_SEL {
+            fb_rect(w.x + 6, ly - 3, w.w - 12, 14, 44, 38, 88);
+        }
         if let Ok(t) = core::str::from_utf8(&FILE_LINES[i][..FILE_LEN[i]]) {
             fb_text(w.x + 12, ly, t, 1, TEXT.0, TEXT.1, TEXT.2);
         }
         ly += 14;
         i += 1;
+    }
+}
+
+/// Enter on the selected files entry: open a directory (list it).
+unsafe fn files_enter() {
+    if FILE_SEL >= FILE_N {
+        return;
+    }
+    let name = core::str::from_utf8(&FILE_LINES[FILE_SEL][..FILE_LEN[FILE_SEL]]).unwrap_or("");
+    let mut nb = [0u8; 80];
+    let pl = FILE_PATH_LEN;
+    let mut k = 0usize;
+    nb[..pl].copy_from_slice(&FILE_PATH[..pl]);
+    k = pl;
+    if k + name.len() + 2 < 79 {
+        if !(k == 1 && nb[0] == b'/') {
+            nb[k] = b'/';
+            k += 1;
+        }
+        nb[k..k + name.len()].copy_from_slice(name.as_bytes());
+        k += name.len();
+    }
+    let path = core::str::from_utf8(&nb[..k]).unwrap_or("");
+    let pb = PathBuf::from(path);
+    let fd = openat(pb.as_ptr(), O_RDONLY | O_DIRECTORY, 0);
+    if fd >= 0 {
+        close(fd);
+        files_load(path);
     }
 }
 
@@ -125,13 +167,27 @@ unsafe fn draw_launcher() {
 
 unsafe fn launch_choose() {
     match LAUNCH_SEL {
-        0 => FOCUS = 0,
-        1 => FOCUS = 1,
+        0 => {
+            CLOSED[0] = false;
+            MINI[0] = false;
+            FOCUS = 0;
+        }
+        1 => {
+            CLOSED[1] = false;
+            MINI[1] = false;
+            FOCUS = 1;
+        }
         2 => {
             files_load("/etc");
+            CLOSED[3] = false;
+            MINI[3] = false;
             FOCUS = 3;
         }
-        3 => FOCUS = 2,
+        3 => {
+            CLOSED[2] = false;
+            MINI[2] = false;
+            FOCUS = 2;
+        }
         _ => {
             QUIT = true;
         }
@@ -285,12 +341,14 @@ unsafe fn draw_desktop() {
 }
 
 /// Angular window frame: cut top-right corner, amber title tab, focus border.
-unsafe fn draw_window(w: &Win, focused: bool) {
+unsafe fn draw_window(idx: usize, focused: bool) {
+    let w = &WINS[idx];
     let cut = 16u32;
     // shadow
     fb_rect(w.x + 6, w.y + 8, w.w, w.h, 4, 4, 10);
+    let hh = if MINI[idx] { 30 } else { w.h };
     // body
-    fb_rect(w.x, w.y, w.w, w.h, WIN_BG.0, WIN_BG.1, WIN_BG.2);
+    fb_rect(w.x, w.y, w.w, hh, WIN_BG.0, WIN_BG.1, WIN_BG.2);
     // cut the top-right corner (paint background wedge)
     let mut k = 0u32;
     while k < cut {
@@ -299,13 +357,43 @@ unsafe fn draw_window(w: &Win, focused: bool) {
     }
     // title bar
     fb_rect(w.x, w.y, w.w - cut, 30, WIN_TITLE.0, WIN_TITLE.1, WIN_TITLE.2);
-    fb_text(w.x + 10, w.y + 11, w.title, 1, if focused { AMBER.0 } else { TEXT.0 }, if focused { AMBER.1 } else { TEXT.1 }, if focused { AMBER.2 } else { TEXT.2 });
+    if w.title.starts_with("files") {
+        let pre: &[u8] = "files \u{2014} ".as_bytes();
+        let mut tb = [0u8; 80];
+        let mut tl = 0usize;
+        for &c in pre {
+            tb[tl] = c;
+            tl += 1;
+        }
+        let pl = FILE_PATH_LEN;
+        let mut i = 0usize;
+        while i < pl && tl < 78 {
+            tb[tl] = FILE_PATH[i];
+            tl += 1;
+            i += 1;
+        }
+        TITLE_BUF[..tl].copy_from_slice(&tb[..tl]);
+        let t = core::str::from_utf8(&TITLE_BUF[..tl]).unwrap_or("files");
+        fb_text(w.x + 10, w.y + 11, t, 1, if focused { AMBER.0 } else { TEXT.0 }, if focused { AMBER.1 } else { TEXT.1 }, if focused { AMBER.2 } else { TEXT.2 });
+    } else {
+        fb_text(w.x + 10, w.y + 11, w.title, 1, if focused { AMBER.0 } else { TEXT.0 }, if focused { AMBER.1 } else { TEXT.1 }, if focused { AMBER.2 } else { TEXT.2 });
+    }
     // border
     let bcol = if focused { AMBER } else { (52, 52, 88) };
     fb_rect(w.x, w.y, w.w - cut, 1, bcol.0, bcol.1, bcol.2);
     fb_rect(w.x, w.y, 1, w.h, bcol.0, bcol.1, bcol.2);
-    fb_rect(w.x, w.y + w.h - 1, w.w, 1, bcol.0, bcol.1, bcol.2);
-    fb_rect(w.x + w.w - 1, w.y + cut, 1, w.h - cut, bcol.0, bcol.1, bcol.2);
+    fb_rect(w.x, w.y + hh - 1, w.w, 1, bcol.0, bcol.1, bcol.2);
+    fb_rect(w.x + w.w - 1, w.y + cut, 1, hh - cut, bcol.0, bcol.1, bcol.2);
+    // window buttons: minimise (—) and close (x) inside the title bar
+    let bx = w.x + w.w - cut - 22;
+    let mx = bx - 20;
+    fb_rect(mx, w.y + 8, 14, 14, 44, 44, 78);
+    fb_rect(mx + 3, w.y + 14, 8, 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_rect(bx, w.y + 8, 14, 14, 88, 40, 48);
+    fb_text(bx + 3, w.y + 10, "x", 1, TEXT.0, TEXT.1, TEXT.2);
+    if MINI[idx] {
+        return;
+    }
     // diagonal of the cut corner
     let mut k = 0u32;
     while k < cut {
@@ -347,14 +435,14 @@ unsafe fn draw_all() {
     draw_desktop();
     let mut i = 0usize;
     while i < 4 {
-        if i != FOCUS {
-            let w = &WINS[i];
-            draw_window(w, false);
+        if i != FOCUS && !CLOSED[i] {
+            draw_window(i, false);
         }
         i += 1;
     }
-    let w = &WINS[FOCUS];
-    draw_window(w, true);
+    if !CLOSED[FOCUS] {
+        draw_window(FOCUS, true);
+    }
     // status line (bottom-left)
     fb_text(72, FB_H - 18, "ZikD  ZikWM (Noor)   Tab: focus   arrows: move   mouse: drag   type in terminal   q/Esc: quit", 1, DIM.0, DIM.1, DIM.2);
     if LAUNCHER {
@@ -462,7 +550,7 @@ pub fn gui_run() {
         FOCUS = 0;
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
-        term_push("ZikriyonOS 4.3.0 — ZikD terminal");
+        term_push("ZikriyonOS 4.4.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -517,7 +605,50 @@ pub fn gui_run() {
                         draw_all();
                         continue;
                     }
+                    if code == 62 {
+                        // F4: close the focused window (focus moves to the next visible one)
+                        CLOSED[FOCUS] = true;
+                        MINI[FOCUS] = false;
+                        let mut nf = FOCUS;
+                        let mut k = 0;
+                        loop {
+                            nf = (nf + 1) % 4;
+                            k += 1;
+                            if !CLOSED[nf] || k > 4 {
+                                break;
+                            }
+                        }
+                        FOCUS = nf;
+                        draw_all();
+                        continue;
+                    }
                     let focused_term = WINS[FOCUS].title == "zik-sh — terminal";
+                    let focused_files = WINS[FOCUS].title.starts_with("files");
+                    // files window: arrows move the selection, Enter opens a directory
+                    if focused_files && !MINI[FOCUS] {
+                        match code {
+                            103 => {
+                                if FILE_SEL > 0 {
+                                    FILE_SEL -= 1;
+                                }
+                                draw_all();
+                                continue;
+                            }
+                            108 => {
+                                if FILE_SEL + 1 < FILE_N {
+                                    FILE_SEL += 1;
+                                }
+                                draw_all();
+                                continue;
+                            }
+                            28 => {
+                                files_enter();
+                                draw_all();
+                                continue;
+                            }
+                            _ => {}
+                        }
+                    }
                     match code {
                         1 | 16 => {
                             // Esc or Q: quit (only when the terminal window is not focused)
@@ -526,7 +657,19 @@ pub fn gui_run() {
                                 return;
                             }
                         }
-                        15 => FOCUS = (FOCUS + 1) % 4,
+                        15 => {
+                            // next visible window
+                            let mut nf = FOCUS;
+                            let mut k = 0;
+                            loop {
+                                nf = (nf + 1) % 4;
+                                k += 1;
+                                if !CLOSED[nf] || k > 4 {
+                                    break;
+                                }
+                            }
+                            FOCUS = nf;
+                        }
                         103 => {
                             if WINS[FOCUS].y >= 20 {
                                 WINS[FOCUS].y -= 20;
@@ -620,16 +763,52 @@ pub fn gui_run() {
                             let mut hit: i32 = -1;
                             let mut i = 0usize;
                             while i < 4 {
-                                let w = &WINS[i];
-                                if CUR_X >= w.x && CUR_X < w.x + w.w && CUR_Y >= w.y && CUR_Y < w.y + w.h {
-                                    hit = i as i32;
+                                if !CLOSED[i] {
+                                    let w = &WINS[i];
+                                    let hh = if MINI[i] { 30 } else { w.h };
+                                    if CUR_X >= w.x && CUR_X < w.x + w.w && CUR_Y >= w.y && CUR_Y < w.y + hh {
+                                        hit = i as i32;
+                                    }
                                 }
                                 i += 1;
                             }
                             if hit >= 0 {
-                                FOCUS = hit as usize;
-                                let w = &WINS[hit as usize];
-                                if CUR_Y >= w.y && CUR_Y < w.y + 30 {
+                                let hi = hit as usize;
+                                let w = &WINS[hi];
+                                // window buttons: close (x) and minimise (—) in the title bar
+                                let bx = w.x + w.w - 16 - 22;
+                                let mx = bx - 20;
+                                if CUR_Y >= w.y + 8 && CUR_Y < w.y + 22 {
+                                    if CUR_X >= bx && CUR_X < bx + 14 {
+                                        CLOSED[hi] = true;
+                                        MINI[hi] = false;
+                                        let mut nf = hi;
+                                        let mut k = 0;
+                                        loop {
+                                            nf = (nf + 1) % 4;
+                                            k += 1;
+                                            if !CLOSED[nf] || k > 4 {
+                                                break;
+                                            }
+                                        }
+                                        FOCUS = nf;
+                                        draw_all();
+                                        continue;
+                                    }
+                                    if CUR_X >= mx && CUR_X < mx + 14 {
+                                        MINI[hi] = !MINI[hi];
+                                        if MINI[hi] {
+                                            HSAVE[hi] = w.h;
+                                            WINS[hi].h = 30;
+                                        } else {
+                                            WINS[hi].h = if HSAVE[hi] == 0 { w.h } else { HSAVE[hi] };
+                                        }
+                                        draw_all();
+                                        continue;
+                                    }
+                                }
+                                FOCUS = hi;
+                                if CUR_Y >= w.y && CUR_Y < w.y + 30 && !MINI[hi] {
                                     DRAG = hit;
                                     DRAG_DX = CUR_X as i32 - w.x as i32;
                                     DRAG_DY = CUR_Y as i32 - w.y as i32;
