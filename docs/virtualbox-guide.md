@@ -494,6 +494,18 @@ Agla boot: zik-init pehla mountable disk (ext4/vfat) dhoondh ke /mnt pe mount ka
 matlab `passwd` se badla password reboot ke baad bhi rehta hai. `restore` se aaj hi wapas
 load kar sakte ho.
 
+## 5.21 v1.22.0 — timezone, log, man, clean shutdown
+
+```
+cat /etc/timezone     # +05:30
+date                  # local time (UTC + offset)
+date -u               # UTC
+man ls                # one-line help for a builtin (54 entries)
+log hello world       # append to /var/log/zikos.log
+log                   # show the log
+poweroff              # unmounts /mnt, logs the shutdown, syncs, powers off
+```
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |

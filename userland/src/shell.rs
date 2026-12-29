@@ -864,6 +864,8 @@ fn cmd_help() {
     out!("  login [USER] | su USER | passwd   log in / switch user / change password\n");
     out!("  persist           save /etc (passwd, zikrc, resolv.conf) to the disk at /mnt\n");
     out!("  restore           copy /mnt/etc back into /etc now\n");
+    out!("  log [MESSAGE]     append to /var/log/zikos.log (no args: show it)\n");
+    out!("  man COMMAND       one-line description of a builtin\n");
     out!("  zikfetch          show ZikriyonOS system info\n");
     out!("  ls -R [dir]       recursive directory listing\n");
     out!("  find PATTERN [DIR]  find files by name (glob * and ?)\n");
@@ -2848,6 +2850,8 @@ fn cmd_sync() {
 
 fn cmd_reboot() {
     out!("ZikriyonOS: rebooting...\n");
+    umount_all();
+    log_line("shutdown: reboot");
     unsafe {
         sync();
         reboot(RB_AUTOBOOT);
@@ -2859,6 +2863,9 @@ fn cmd_reboot() {
 
 pub fn cmd_poweroff() {
     out!("ZikriyonOS: powering off...\n");
+    umount_all();
+    log_line("shutdown: poweroff");
+    out!("ZikriyonOS: filesystems unmounted, disks synced\n");
     unsafe {
         sync();
         reboot(RB_POWER_OFF);
@@ -3663,7 +3670,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 1.21.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 1.22.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -4231,6 +4238,233 @@ fn cmd_alias_line(rest: &str) {
 
 /// Run one line: handles pipes (`cmd1 | cmd2 ...`, up to 4 stages) by writing each
 /// stage's output to a temp file and giving that path to the next stage.
+// ---------- v1.22.0: polish — timezone, log, clean shutdown, man ----------
+
+/// Read the UTC offset from /etc/timezone ("+05:30" / "-03:00") -> seconds (default 0).
+fn tz_offset_secs() -> i64 {
+    let mut b = [0u8; 64];
+    let n = read_file("/etc/timezone", &mut b);
+    if n <= 0 {
+        return 0;
+    }
+    let s = core::str::from_utf8(&b[..n as usize]).unwrap_or("").trim();
+    let s = s.lines().next().unwrap_or("").trim();
+    let (sign, rest) = if let Some(r) = s.strip_prefix('+') {
+        (1i64, r)
+    } else if let Some(r) = s.strip_prefix('-') {
+        (-1i64, r)
+    } else {
+        return 0;
+    };
+    let mut it = rest.split(':');
+    let hh: i64 = it.next().unwrap_or("0").parse().unwrap_or(0);
+    let mm: i64 = it.next().unwrap_or("0").parse().unwrap_or(0);
+    sign * (hh * 3600 + mm * 60)
+}
+
+fn print_time(t: i64, label: &str) {
+    let days = t.div_euclid(86400);
+    let secs = t.rem_euclid(86400);
+    let (y, mo, d) = civil_from_days(days);
+    out!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02} {}\n",
+        y, mo, d, secs / 3600, (secs % 3600) / 60, secs % 60, label
+    );
+}
+
+/// `date [-u]` — local time from /etc/timezone, or UTC with -u.
+fn cmd_date_tz(arg: Option<&str>) {
+    let t = unsafe { realtime_secs() };
+    if arg == Some("-u") {
+        print_time(t, "UTC");
+        return;
+    }
+    let off = tz_offset_secs();
+    if off == 0 {
+        print_time(t, "UTC");
+    } else {
+        print_time(t + off, "local");
+    }
+}
+
+/// Append a line to /var/log/zikos.log (creates the file if needed).
+fn log_line(msg: &str) {
+    let t = unsafe { realtime_secs() };
+    let days = t.div_euclid(86400);
+    let secs = t.rem_euclid(86400);
+    let (y, mo, d) = civil_from_days(days);
+    let fd = unsafe { openat(b"/var/log/zikos.log\0".as_ptr(), O_WRONLY | O_CREAT | O_APPEND, 0o644) };
+    if fd < 0 {
+        return;
+    }
+    let mut line = [0u8; 256];
+    let mut n = 0usize;
+    let mut push = |s: &str, n: &mut usize| {
+        for &c in s.as_bytes() {
+            if *n + 1 < line.len() {
+                line[*n] = c;
+                *n += 1;
+            }
+        }
+    };
+    // date + time (no format! in no_std -> build with a small helper)
+    let mut tmp = [0u8; 32];
+    let mut k = 0usize;
+    push_num(&mut tmp, &mut k, y as u32, 4);
+    tmp[k] = b'-';
+    k += 1;
+    push_num(&mut tmp, &mut k, mo, 2);
+    tmp[k] = b'-';
+    k += 1;
+    push_num(&mut tmp, &mut k, d, 2);
+    tmp[k] = b' ';
+    k += 1;
+    push_num(&mut tmp, &mut k, (secs / 3600) as u32, 2);
+    tmp[k] = b':';
+    k += 1;
+    push_num(&mut tmp, &mut k, ((secs % 3600) / 60) as u32, 2);
+    tmp[k] = b':';
+    k += 1;
+    push_num(&mut tmp, &mut k, (secs % 60) as u32, 2);
+    push(core::str::from_utf8(&tmp[..k]).unwrap_or(""), &mut n);
+    push(" ", &mut n);
+    push(msg, &mut n);
+    push("\n", &mut n);
+    let mut off = 0usize;
+    while off < n {
+        let w = unsafe { write(fd, line.as_ptr().add(off), n - off) };
+        if w <= 0 {
+            break;
+        }
+        off += w as usize;
+    }
+    unsafe { close(fd) };
+}
+
+/// Zero-padded decimal (width 2 or 4) into TMP.
+fn push_num(tmp: &mut [u8], k: &mut usize, v: u32, width: usize) {
+    let mut d = [b'0'; 8];
+    let mut x = v;
+    let mut i = width;
+    while i > 0 {
+        i -= 1;
+        d[i] = b'0' + (x % 10) as u8;
+        x /= 10;
+    }
+    for j in 0..width {
+        if *k < tmp.len() - 1 {
+            tmp[*k] = d[j];
+            *k += 1;
+        }
+    }
+}
+
+/// `log MESSAGE...` — append a message to /var/log/zikos.log; `log` prints the log.
+fn cmd_log(arg: Option<&str>, line: &str) {
+    let rest = line.strip_prefix("log").unwrap_or("").trim();
+    if rest.is_empty() {
+        let mut b = [0u8; 2048];
+        let n = read_file("/var/log/zikos.log", &mut b);
+        if n <= 0 {
+            out!("log: /var/log/zikos.log is empty\n");
+            return;
+        }
+        out!("{}", core::str::from_utf8(&b[..n as usize]).unwrap_or(""));
+        return;
+    }
+    let _ = arg;
+    log_line(rest);
+    out!("log: wrote '{}'\n", rest);
+}
+
+/// Unmount every /mnt-style mount before poweroff/reboot (clean shutdown).
+fn umount_all() {
+    for m in ["/mnt"] {
+        if is_mounted(m) {
+            let p = PathBuf::from(m);
+            unsafe {
+                umount2(p.as_ptr(), 0);
+            }
+        }
+    }
+}
+
+/// `man CMD` — one-line description of a builtin.
+const MAN_PAGES: [(&str, &str); 54] = [
+    ("ls", "list directory contents (-l long, -R recursive, glob * and ?)"),
+    ("cat", "print a file"),
+    ("cp", "copy a file (-r: a directory tree)"),
+    ("mv", "rename or move a file"),
+    ("rm", "remove a file or directory (-r: whole tree)"),
+    ("mkdir", "create a directory (-p: parents too)"),
+    ("touch", "create an empty file"),
+    ("chmod", "change permissions (octal mode)"),
+    ("stat", "file details: mode, size, inode, mtime"),
+    ("df", "filesystem usage (statfs per mount point)"),
+    ("mount", "mount DEV DIR [fstype], or list /proc/mounts"),
+    ("umount", "unmount a filesystem"),
+    ("mkfs", "write FAT16 (default) or ext2 on a block device"),
+    ("install", "install ZikriyonOS on a disk (FAT16 + /boot + UEFI loader)"),
+    ("netinfo", "list network interfaces (/sys/class/net)"),
+    ("ifconfig", "configure IPv4 on an interface and bring it up"),
+    ("dhcp", "DHCP client: DISCOVER/OFFER/REQUEST/ACK, set IPv4"),
+    ("ping", "ICMP echo (raw socket)"),
+    ("nslookup", "DNS A lookup over UDP (/etc/resolv.conf)"),
+    ("wget", "HTTP/1.0 GET over TCP -> file or stdout"),
+    ("date", "show time (local from /etc/timezone; -u for UTC; -s EPOCH to set)"),
+    ("hwclock", "show the RTC time, -s sets the system clock from it"),
+    ("uptime", "show uptime from /proc/uptime"),
+    ("free", "memory usage (/proc/meminfo)"),
+    ("ps", "list processes from /proc"),
+    ("dmesg", "kernel ring buffer"),
+    ("lsblk", "list block devices (/sys/block)"),
+    ("uname", "kernel name/release/version/machine"),
+    ("hostname", "show or set the hostname"),
+    ("echo", "print text (> FILE redirects)"),
+    ("sleep", "pause for N seconds"),
+    ("head", "first N lines of a file"),
+    ("tail", "last N lines of a file"),
+    ("wc", "count lines, words, bytes"),
+    ("grep", "print lines that contain a pattern"),
+    ("find", "find files by name (glob)"),
+    ("edit", "tiny line editor (. saves, :w writes, :p prints, :q quits)"),
+    ("keymap", "spacebar dual-role keymap (spacehold/copy/cut/paste)"),
+    ("set", "set a shell variable (use $NAME)"),
+    ("alias", "define an alias (NAME=CMD)"),
+    ("source", "run a script file"),
+    ("true", "set exit status 0"),
+    ("false", "set exit status 1"),
+    ("whoami", "current user"),
+    ("id", "uid/gid of the current user"),
+    ("users", "users in /etc/passwd"),
+    ("login", "log in as a user"),
+    ("su", "switch user"),
+    ("passwd", "change your password"),
+    ("persist", "save /etc to the disk at /mnt (loads next boot)"),
+    ("restore", "copy /mnt/etc back into /etc"),
+    ("log", "append a message to /var/log/zikos.log, or show it"),
+    ("zikfetch", "ZikriyonOS system info"),
+    ("reboot", "reboot the machine (clean)"),
+];
+
+fn cmd_man(arg: Option<&str>) {
+    let a = match arg {
+        Some(a) => a,
+        None => {
+            out!("usage: man COMMAND\n");
+            return;
+        }
+    };
+    for (n, d) in MAN_PAGES.iter() {
+        if *n == a {
+            out!("{} — {}\n", n, d);
+            return;
+        }
+    }
+    out!("man: no manual entry for {}\n", a);
+    set_status(1);
+}
+
 // ---------- v1.21.0: persistence — boot-time disk mount, persistent /etc ----------
 
 /// Call F for every block device name in /sys/block (skips loop*, sr*, ram*, zram*).
@@ -5129,7 +5363,7 @@ fn run_simple(line: &str) {
                     None => out!("usage: date -s EPOCH\n"),
                 }
             } else {
-                cmd_date()
+                cmd_date_tz(arg)
             }
         }
         "hwclock" => cmd_hwclock(arg),
@@ -5156,6 +5390,8 @@ fn run_simple(line: &str) {
         "passwd" => cmd_passwd(),
         "persist" => cmd_persist(),
         "restore" => cmd_restore(),
+        "log" => cmd_log(arg, line),
+        "man" => cmd_man(arg),
         "zikfetch" => cmd_zikfetch(),
         "find" => cmd_find(arg, arg2),
         "edit" => cmd_edit(arg),
