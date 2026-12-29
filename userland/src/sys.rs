@@ -72,6 +72,9 @@ pub const SYS_DUP2: usize = 33;
 pub const SYS_FSTAT: usize = 5;
 pub const SYS_POLL: usize = 7;
 pub const SYS_CLOCK_GETTIME: usize = 228;
+pub const SYS_PWRITE64: usize = 18;
+pub const SYS_RENAME: usize = 82;
+pub const SYS_LSEEK: usize = 8;
 pub const SYS_EXIT_GROUP: usize = 231;
 pub const SYS_SYNC: usize = 162;
 pub const SYS_GETPID: usize = 39;
@@ -193,6 +196,15 @@ pub unsafe fn realtime_secs() -> i64 {
     let mut ts = Timespec { tv_sec: 0, tv_nsec: 0 };
     syscall2(SYS_CLOCK_GETTIME, 0, &mut ts as *mut Timespec as usize);
     ts.tv_sec
+}
+
+/// pwrite64(2): write at an absolute offset (used by the FAT formatter).
+pub unsafe fn pwrite64(fd: isize, buf: *const u8, len: usize, off: u64) -> isize {
+    syscall6(SYS_PWRITE64, fd as usize, buf as usize, len, off as usize, 0, 0)
+}
+
+pub unsafe fn rename(old: *const u8, new: *const u8) -> isize {
+    syscall2(SYS_RENAME, old as usize, new as usize)
 }
 
 pub unsafe fn dup2(oldfd: isize, newfd: isize) -> isize {

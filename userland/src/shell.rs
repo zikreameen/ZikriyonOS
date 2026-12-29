@@ -64,9 +64,23 @@ pub fn add_out_fd(fd: isize) {
     }
 }
 
+/// When >= 0, output goes to this file fd instead of the consoles (`cmd > file`).
+static mut REDIR_FD: isize = -1;
+
 /// Write to fd 1 and to every extra console registered with add_out_fd().
 pub fn write_out(b: &[u8]) {
     unsafe {
+        if REDIR_FD >= 0 {
+            let mut off = 0usize;
+            while off < b.len() {
+                let n = write(REDIR_FD, b.as_ptr().add(off), b.len() - off);
+                if n <= 0 {
+                    break;
+                }
+                off += n as usize;
+            }
+            return;
+        }
         let mut i = 0;
         while i < 4 {
             let fd = OUT_FDS[i];
@@ -263,7 +277,7 @@ fn cwd_str(buf: &[u8]) -> &str {
 // ---------- file helpers ----------
 
 /// Read a whole (small) file into `buf`; returns the number of bytes read or a negative error.
-fn read_file(path: &str, buf: &mut [u8]) -> isize {
+pub fn read_file(path: &str, buf: &mut [u8]) -> isize {
     let p = PathBuf::from(path);
     let fd = unsafe { openat(p.as_ptr(), O_RDONLY, 0) };
     if fd < 0 {
@@ -343,7 +357,13 @@ fn cmd_help() {
     out!("  cd [dir]          change directory\n");
     out!("  mkdir DIR         create a directory\n");
     out!("  rm PATH           remove a file or empty directory\n");
+    out!("  touch FILE        create an empty file (or update it)\n");
+    out!("  cp SRC DST        copy a file\n");
+    out!("  mv SRC DST        rename / move a file\n");
+    out!("  mkfs DEVICE       write a FAT16 filesystem on a block device\n");
     out!("  mount             list mounted filesystems (/proc/mounts)\n");
+    out!("  mount DEV DIR [fs]  mount a filesystem (default vfat)\n");
+    out!("  umount DIR        unmount a filesystem\n");
     out!("  free              show memory usage (/proc/meminfo)\n");
     out!("  dmesg             show the kernel ring buffer\n");
     out!("  ps                list running processes from /proc\n");
@@ -388,6 +408,294 @@ fn cmd_hostname(arg: Option<&str>) {
             set_prompt_hostname(name);
             out!("hostname set to {}\n", name);
         }
+    }
+}
+
+
+// ---------- file operations (v1.4.0) ----------
+
+fn cmd_touch(arg: Option<&str>) {
+    let a = match arg {
+        Some(a) => a,
+        None => {
+            out!("touch: missing file operand\n");
+            return;
+        }
+    };
+    let p = resolve(a);
+    let fd = unsafe { openat(p.as_ptr(), O_WRONLY | O_CREAT, 0o644) };
+    if fd < 0 {
+        out!("touch: {}: error {}\n", a, -fd);
+        return;
+    }
+    unsafe {
+        close(fd);
+    }
+}
+
+fn cmd_cp(src: Option<&str>, dst: Option<&str>) {
+    let (s, d) = match (src, dst) {
+        (Some(s), Some(d)) => (s, d),
+        _ => {
+            out!("usage: cp SRC DST\n");
+            return;
+        }
+    };
+    let ps = resolve(s);
+    let pd = resolve(d);
+    let fi = unsafe { openat(ps.as_ptr(), O_RDONLY, 0) };
+    if fi < 0 {
+        out!("cp: {}: error {}\n", s, -fi);
+        return;
+    }
+    let fo = unsafe { openat(pd.as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644) };
+    if fo < 0 {
+        out!("cp: {}: error {}\n", d, -fo);
+        unsafe {
+            close(fi);
+        }
+        return;
+    }
+    let mut buf = [0u8; 4096];
+    let mut total = 0usize;
+    loop {
+        let n = unsafe { read(fi, buf.as_mut_ptr(), buf.len()) };
+        if n < 0 {
+            out!("cp: read error {}\n", -n);
+            break;
+        }
+        if n == 0 {
+            break;
+        }
+        let mut off = 0usize;
+        while off < n as usize {
+            let w = unsafe { write(fo, buf.as_ptr().add(off), n as usize - off) };
+            if w <= 0 {
+                out!("cp: write error {}\n", -w);
+                off = n as usize;
+                break;
+            }
+            off += w as usize;
+        }
+        total += n as usize;
+    }
+    unsafe {
+        close(fi);
+        close(fo);
+    }
+    out!("copied {} -> {} ({} bytes)\n", s, d, total);
+}
+
+fn cmd_mv(src: Option<&str>, dst: Option<&str>) {
+    let (s, d) = match (src, dst) {
+        (Some(s), Some(d)) => (s, d),
+        _ => {
+            out!("usage: mv SRC DST\n");
+            return;
+        }
+    };
+    let ps = resolve(s);
+    let pd = resolve(d);
+    let r = unsafe { rename(ps.as_ptr(), pd.as_ptr()) };
+    if r == 0 {
+        return;
+    }
+    // fallback: copy then remove the source (e.g. across filesystems)
+    cmd_cp(Some(s), Some(d));
+    let u = unsafe { unlink(ps.as_ptr()) };
+    if u < 0 {
+        out!("mv: could not remove {}: error {}\n", s, -u);
+    }
+}
+
+// ---------- FAT16 formatter (mkfs) ----------
+
+fn put16(b: &mut [u8], off: usize, v: u16) {
+    b[off] = v as u8;
+    b[off + 1] = (v >> 8) as u8;
+}
+
+fn put32(b: &mut [u8], off: usize, v: u32) {
+    b[off] = v as u8;
+    b[off + 1] = (v >> 8) as u8;
+    b[off + 2] = (v >> 16) as u8;
+    b[off + 3] = (v >> 24) as u8;
+}
+
+/// Pick a FAT16 geometry for a disk of `total` 512-byte sectors:
+/// returns (sectors per cluster, FAT size in sectors).
+fn fat16_geometry(total: u64) -> Option<(u32, u32)> {
+    for spc in [1u32, 2, 4, 8, 16, 32, 64, 128] {
+        let mut fatsz: u64 = 1;
+        let mut clusters = 0u64;
+        let mut fits = false;
+        for _ in 0..32 {
+            let data = total.saturating_sub(1 + 2 * fatsz + 32);
+            clusters = data / spc as u64;
+            let need = ((clusters + 2) * 2 + 511) / 512;
+            if need <= fatsz {
+                fits = true;
+                break;
+            }
+            fatsz = need;
+        }
+        if fits && clusters >= 4085 && clusters <= 65524 {
+            return Some((spc, fatsz as u32));
+        }
+    }
+    None
+}
+
+unsafe fn pwrite_all(fd: isize, buf: *const u8, len: usize, off: u64) -> isize {
+    let mut done = 0usize;
+    while done < len {
+        let n = pwrite64(fd, buf.add(done), len - done, off + done as u64);
+        if n <= 0 {
+            return -1;
+        }
+        done += n as usize;
+    }
+    len as isize
+}
+
+fn cmd_mkfs(arg: Option<&str>) {
+    let a = match arg {
+        Some(a) => a,
+        None => {
+            out!("usage: mkfs DEVICE   (writes a FAT16 filesystem, e.g. mkfs /dev/vda)\n");
+            return;
+        }
+    };
+    let name = a.rsplit('/').next().unwrap_or(a);
+    let mut p = PathBuf::from("/sys/block/");
+    p.push(name);
+    p.push("/size");
+    let mut sb = [0u8; 64];
+    let total: u64 = match proc_read(p.as_str(), &mut sb) {
+        Some(s) => s.trim().parse().unwrap_or(0),
+        None => 0,
+    };
+    if total < 8192 {
+        out!("mkfs: {}: not a block device or too small\n", a);
+        return;
+    }
+    let (spc, fatsz) = match fat16_geometry(total) {
+        Some(g) => g,
+        None => {
+            out!("mkfs: {}: size not supported by FAT16\n", a);
+            return;
+        }
+    };
+    let path = PathBuf::from(a);
+    let fd = unsafe { openat(path.as_ptr(), O_RDWR, 0) };
+    if fd < 0 {
+        out!("mkfs: cannot open {}: error {}\n", a, -fd);
+        return;
+    }
+
+    // --- boot sector ---
+    let mut bs = [0u8; 512];
+    bs[0] = 0xEB;
+    bs[1] = 0x3C;
+    bs[2] = 0x90;
+    bs[3..11].copy_from_slice(b"ZIKRIYON");
+    put16(&mut bs, 11, 512); // bytes per sector
+    bs[13] = spc as u8;
+    put16(&mut bs, 14, 1); // reserved sectors
+    bs[16] = 2; // number of FATs
+    put16(&mut bs, 17, 512); // root entries
+    put16(&mut bs, 19, if total < 65536 { total as u16 } else { 0 });
+    bs[21] = 0xF8; // media
+    put16(&mut bs, 22, fatsz as u16);
+    put16(&mut bs, 24, 63);
+    put16(&mut bs, 26, 255);
+    put32(&mut bs, 28, 0);
+    put32(&mut bs, 32, total as u32);
+    bs[36] = 0x80;
+    bs[38] = 0x29;
+    put32(&mut bs, 39, 0x5A494B4F); // volume id
+    bs[43..54].copy_from_slice(b"ZIKRIYONOS ");
+    bs[54..62].copy_from_slice(b"FAT16   ");
+    bs[510] = 0x55;
+    bs[511] = 0xAA;
+
+    let mut fat0 = [0u8; 512];
+    fat0[0] = 0xF8;
+    fat0[1] = 0xFF;
+    fat0[2] = 0xFF;
+    fat0[3] = 0xFF;
+    let zeros = [0u8; 512];
+
+    unsafe {
+        pwrite_all(fd, bs.as_ptr(), 512, 0);
+        // FAT 1
+        pwrite_all(fd, fat0.as_ptr(), 512, 512);
+        for i in 1..fatsz as u64 {
+            pwrite_all(fd, zeros.as_ptr(), 512, (1 + i) * 512);
+        }
+        // FAT 2
+        let f2 = (1 + fatsz as u64) * 512;
+        pwrite_all(fd, fat0.as_ptr(), 512, f2);
+        for i in 1..fatsz as u64 {
+            pwrite_all(fd, zeros.as_ptr(), 512, f2 + i * 512);
+        }
+        // root directory (32 sectors = 512 entries)
+        let root = (1 + 2 * fatsz as u64) * 512;
+        for i in 0..32u64 {
+            pwrite_all(fd, zeros.as_ptr(), 512, root + i * 512);
+        }
+        close(fd);
+    }
+    out!(
+        "mkfs: FAT16 on {} — {} sectors, {} sectors/cluster, FAT {} sectors\n",
+        a, total, spc, fatsz
+    );
+    out!("      mount it with: mount {} /mnt\n", a);
+}
+
+// ---------- mount / umount with arguments ----------
+
+fn cmd_mount_op(dev: Option<&str>, dir: Option<&str>, fst: Option<&str>) {
+    let (d, m) = match (dev, dir) {
+        (Some(d), Some(m)) => (d, m),
+        _ => {
+            out!("usage: mount DEV DIR [fstype]   (default vfat)\n");
+            return;
+        }
+    };
+    let pd = PathBuf::from(d);
+    let pm = resolve(m);
+    let fstype = fst.unwrap_or("vfat");
+    let mut fb = [0u8; 16];
+    let b = fstype.as_bytes();
+    let mut i = 0;
+    while i < b.len() && i < 15 {
+        fb[i] = b[i];
+        i += 1;
+    }
+    fb[i] = 0;
+    let r = unsafe { mount(pd.as_ptr(), pm.as_ptr(), fb.as_ptr(), 0, core::ptr::null()) };
+    if r < 0 {
+        out!("mount: {} on {} failed: error {}\n", d, m, -r);
+    } else {
+        out!("mounted {} on {} ({})\n", d, m, fstype);
+    }
+}
+
+fn cmd_umount(arg: Option<&str>) {
+    let a = match arg {
+        Some(a) => a,
+        None => {
+            out!("usage: umount DIR\n");
+            return;
+        }
+    };
+    let p = resolve(a);
+    let r = unsafe { umount2(p.as_ptr(), 0) };
+    if r < 0 {
+        out!("umount: {}: error {}\n", a, -r);
+    } else {
+        out!("unmounted {}\n", a);
     }
 }
 
@@ -833,9 +1141,33 @@ pub fn run(line: &str) {
     if line.is_empty() {
         return;
     }
+    // simple output redirection:  cmd ... > FILE
+    if let Some(pos) = line.find('>') {
+        let left = line[..pos].trim();
+        let target = line[pos + 1..].trim();
+        if !target.is_empty() {
+            let p = resolve(target);
+            let fd = unsafe { openat(p.as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644) };
+            if fd < 0 {
+                out!("zik-sh: cannot create {}: error {}\n", target, -fd);
+                return;
+            }
+            unsafe {
+                REDIR_FD = fd;
+            }
+            run(left);
+            unsafe {
+                REDIR_FD = -1;
+                close(fd);
+            }
+            return;
+        }
+    }
     let mut parts = line.split_whitespace();
     let cmd = parts.next().unwrap_or("");
     let arg = parts.next();
+    let arg2 = parts.next();
+    let arg3 = parts.next();
     match cmd {
         "help" => cmd_help(),
         "clear" => put("\x1b[2J\x1b[H"),
@@ -851,7 +1183,18 @@ pub fn run(line: &str) {
         "cd" => cmd_cd(arg),
         "mkdir" => cmd_mkdir(arg),
         "rm" => cmd_rm(arg),
-        "mount" => cmd_mount(),
+        "mount" => {
+            if arg.is_some() {
+                cmd_mount_op(arg, arg2, arg3)
+            } else {
+                cmd_mount()
+            }
+        }
+        "umount" => cmd_umount(arg),
+        "touch" => cmd_touch(arg),
+        "cp" => cmd_cp(arg, arg2),
+        "mv" => cmd_mv(arg, arg2),
+        "mkfs" => cmd_mkfs(arg),
         "free" => cmd_free(),
         "dmesg" => cmd_dmesg(),
         "ps" => cmd_ps(),

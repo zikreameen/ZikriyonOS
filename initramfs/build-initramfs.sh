@@ -13,7 +13,7 @@ if [ ! -x "$ROOT/initramfs/init" ]; then
 fi
 
 rm -rf "$STAGE"
-mkdir -p "$STAGE"/{dev,proc,sys,tmp,etc,root,bin}
+mkdir -p "$STAGE"/{dev,proc,sys,tmp,etc,root,bin,mnt}
 cp "$ROOT/initramfs/init" "$STAGE/init"
 chmod 755 "$STAGE/init"
 # zik-sh is compiled into the same static binary as zik-init; ship it as /bin/zik-sh too.
@@ -21,6 +21,9 @@ cp "$ROOT/initramfs/init" "$STAGE/bin/zik-sh"
 chmod 755 "$STAGE/bin/zik-sh"
 cp "$ROOT/initramfs/os-release" "$STAGE/etc/os-release"
 chmod 644 "$STAGE/etc/os-release"
+# rc hook: zik-init runs these builtins before the interactive shell starts
+cp "$ROOT/initramfs/zikrc" "$STAGE/etc/zikrc"
+chmod 644 "$STAGE/etc/zikrc"
 
 # Write ONE cpio newc archive: every file in the staging tree plus the two device
 # nodes /dev/console (char 5:1) and /dev/null (char 1:3). mknod needs root, so the

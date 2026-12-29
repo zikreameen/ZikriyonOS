@@ -173,12 +173,30 @@ const BANNER_ART: &str = r#" ______ _         _                    ___  ____
                     |___/
 "#;
 
+/// Run the init script /etc/zikrc (one zik-sh builtin per line, '#' comments, blank
+/// lines ignored) before the interactive shell starts — a simple rc hook.
+fn run_rc() {
+    let mut buf = [0u8; 2048];
+    let n = shell::read_file("/etc/zikrc", &mut buf);
+    if n <= 0 {
+        return;
+    }
+    let text = core::str::from_utf8(&buf[..n as usize]).unwrap_or("");
+    for line in text.lines() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        shell::run(l);
+    }
+}
+
 fn banner() {
     let u = uname();
     put("\n");
     put(BANNER_ART);
     put("\n");
-    out!("  ZikriyonOS 1.3.0  —  Kernel: ZIKOS\n");
+    out!("  ZikriyonOS 1.4.0  —  Kernel: ZIKOS\n");
     out!("  Linux {} {} {}\n", cstr(&u.release), cstr(&u.machine), cstr(&u.sysname));
     out!("  PID 1: zik-init (Rust, static, no BusyBox)\n");
     put("  Type 'help' for the built-in commands.\n\n");
@@ -322,6 +340,7 @@ pub extern "C" fn zik_start() -> ! {
 
     set_default_hostname();
     banner();
+    run_rc();
 
     let mut line = [0u8; 1024];
     let mut eof_count = 0u32;

@@ -288,6 +288,28 @@ v1.2.5 fixes it:
 So: if your serial log has the banner but the screen only shows the kernel log, that was
 v1.2.4 and older — use v1.2.5.
 
+## 5.7 v1.4.0 — disks, FAT16 and file tools
+
+- New zik-sh builtins: `touch`, `cp`, `mv`, `mkfs DEVICE` (writes a FAT16 filesystem on a
+  block device), `mount DEV DIR [fstype]` (default `vfat`), `umount DIR`, and simple
+  `cmd > FILE` redirection.
+- `/etc/zikrc` rc hook: zik-init runs its lines before zik-sh starts.
+- To try it in VirtualBox: add a small virtual disk (Storage → Controller: SATA or IDE →
+  **Add Hard Disk → Create new disk → VDI, 64 MB**), boot, then:
+
+  ```
+  lsblk                 # vda = your disk (sr0 = the ISO)
+  mkfs /dev/vda         # FAT16
+  mount /dev/vda /mnt
+  echo hello > /mnt/a.txt
+  cat /mnt/a.txt
+  cp /mnt/a.txt /mnt/b.txt
+  mv /mnt/b.txt /mnt/c.txt
+  ls /mnt
+  rm /mnt/c.txt
+  umount /mnt
+  ```
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |

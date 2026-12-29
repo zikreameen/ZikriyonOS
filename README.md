@@ -9,7 +9,7 @@ A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** ker
 - **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
 
 ```
-  ZikriyonOS 1.3.0  —  Kernel: ZIKOS
+  ZikriyonOS 1.4.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
   PID 1: zik-init (Rust, static, no BusyBox)
 ```
@@ -29,6 +29,7 @@ userland/
   src/sys.rs                   # raw x86_64 syscall wrappers (inline asm, no libc)
 initramfs/
   os-release                   # /etc/os-release (NAME="ZikriyonOS", ID=zikriyonos, ...)
+  zikrc                        # /etc/zikrc rc hook, run by zik-init before zik-sh
   build-initramfs.sh           # packs /init + /etc/os-release into initramfs.cpio.gz
 scripts/
   build-kernel.sh              # fetch Linux LTS, apply ZIKOS patch, build bzImage
@@ -46,6 +47,7 @@ docs/
   qemu-boot-test-v1.2.4-uefi.txt  # v1.2.4 ISO boot in QEMU UEFI (OVMF)
   qemu-boot-test-v1.2.5.txt    # v1.2.5 ISO boot (console order + dual console tee)
   qemu-boot-test-v1.3.0.txt    # v1.3.0 ISO boot (new banner, logo, date/sleep)
+  qemu-boot-test-v1.4.0.txt    # v1.4.0 ISO boot + 64 MB disk: mkfs, mount, file ops
   virtualbox-guide.md          # VirtualBox runbook (BIOS + UEFI, VMSVGA/VBoxSVGA)
 README.md
 .gitignore
@@ -102,7 +104,7 @@ All drivers are built in (`=y`), so a single `bzImage` boots without any module 
 ## zik-sh built-in commands
 
 `help`, `clear`, `uname`, `hostname [NAME]`, `ls`, `cat`, `echo`, `pwd`, `cd`, `mkdir`,
-`rm`, `mount`, `free`, `dmesg`, `ps`, `lsblk`, `uptime`, `date`, `sleep`, `reboot`, `poweroff`, `exit`.
+`rm`, `touch`, `cp`, `mv`, `mkfs`, `mount`, `umount`, `free`, `dmesg`, `ps`, `lsblk`, `uptime`, `date`, `sleep`, `reboot`, `poweroff`, `exit`.
 
 **Dynamic hostname prompt (v1.1.0):** the hostname defaults to `ZIKOS` at boot, so the
 prompt starts as `zikriyon@ZIKOS:~$`. `hostname <name>` calls `sethostname(2)` and the
@@ -126,6 +128,12 @@ Other new built-ins read `/proc` and the kernel ring buffer directly:
 Runbook: [`docs/virtualbox-guide.md`](docs/virtualbox-guide.md) — VM settings
 (4 vCPU, 2048–4096 MB RAM, VMSVGA/VBoxSVGA, Enable EFI toggle), BIOS vs UEFI test,
 serial log capture and troubleshooting.
+
+**v1.4.0 — disks, FAT16 and file tools:** new zik-sh builtins `touch`, `cp`, `mv`,
+`mkfs DEVICE` (writes a FAT16 filesystem), `mount DEV DIR [fs]`, `umount DIR`, plus simple
+`cmd > FILE` redirection. `/etc/zikrc` rc hook: zik-init runs its lines before the shell
+starts. Verified in QEMU with a 64 MB virtio disk: lsblk → mkfs /dev/vda → mount /dev/vda
+/mnt → touch/echo >/cat/cp/mv/rm → umount.
 
 **v1.3.0 — logo + banner + new builtins:** the boot banner is the figlet
 "ZikriyonOS" wordmark (it used to read "ZiiyooOS" — a broken ASCII art), the kernel boot
@@ -216,7 +224,7 @@ Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.3.txt`](docs/qemu-boot-tes
 ```
 zik-init: _start reached (PID 1)                    <- asm _start, raw write(2)
 zik-init: PID 1 entered, mounting /proc /sys /dev   <- early_diag(), stdout+stderr+console+ttyS0
-  ZikriyonOS 1.3.0  —  Kernel: ZIKOS
+  ZikriyonOS 1.4.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
 zikriyon@ZIKOS:~$
 ```
