@@ -1,0 +1,81 @@
+name: ZikriyonOS CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  userland:
+    name: Build Rust userland (no_std, static)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+
+      - name: Build zik-init for x86_64-unknown-linux-musl
+        working-directory: userland
+        run: cargo build --release --target x86_64-unknown-linux-musl
+
+      - name: Verify static ELF (no interpreter, no libc)
+        working-directory: userland
+        run: |
+          BIN=target/x86_64-unknown-linux-musl/release/zik-init
+          ls -l "$BIN"
+          file "$BIN"
+          file "$BIN" | grep -q "statically linked"
+          if readelf -l "$BIN" | grep -q INTERP; then
+            echo "ERROR: zik-init has a dynamic interpreter"; exit 1
+          fi
+          if readelf -d "$BIN" | grep -q NEEDED; then
+            echo "ERROR: zik-init links shared libraries"; exit 1
+          fi
+          echo "OK: zik-init is a static, libc-free ELF"
+
+      - name: Verify no_std / no libc in the crate
+        run: |
+          grep -q '#!\[no_std\]' userland/src/main.rs
+          grep -q '#!\[no_main\]' userland/src/main.rs
+          ! grep -rq 'extern crate libc\|use std::' userland/src/
+          echo "OK: userland is no_std and has no std/libc imports"
+
+  scripts:
+    name: Shell script lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: bash -n syntax check
+        run: |
+          for f in scripts/*.sh initramfs/build-initramfs.sh; do
+            echo "checking $f"
+            bash -n "$f"
+          done
+
+      - name: shellcheck (if available)
+        run: |
+          if command -v shellcheck >/dev/null 2>&1; then
+            shellcheck -S warning scripts/*.sh initramfs/build-initramfs.sh
+          else
+            echo "shellcheck not installed, skipping"
+          fi
+
+  config:
+    name: Kernel defconfig sanity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check ZIKOS branding and required options
+        run: |
+          for opt in 'CONFIG_LOCALVERSION="-ZIKOS"' CONFIG_LOGO=y CONFIG_LOGO_LINUX_CLUT224=y \
+                     CONFIG_DRM_BOCHS=y CONFIG_FB_VESA=y CONFIG_DRM_I915=y CONFIG_DRM_AMDGPU=y \
+                     CONFIG_BLK_DEV_NVME=y CONFIG_EXT4_FS=y CONFIG_BTRFS_FS=y CONFIG_EFI_STUB=y \
+                     CONFIG_CFG80211=y CONFIG_MAC80211=y CONFIG_IWLWIFI=y CONFIG_SND_HDA_INTEL=y; do
+            grep -qx "$opt" kernel/zikos_defconfig || { echo "missing $opt"; exit 1; }
+          done
+          echo "OK: kernel/zikos_defconfig has the ZIKOS branding + required options"

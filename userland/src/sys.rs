@@ -70,6 +70,8 @@ pub const SYS_EXIT_GROUP: usize = 231;
 pub const SYS_SYNC: usize = 162;
 pub const SYS_GETPID: usize = 39;
 pub const SYS_UMOUNT2: usize = 166;
+pub const SYS_SETHOSTNAME: usize = 170;
+pub const SYS_SYSLOG: usize = 103;
 
 pub unsafe fn write(fd: isize, buf: *const u8, len: usize) -> isize {
     syscall3(SYS_WRITE, fd as usize, buf as usize, len)
@@ -117,6 +119,18 @@ pub unsafe fn mount(src: *const u8, tgt: *const u8, fstype: *const u8, flags: us
 
 pub unsafe fn umount2(tgt: *const u8, flags: usize) -> isize {
     syscall2(SYS_UMOUNT2, tgt as usize, flags)
+}
+
+pub unsafe fn sethostname(name: *const u8, len: usize) -> isize {
+    syscall2(SYS_SETHOSTNAME, name as usize, len)
+}
+
+/// Kernel log syscall. action: 3 = SYSLOG_ACTION_READ_ALL, 10 = SYSLOG_ACTION_SIZE_BUFFER
+pub const SYSLOG_ACTION_READ_ALL: usize = 3;
+pub const SYSLOG_ACTION_SIZE_BUFFER: usize = 10;
+
+pub unsafe fn klog_read(buf: *mut u8, len: usize, action: usize) -> isize {
+    syscall3(SYS_SYSLOG, action, buf as usize, len)
 }
 
 pub unsafe fn sync() {

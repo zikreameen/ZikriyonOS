@@ -1,9 +1,43 @@
 //! zik-sh — the ZikriyonOS built-in shell. No BusyBox, no libc: pure Rust.
+//! v1.1.0: dynamic hostname prompt + hostname, mount, free, dmesg, ps built-ins.
 
 use crate::sys::*;
 use core::fmt::{self, Write};
 
-pub const PROMPT: &str = "zikriyon@ZIKOS:~$ ";
+pub const USER: &str = "zikriyon";
+pub const DEFAULT_HOSTNAME: &str = "ZIKOS";
+
+// ---------- dynamic prompt hostname ----------
+
+static mut HOST: [u8; 65] = [0; 65];
+static mut HOST_LEN: usize = 0;
+
+/// Set the hostname shown in the shell prompt (`zikriyon@<host>:~$`).
+pub fn set_prompt_hostname(name: &str) {
+    let b = name.as_bytes();
+    let n = if b.len() > 64 { 64 } else { b.len() };
+    unsafe {
+        let mut i = 0;
+        while i < n {
+            HOST[i] = b[i];
+            i += 1;
+        }
+        HOST[n] = 0;
+        HOST_LEN = n;
+    }
+}
+
+fn prompt_host() -> &'static str {
+    unsafe { core::str::from_utf8(&HOST[..HOST_LEN]).unwrap_or(DEFAULT_HOSTNAME) }
+}
+
+/// Print the prompt: `zikriyon@<hostname>:~$ `
+pub fn print_prompt() {
+    put(USER);
+    put("@");
+    put(prompt_host());
+    put(":~$ ");
+}
 
 // ---------- tiny stdout writer ----------
 
@@ -133,28 +167,247 @@ fn cwd_str(buf: &[u8]) -> &str {
     core::str::from_utf8(&buf[..n]).unwrap_or("/")
 }
 
+// ---------- file helpers ----------
+
+/// Read a whole (small) file into `buf`; returns the number of bytes read or a negative error.
+fn read_file(path: &str, buf: &mut [u8]) -> isize {
+    let p = PathBuf::from(path);
+    let fd = unsafe { openat(p.as_ptr(), O_RDONLY, 0) };
+    if fd < 0 {
+        return fd;
+    }
+    let mut total = 0usize;
+    loop {
+        if total >= buf.len() {
+            break;
+        }
+        let n = unsafe { read(fd, buf.as_mut_ptr().add(total), buf.len() - total) };
+        if n <= 0 {
+            break;
+        }
+        total += n as usize;
+    }
+    unsafe {
+        close(fd);
+    }
+    total as isize
+}
+
+/// Print a byte slice to stdout.
+fn write_all(b: &[u8]) {
+    let mut off = 0usize;
+    while off < b.len() {
+        let w = unsafe { write(1, b.as_ptr().add(off), b.len() - off) };
+        if w <= 0 {
+            break;
+        }
+        off += w as usize;
+    }
+}
+
+// ---------- /proc helpers ----------
+
+/// Read /proc/<name> and return the text (no allocation: caller passes the buffer).
+fn proc_read<'a>(path: &str, buf: &'a mut [u8]) -> Option<&'a str> {
+    let n = read_file(path, buf);
+    if n <= 0 {
+        return None;
+    }
+    let mut n = n as usize;
+    while n > 0 && (buf[n - 1] == b'\n' || buf[n - 1] == b'\r' || buf[n - 1] == 0) {
+        n -= 1;
+    }
+    core::str::from_utf8(&buf[..n]).ok()
+}
+
+/// Find "Key:  <number>" in /proc/meminfo-like text; returns the number (kB).
+fn meminfo_value(text: &str, key: &str) -> Option<u64> {
+    for line in text.split('\n') {
+        if let Some(rest) = line.strip_prefix(key) {
+            let mut num: u64 = 0;
+            let mut seen = false;
+            for c in rest.bytes() {
+                if c.is_ascii_digit() {
+                    num = num * 10 + (c - b'0') as u64;
+                    seen = true;
+                } else if seen {
+                    break;
+                }
+            }
+            if seen {
+                return Some(num);
+            }
+        }
+    }
+    None
+}
+
 // ---------- builtins ----------
 
 fn cmd_help() {
     out!("ZikriyonOS zik-sh — built-in commands:\n");
-    out!("  help      show this help\n");
-    out!("  clear     clear the screen\n");
-    out!("  uname     print kernel information\n");
-    out!("  ls [dir]  list directory contents\n");
-    out!("  cat FILE  print a file\n");
-    out!("  echo ...  print arguments\n");
-    out!("  pwd       print working directory\n");
-    out!("  cd [dir]  change directory\n");
-    out!("  mkdir DIR create a directory\n");
-    out!("  rm PATH   remove a file or empty directory\n");
-    out!("  reboot    reboot the machine\n");
-    out!("  poweroff  power off the machine\n");
-    out!("  exit      stop zik-sh (halts the machine)\n");
+    out!("  help              show this help\n");
+    out!("  clear             clear the screen\n");
+    out!("  uname             print kernel information\n");
+    out!("  hostname [NAME]   print or set the hostname (updates the prompt)\n");
+    out!("  ls [dir]          list directory contents\n");
+    out!("  cat FILE          print a file\n");
+    out!("  echo ...          print arguments\n");
+    out!("  pwd               print working directory\n");
+    out!("  cd [dir]          change directory\n");
+    out!("  mkdir DIR         create a directory\n");
+    out!("  rm PATH           remove a file or empty directory\n");
+    out!("  mount             list mounted filesystems (/proc/mounts)\n");
+    out!("  free              show memory usage (/proc/meminfo)\n");
+    out!("  dmesg             show the kernel ring buffer\n");
+    out!("  ps                list running processes from /proc\n");
+    out!("  reboot            reboot the machine\n");
+    out!("  poweroff          power off the machine\n");
+    out!("  exit              stop zik-sh (halts the machine)\n");
 }
 
 fn cmd_uname() {
     let u = uname();
     out!("{} {} {} {} {}\n", cstr(&u.sysname), cstr(&u.nodename), cstr(&u.release), cstr(&u.version), cstr(&u.machine));
+}
+
+fn cmd_hostname(arg: Option<&str>) {
+    match arg {
+        None => {
+            let u = uname();
+            out!("{}\n", cstr(&u.nodename));
+        }
+        Some(name) => {
+            let b = name.as_bytes();
+            if b.is_empty() || b.len() > 64 {
+                out!("hostname: invalid name\n");
+                return;
+            }
+            let mut buf = [0u8; 65];
+            let mut i = 0;
+            while i < b.len() {
+                buf[i] = b[i];
+                i += 1;
+            }
+            buf[b.len()] = 0;
+            let r = unsafe { sethostname(buf.as_ptr(), b.len()) };
+            if r < 0 {
+                out!("hostname: cannot set hostname: error {}\n", -r);
+                return;
+            }
+            set_prompt_hostname(name);
+            out!("hostname set to {}\n", name);
+        }
+    }
+}
+
+fn cmd_mount() {
+    let mut buf = [0u8; 8192];
+    let n = read_file("/proc/mounts", &mut buf);
+    if n < 0 {
+        out!("mount: cannot read /proc/mounts: error {}\n", -n);
+        return;
+    }
+    if n == 0 {
+        out!("mount: /proc/mounts is empty\n");
+        return;
+    }
+    out!("DEVICE           MOUNTPOINT         FSTYPE     OPTIONS\n");
+    for line in core::str::from_utf8(&buf[..n as usize]).unwrap_or("").lines() {
+        let mut it = line.split_whitespace();
+        let dev = it.next().unwrap_or("-");
+        let mnt = it.next().unwrap_or("-");
+        let fst = it.next().unwrap_or("-");
+        let opt = it.next().unwrap_or("");
+        out!("{:<16} {:<18} {:<10} {}\n", dev, mnt, fst, opt);
+    }
+}
+
+fn cmd_free() {
+    let mut buf = [0u8; 4096];
+    let n = read_file("/proc/meminfo", &mut buf);
+    if n < 0 {
+        out!("free: cannot read /proc/meminfo: error {}\n", -n);
+        return;
+    }
+    let text = core::str::from_utf8(&buf[..n as usize]).unwrap_or("");
+    let total = meminfo_value(text, "MemTotal:").unwrap_or(0);
+    let free = meminfo_value(text, "MemFree:").unwrap_or(0);
+    let avail = meminfo_value(text, "MemAvailable:").unwrap_or(0);
+    let used = if total > avail { total - avail } else { 0 };
+    out!("              total        used        free   available\n");
+    out!("Mem:      {:>9} kB {:>9} kB {:>9} kB {:>9} kB\n", total, used, free, avail);
+    out!("Mem:      {:>7} MiB {:>8} MiB {:>8} MiB {:>8} MiB\n", total / 1024, used / 1024, free / 1024, avail / 1024);
+}
+
+static mut KLOG: [u8; 65536] = [0; 65536];
+
+fn cmd_dmesg() {
+    unsafe {
+        let size = klog_read(core::ptr::null_mut(), 0, SYSLOG_ACTION_SIZE_BUFFER);
+        let mut cap = KLOG.len();
+        if size > 0 && (size as usize) < cap {
+            cap = size as usize;
+        }
+        let n = klog_read(KLOG.as_mut_ptr(), cap, SYSLOG_ACTION_READ_ALL);
+        if n < 0 {
+            out!("dmesg: cannot read kernel ring buffer: error {}\n", -n);
+            return;
+        }
+        let data = &KLOG[..n as usize];
+        write_all(data);
+        if n == 0 || data[data.len() - 1] != b'\n' {
+            put("\n");
+        }
+    }
+}
+
+fn is_numeric(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit())
+}
+
+fn cmd_ps() {
+    let fd = unsafe { openat(b"/proc\0".as_ptr(), O_RDONLY | O_DIRECTORY, 0) };
+    if fd < 0 {
+        out!("ps: cannot open /proc: error {}\n", -fd);
+        return;
+    }
+    let mut buf = [0u8; 4096];
+    let mut count = 0usize;
+    out!("  PID  COMMAND\n");
+    loop {
+        let n = unsafe { getdents64(fd, buf.as_mut_ptr(), buf.len()) };
+        if n <= 0 {
+            break;
+        }
+        let mut off = 0usize;
+        while off < n as usize {
+            let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
+            let name_bytes = &buf[off + 19..off + reclen];
+            let mut nl = 0;
+            while nl < name_bytes.len() && name_bytes[nl] != 0 {
+                nl += 1;
+            }
+            if let Ok(name) = core::str::from_utf8(&name_bytes[..nl]) {
+                if is_numeric(name) {
+                    let mut path = PathBuf::from("/proc/");
+                    path.push(name);
+                    path.push("/comm");
+                    let mut cbuf = [0u8; 128];
+                    let comm = proc_read(path.as_str(), &mut cbuf).unwrap_or("?");
+                    out!("{:>5}  {}\n", name, comm);
+                    count += 1;
+                }
+            }
+            off += reclen;
+        }
+    }
+    unsafe {
+        close(fd);
+    }
+    if count == 0 {
+        out!("ps: no processes found\n");
+    }
 }
 
 fn cmd_ls(arg: Option<&str>) {
@@ -221,14 +474,7 @@ fn cmd_cat(arg: Option<&str>) {
         if n <= 0 {
             break;
         }
-        let mut off = 0usize;
-        while off < n as usize {
-            let w = unsafe { write(1, buf.as_ptr().add(off), n as usize - off) };
-            if w <= 0 {
-                break;
-            }
-            off += w as usize;
-        }
+        write_all(&buf[..n as usize]);
     }
     unsafe {
         close(fd);
@@ -333,6 +579,7 @@ pub fn run(line: &str) {
         "help" => cmd_help(),
         "clear" => put("\x1b[2J\x1b[H"),
         "uname" => cmd_uname(),
+        "hostname" => cmd_hostname(arg),
         "ls" => cmd_ls(arg),
         "cat" => cmd_cat(arg),
         "echo" => {
@@ -343,6 +590,10 @@ pub fn run(line: &str) {
         "cd" => cmd_cd(arg),
         "mkdir" => cmd_mkdir(arg),
         "rm" => cmd_rm(arg),
+        "mount" => cmd_mount(),
+        "free" => cmd_free(),
+        "dmesg" => cmd_dmesg(),
+        "ps" => cmd_ps(),
         "reboot" => cmd_reboot(),
         "poweroff" => cmd_poweroff(),
         "exit" => {

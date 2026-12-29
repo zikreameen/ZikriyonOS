@@ -2,8 +2,9 @@
 //!
 //! Boot sequence:
 //!   1. mount /proc, /sys, /dev (devtmpfs)
-//!   2. print the ZikriyonOS (Kernel: ZIKOS) welcome banner
-//!   3. run the built-in zik-sh shell on the console
+//!   2. set the default hostname to ZIKOS (prompt: zikriyon@ZIKOS:~$)
+//!   3. print the ZikriyonOS (Kernel: ZIKOS) welcome banner
+//!   4. run the built-in zik-sh shell on the console
 
 #![no_std]
 #![no_main]
@@ -55,6 +56,14 @@ fn mount_all() {
     }
 }
 
+/// Default hostname at boot: ZIKOS (the shell prompt follows it dynamically).
+fn set_default_hostname() {
+    unsafe {
+        sethostname(b"ZIKOS".as_ptr(), 5);
+    }
+    set_prompt_hostname(DEFAULT_HOSTNAME);
+}
+
 fn banner() {
     let u = uname();
     put("\n");
@@ -65,20 +74,34 @@ fn banner() {
     put(" /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     put("                        |__/                  \n");
     put("\n");
-    out!("  ZikriyonOS 1.0  —  Kernel: ZIKOS\n");
+    out!("  ZikriyonOS 1.1  —  Kernel: ZIKOS\n");
     out!("  Linux {} {} {}\n", cstr(&u.release), cstr(&u.machine), cstr(&u.sysname));
     out!("  PID 1: zik-init (Rust, static, no BusyBox)\n");
     put("  Type 'help' for the built-in commands.\n\n");
 }
 
+// The kernel enters _start with RSP 16-byte aligned (argc at [rsp]); the SysV C ABI
+// expects RSP % 16 == 8 on function entry. Align the stack and call zik_start so
+// every call inside (SSE movaps included) is correctly aligned.
+core::arch::global_asm!(
+    ".section .text.start, \"ax\"",
+    ".globl _start",
+    "_start:",
+    "xor ebp, ebp",
+    "and rsp, -16",
+    "call zik_start",
+    "ud2",
+);
+
 #[no_mangle]
-pub extern "C" fn _start() -> ! {
+pub extern "C" fn zik_start() -> ! {
     mount_all();
+    set_default_hostname();
     banner();
 
     let mut line = [0u8; 1024];
     loop {
-        put(PROMPT);
+        print_prompt();
         match read_line(&mut line) {
             Some(n) => {
                 let s = core::str::from_utf8(&line[..n]).unwrap_or("");
