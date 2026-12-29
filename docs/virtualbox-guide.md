@@ -412,6 +412,21 @@ zikfetch                                # ZikriyonOS system info with the ZIKOS 
 
 `/etc/resolv.conf` ships with `nameserver 10.0.2.3` (QEMU user-net and VirtualBox NAT).
 
+## 5.15 v1.16.0 — ls -R, find, edit
+
+```
+ls -R /etc                 # recursive listing
+find *.txt /mnt            # recursive name search (glob * and ?)
+find x.txt                 # from the current directory
+edit /mnt/notes.txt        # tiny line editor
+   first line              # type lines (appended)
+   second line
+   .                       # '.' saves and quits
+cat /mnt/notes.txt
+```
+
+Editor commands: `.` save+quit, `:w` write, `:p` print, `:q` quit without saving.
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |

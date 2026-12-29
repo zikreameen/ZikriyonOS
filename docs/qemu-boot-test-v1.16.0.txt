@@ -1,0 +1,31 @@
+# ZikriyonOS v1.16.0 — ISO boot in QEMU (BIOS) with a 64 MB virtio disk (vda)
+# qemu-system-x86_64 -cdrom ZikriyonOS-v1.16.0.iso -boot d -m 512M -nographic -drive file=disk.img,format=raw,if=virtio
+# Tests: ls -R /etc, ls -R /, mkfs, mount, mkdir -p, echo >, ls -R /mnt, find *.txt /mnt, find x.txt,
+#        edit /mnt/notes.txt (two lines + '.') -> cat /mnt/notes.txt, umount, poweroff
+
+zikriyon@ZIKOS:~$ ls -R /etc
+
+/etc:
+zikrc  resolv.conf  os-release  
+zikriyon@ZIKOS:~$ ls -R /
+   ... (/sys is huge — output trimmed in this transcript) ...
+zikriyon@ZIKOS:~$ find *.txt /mnt
+/mnt/a/b/x.txt
+/mnt/top.txt
+zikriyon@ZIKOS:~$ find x.txt
+./mnt/a/b/x.txt
+zikriyon@ZIKOS:~$ edit /mnt/notes.txt
+edit: /mnt/notes.txt (0 bytes)
+type lines; '.' saves and quits, :q quits, :w writes, :p prints
+edit> first line
+edit> second line
+edit> .
+edit: wrote 23 bytes to /mnt/notes.txt
+zikriyon@ZIKOS:~$ cat /mnt/notes.txt
+first line
+second line
+zikriyon@ZIKOS:~$ umount /mnt
+unmounted /mnt
+zikriyon@ZIKOS:~$ poweroff
+ZikriyonOS: powering off...
+[   26.941818] reboot: Power down

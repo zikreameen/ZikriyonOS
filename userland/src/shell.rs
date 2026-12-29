@@ -815,6 +815,7 @@ fn cmd_help() {
     out!("  hostname [NAME]   print or set the hostname (updates the prompt)\n");
     out!("  ls [dir|glob]     list directory contents (* and ? patterns work)\n");
     out!("  ls -l [dir]       long listing: mode, size, name\n");
+    out!("  ls -R [dir]       recursive listing\n");
     out!("  stat FILE         file details: mode, size, inode, mtime\n");
     out!("  cat FILE          print a file\n");
     out!("  echo ...          print arguments\n");
@@ -853,6 +854,9 @@ fn cmd_help() {
     out!("  ping IP [COUNT]   ICMP echo (raw socket; kernel does ARP/routing)\n");
     out!("  nslookup NAME     DNS A lookup over UDP (/etc/resolv.conf nameserver)\n");
     out!("  zikfetch          show ZikriyonOS system info\n");
+    out!("  ls -R [dir]       recursive directory listing\n");
+    out!("  find PATTERN [DIR]  find files by name (glob * and ?)\n");
+    out!("  edit FILE         small line editor (. saves, :q quits, :p prints, :w writes)\n");
     out!("  sleep SECONDS     pause for a number of seconds\n");
     out!("  Keys: Tab completes, Up/Down history, Ctrl+C cancel, Ctrl+L clear, Ctrl+U erase line\n");
     out!("  Keymap: tap Space = space; hold Space (>= 180 ms) + C/X/V = copy/cut/paste (keymap ...)\n");
@@ -2167,7 +2171,250 @@ fn cmd_stat(arg: Option<&str>) {
     );
 }
 
+// ---------- v1.16.0: ls -R, find, edit ----------
+
+/// Recursive listing (ls -R): prints each directory then its entries, then recurses.
+fn ls_recursive(dir: &PathBuf, depth: usize) {
+    if depth > 8 {
+        return;
+    }
+    let fd = unsafe { openat(dir.as_ptr(), O_RDONLY | O_DIRECTORY, 0) };
+    if fd < 0 {
+        out!("ls: cannot open '{}': error {}\n", dir.as_str(), -fd);
+        return;
+    }
+    out!("\n{}:\n", dir.as_str());
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = unsafe { getdents64(fd, buf.as_mut_ptr(), buf.len()) };
+        if n <= 0 {
+            break;
+        }
+        let mut off = 0usize;
+        while off < n as usize {
+            let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
+            let dtype = buf[off + 18];
+            let name_ptr = &buf[off + 19..off + reclen];
+            let mut nl = 0;
+            while nl < name_ptr.len() && name_ptr[nl] != 0 {
+                nl += 1;
+            }
+            if let Ok(name) = core::str::from_utf8(&name_ptr[..nl]) {
+                if name != "." && name != ".." {
+                    if dtype == 4 {
+                        out!("{}/  ", name);
+                    } else {
+                        out!("{}  ", name);
+                    }
+                }
+            }
+            off += reclen;
+        }
+    }
+    out!("\n");
+    unsafe {
+        close(fd);
+    }
+    // second pass: recurse into subdirectories
+    let fd = unsafe { openat(dir.as_ptr(), O_RDONLY | O_DIRECTORY, 0) };
+    if fd < 0 {
+        return;
+    }
+    loop {
+        let n = unsafe { getdents64(fd, buf.as_mut_ptr(), buf.len()) };
+        if n <= 0 {
+            break;
+        }
+        let mut off = 0usize;
+        while off < n as usize {
+            let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
+            let dtype = buf[off + 18];
+            let name_ptr = &buf[off + 19..off + reclen];
+            let mut nl = 0;
+            while nl < name_ptr.len() && name_ptr[nl] != 0 {
+                nl += 1;
+            }
+            if dtype == 4 {
+                if let Ok(name) = core::str::from_utf8(&name_ptr[..nl]) {
+                    if name != "." && name != ".." {
+                        let mut sub = PathBuf::from(dir.as_str());
+                        if dir.as_str() != "/" {
+                            sub.push("/");
+                        }
+                        sub.push(name);
+                        ls_recursive(&sub, depth + 1);
+                    }
+                }
+            }
+            off += reclen;
+        }
+    }
+    unsafe {
+        close(fd);
+    }
+}
+
+/// `find PATTERN [DIR]` — recursive name match (glob * and ?), prints full paths.
+fn find_rec(dir: &PathBuf, pat: &str, depth: usize) {
+    if depth > 8 {
+        return;
+    }
+    let fd = unsafe { openat(dir.as_ptr(), O_RDONLY | O_DIRECTORY, 0) };
+    if fd < 0 {
+        return;
+    }
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = unsafe { getdents64(fd, buf.as_mut_ptr(), buf.len()) };
+        if n <= 0 {
+            break;
+        }
+        let mut off = 0usize;
+        while off < n as usize {
+            let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
+            let dtype = buf[off + 18];
+            let name_ptr = &buf[off + 19..off + reclen];
+            let mut nl = 0;
+            while nl < name_ptr.len() && name_ptr[nl] != 0 {
+                nl += 1;
+            }
+            if let Ok(name) = core::str::from_utf8(&name_ptr[..nl]) {
+                if name != "." && name != ".." {
+                    let mut full = PathBuf::from(dir.as_str());
+                    if dir.as_str() != "/" {
+                        full.push("/");
+                    }
+                    full.push(name);
+                    if glob_match(pat.as_bytes(), name.as_bytes()) {
+                        if dtype == 4 {
+                            out!("{}/\n", full.as_str());
+                        } else {
+                            out!("{}\n", full.as_str());
+                        }
+                    }
+                    if dtype == 4 {
+                        find_rec(&full, pat, depth + 1);
+                    }
+                }
+            }
+            off += reclen;
+        }
+    }
+    unsafe {
+        close(fd);
+    }
+}
+
+fn cmd_find(pat: Option<&str>, dir: Option<&str>) {
+    let pat = match pat {
+        Some(p) => p,
+        None => {
+            out!("usage: find PATTERN [DIR]   (glob: * and ?)\n");
+            return;
+        }
+    };
+    let d = match dir {
+        Some(a) => resolve(a),
+        None => PathBuf::from("."),
+    };
+    find_rec(&d, pat, 0);
+}
+
+static mut EDIT_BUF: [u8; 8192] = [0; 8192];
+
+/// `edit FILE` — a tiny line editor: type lines (appended), '.' saves and quits,
+/// ':q' quits without saving, ':p' prints, ':w' writes.
+fn cmd_edit(arg: Option<&str>) {
+    let f = match arg {
+        Some(a) => a,
+        None => {
+            out!("usage: edit FILE\n");
+            return;
+        }
+    };
+    let p = resolve(f);
+    let n = unsafe { read_file(p.as_str(), &mut EDIT_BUF) };
+    let mut len: usize = if n > 0 { n as usize } else { 0 };
+    out!("edit: {} ({} bytes)\n", f, len);
+    out!("type lines; '.' saves and quits, :q quits, :w writes, :p prints\n");
+    if len > 0 {
+        if let Ok(t) = core::str::from_utf8(unsafe { &EDIT_BUF[..len] }) {
+            out!("{}\n", t);
+        }
+    }
+    loop {
+        put("edit> ");
+        let mut line = [0u8; 256];
+        match read_line(&mut line) {
+            Some(k) => {
+                let s = match core::str::from_utf8(&line[..k]) {
+                    Ok(v) => v,
+                    Err(_) => "",
+                };
+                let t = s.trim_end();
+                if t == "." {
+                    break;
+                }
+                if t == ":q" || t == ":q!" {
+                    out!("edit: quit without saving\n");
+                    return;
+                }
+                if t == ":p" {
+                    if let Ok(x) = core::str::from_utf8(unsafe { &EDIT_BUF[..len] }) {
+                        out!("{}\n", x);
+                    }
+                    continue;
+                }
+                if t == ":w" {
+                    write_edit_file(&p, len);
+                    continue;
+                }
+                let sb = s.as_bytes();
+                unsafe {
+                    if len + sb.len() + 1 < EDIT_BUF.len() {
+                        EDIT_BUF[len..len + sb.len()].copy_from_slice(sb);
+                        len += sb.len();
+                        EDIT_BUF[len] = b'\n';
+                        len += 1;
+                    }
+                }
+            }
+            None => break,
+        }
+    }
+    write_edit_file(&p, len);
+}
+
+fn write_edit_file(p: &PathBuf, len: usize) {
+    let fd = unsafe { openat(p.as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644) };
+    if fd < 0 {
+        out!("edit: cannot write {}: error {}\n", p.as_str(), -fd);
+        return;
+    }
+    let mut off = 0usize;
+    let data = unsafe { &EDIT_BUF[..len] };
+    while off < len {
+        let w = unsafe { write(fd, data.as_ptr().add(off), len - off) };
+        if w <= 0 {
+            break;
+        }
+        off += w as usize;
+    }
+    unsafe {
+        close(fd);
+    }
+    out!("edit: wrote {} bytes to {}\n", len, p.as_str());
+}
+
 fn cmd_ls(arg: Option<&str>, arg2: Option<&str>) {
+    if arg == Some("-R") || arg == Some("-rR") {
+        let d = match arg2 {
+            Some(a) => resolve(a),
+            None => PathBuf::from("."),
+        };
+        ls_recursive(&d, 0);
+        return;
+    }
     if arg == Some("-l") || arg == Some("-la") || arg == Some("-al") {
         let d = match arg2 {
             Some(a) => resolve(a),
@@ -2781,7 +3028,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 1.15.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 1.16.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -3563,6 +3810,8 @@ fn run_simple(line: &str) {
         "ping" => cmd_ping(arg, arg2),
         "nslookup" => cmd_nslookup(arg, arg2),
         "zikfetch" => cmd_zikfetch(),
+        "find" => cmd_find(arg, arg2),
+        "edit" => cmd_edit(arg),
         "set" => {
             let rest = line.strip_prefix("set").unwrap_or("").trim();
             cmd_set_line(rest)
