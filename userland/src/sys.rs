@@ -74,6 +74,7 @@ pub const SYS_POLL: usize = 7;
 pub const SYS_CLOCK_GETTIME: usize = 228;
 pub const SYS_CLOCK_SETTIME: usize = 227;
 pub const SYS_STATFS: usize = 137;
+pub const SYS_NEWFSTATAT: usize = 262;
 pub const SYS_CHMOD: usize = 90;
 pub const SYS_PWRITE64: usize = 18;
 pub const SYS_RENAME: usize = 82;
@@ -218,6 +219,11 @@ pub unsafe fn rename(old: *const u8, new: *const u8) -> isize {
 
 pub unsafe fn statfs(path: *const u8, buf: *mut u8) -> isize {
     syscall2(SYS_STATFS, path as usize, buf as usize)
+}
+
+/// newfstatat(AT_FDCWD, path, statbuf, 0): fills a 144-byte struct stat.
+pub unsafe fn fstatat(path: *const u8, buf: *mut u8) -> isize {
+    syscall6(SYS_NEWFSTATAT, AT_FDCWD as usize, path as usize, buf as usize, 0, 0, 0)
 }
 
 pub unsafe fn chmod(path: *const u8, mode: usize) -> isize {

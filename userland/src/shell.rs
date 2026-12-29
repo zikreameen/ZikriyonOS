@@ -351,6 +351,8 @@ fn cmd_help() {
     out!("  uname             print kernel information\n");
     out!("  hostname [NAME]   print or set the hostname (updates the prompt)\n");
     out!("  ls [dir|glob]     list directory contents (* and ? patterns work)\n");
+    out!("  ls -l [dir]       long listing: mode, size, name\n");
+    out!("  stat FILE         file details: mode, size, inode, mtime\n");
     out!("  cat FILE          print a file\n");
     out!("  echo ...          print arguments\n");
     out!("  pwd               print working directory\n");
@@ -1288,7 +1290,139 @@ fn cmd_ps() {
     }
 }
 
-fn cmd_ls(arg: Option<&str>) {
+
+// ---------- v1.7.0: stat / ls -l ----------
+
+/// Format a mode into "drwxr-xr-x" (10 chars).
+fn mode_string(mode: u32) -> [u8; 10] {
+    let mut out = [b'-'; 10];
+    out[0] = match mode & 0o170000 {
+        0o040000 => b'd',
+        0o120000 => b'l',
+        0o020000 => b'c',
+        0o060000 => b'b',
+        0o010000 => b'p',
+        0o140000 => b's',
+        _ => b'-',
+    };
+    let perms = [0o400u32, 0o200, 0o100, 0o040, 0o020, 0o010, 0o004, 0o002, 0o001];
+    let chars = [b'r', b'w', b'x', b'r', b'w', b'x', b'r', b'w', b'x'];
+    let mut i = 0;
+    while i < 9 {
+        if mode & perms[i] != 0 {
+            out[1 + i] = chars[i];
+        }
+        i += 1;
+    }
+    out
+}
+
+fn rd64(b: &[u8], off: usize) -> u64 {
+    u64::from_le_bytes([
+        b[off], b[off + 1], b[off + 2], b[off + 3], b[off + 4], b[off + 5], b[off + 6], b[off + 7],
+    ])
+}
+
+fn rd32(b: &[u8], off: usize) -> u32 {
+    u32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
+}
+
+/// `ls -l` — mode, size and name for each entry of DIR.
+fn ls_long(dir: &PathBuf) {
+    let fd = unsafe { openat(dir.as_ptr(), O_RDONLY | O_DIRECTORY, 0) };
+    if fd < 0 {
+        out!("ls: cannot open '{}': error {}\n", dir.as_str(), -fd);
+        return;
+    }
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = unsafe { getdents64(fd, buf.as_mut_ptr(), buf.len()) };
+        if n <= 0 {
+            break;
+        }
+        let mut off = 0usize;
+        while off < n as usize {
+            let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
+            let name_b = &buf[off + 19..off + reclen];
+            let mut nl = 0;
+            while nl < name_b.len() && name_b[nl] != 0 {
+                nl += 1;
+            }
+            if let Ok(name) = core::str::from_utf8(&name_b[..nl]) {
+                if name != "." && name != ".." {
+                    let mut full = PathBuf::from(dir.as_str());
+                    if dir.as_str() != "/" {
+                        full.push("/");
+                    }
+                    full.push(name);
+                    let mut st = [0u8; 144];
+                    let r = unsafe { fstatat(full.as_ptr(), st.as_mut_ptr()) };
+                    if r < 0 {
+                        out!("?--------- {:>10} {}\n", 0, name);
+                    } else {
+                        let mode = rd32(&st, 24);
+                        let size = rd64(&st, 48);
+                        let ms = mode_string(mode);
+                        let ms_str = core::str::from_utf8(&ms).unwrap_or("----------");
+                        out!("{} {:>10} {}\n", ms_str, size, name);
+                    }
+                }
+            }
+            off += reclen;
+        }
+    }
+    unsafe {
+        close(fd);
+    }
+}
+
+fn cmd_stat(arg: Option<&str>) {
+    let a = match arg {
+        Some(a) => a,
+        None => {
+            out!("usage: stat FILE\n");
+            return;
+        }
+    };
+    let p = resolve(a);
+    let mut st = [0u8; 144];
+    let r = unsafe { fstatat(p.as_ptr(), st.as_mut_ptr()) };
+    if r < 0 {
+        out!("stat: {}: error {}\n", a, -r);
+        return;
+    }
+    let mode = rd32(&st, 24);
+    let size = rd64(&st, 48);
+    let ino = rd64(&st, 8);
+    let nlink = rd64(&st, 16);
+    let uid = rd32(&st, 28);
+    let gid = rd32(&st, 32);
+    let mtime = rd64(&st, 88) as i64;
+    let ms = mode_string(mode);
+    let ms_str = core::str::from_utf8(&ms).unwrap_or("----------");
+    out!("  File: {}\n", a);
+    out!("  Size: {}\n", size);
+    out!("  Mode: {} ({:o})\n", ms_str, mode);
+    out!(" Links: {}   Inode: {}\n", nlink, ino);
+    out!("   Uid: {}   Gid: {}\n", uid, gid);
+    let days = mtime.div_euclid(86400);
+    let secs = mtime.rem_euclid(86400);
+    let (y, mo, d) = civil_from_days(days);
+    out!(
+        "Modify: {:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC\n",
+        y, mo, d, secs / 3600, (secs % 3600) / 60, secs % 60
+    );
+}
+
+fn cmd_ls(arg: Option<&str>, arg2: Option<&str>) {
+    if arg == Some("-l") || arg == Some("-la") || arg == Some("-al") {
+        let d = match arg2 {
+            Some(a) => resolve(a),
+            None => PathBuf::from("."),
+        };
+        ls_long(&d);
+        return;
+    }
     if let Some(a) = arg {
         if has_glob(a) {
             let (dir, pat) = split_glob(a);
@@ -1766,7 +1900,7 @@ pub fn run(line: &str) {
         "clear" => put("\x1b[2J\x1b[H"),
         "uname" => cmd_uname(),
         "hostname" => cmd_hostname(arg),
-        "ls" => cmd_ls(arg),
+        "ls" => cmd_ls(arg, arg2),
         "cat" => cmd_cat(arg),
         "echo" => {
             let rest = line.strip_prefix("echo").unwrap_or("").trim_start();
@@ -1785,6 +1919,7 @@ pub fn run(line: &str) {
         }
         "umount" => cmd_umount(arg),
         "chmod" => cmd_chmod(arg, arg2),
+        "stat" => cmd_stat(arg),
         "df" => cmd_df(),
         "sync" => cmd_sync(),
         "touch" => cmd_touch(arg),
