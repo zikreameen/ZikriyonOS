@@ -1,0 +1,8 @@
+# ZikriyonOS v5.2.0 — settings toggles + wallpaper switch (QEMU -vga std 1280x800)
+# gui -> f1 -> down x4 -> ret (settings) -> screendump
+#     -> Enter (gui autostart off -> on) -> down, Enter (timezone +05:30 -> +00:00)
+#     -> down, Enter (wallpaper Noor -> Qamar) -> screendump
+#     -> tab, esc -> cat /etc/timezone -> ls /etc/autogui -> poweroff
+# screenshots: docs/zikd-settings-toggles-v5.2.0.png, docs/zikd-wallpaper-qamar-v5.2.0.png
+
+

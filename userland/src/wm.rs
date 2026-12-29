@@ -37,6 +37,12 @@ static mut WINS: [Win; 5] = [
 ];
 static mut SET_BODY: [u8; 256] = [0; 256];
 static mut SET_LEN: usize = 0;
+static mut SET_SEL: usize = 0;
+static mut WP: usize = 0;
+const WP_NAMES: [&str; 3] = ["Noor", "Qamar", "Sahar"];
+const WP_TOP: [(u8, u8, u8); 3] = [(14, 12, 28), (6, 26, 32), (40, 20, 24)];
+const WP_BOT: [(u8, u8, u8); 3] = [(6, 6, 14), (3, 12, 16), (12, 8, 10)];
+const TZ_LIST: [&str; 5] = ["+05:30", "+00:00", "+03:00", "+09:00", "-05:00"];
 static mut FOCUS: usize = 0;
 static mut KFD: isize = -1;
 static mut MFD: isize = -1;
@@ -302,21 +308,7 @@ unsafe fn settings_build() {
             }
         }
     };
-    // hostname
-    let mut hn = [0u8; 64];
-    let h = crate::shell::read_file("/proc/sys/kernel/hostname", &mut hn);
-    let hs = if h > 0 { core::str::from_utf8(&hn[..h as usize]).unwrap_or("ZIKOS").trim() } else { "ZIKOS" };
-    push("hostname: ", &mut n);
-    push(hs, &mut n);
-    push("\n", &mut n);
-    // timezone
-    let mut tz = [0u8; 32];
-    let t = crate::shell::read_file("/etc/timezone", &mut tz);
-    let ts = if t > 0 { core::str::from_utf8(&tz[..t as usize]).unwrap_or("+00:00").trim() } else { "+00:00" };
-    push("timezone: ", &mut n);
-    push(ts, &mut n);
-    push("\n", &mut n);
-    // gui autostart
+    // gui autostart (toggle 1)
     let ap = PathBuf::from("/etc/autogui");
     let fd = openat(ap.as_ptr(), O_RDONLY, 0);
     let on = fd >= 0;
@@ -326,7 +318,25 @@ unsafe fn settings_build() {
     push("gui autostart: ", &mut n);
     push(if on { "on" } else { "off" }, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 5.1.0", &mut n);
+    // timezone (toggle 2)
+    let mut tz = [0u8; 32];
+    let t = crate::shell::read_file("/etc/timezone", &mut tz);
+    let ts = if t > 0 { core::str::from_utf8(&tz[..t as usize]).unwrap_or("+00:00").trim() } else { "+00:00" };
+    push("timezone: ", &mut n);
+    push(ts, &mut n);
+    push("\n", &mut n);
+    // wallpaper (toggle 3)
+    push("wallpaper: ", &mut n);
+    push(WP_NAMES[WP % 3], &mut n);
+    push("\n", &mut n);
+    // read-only info
+    let mut hn = [0u8; 64];
+    let h = crate::shell::read_file("/proc/sys/kernel/hostname", &mut hn);
+    let hs = if h > 0 { core::str::from_utf8(&hn[..h as usize]).unwrap_or("ZIKOS").trim() } else { "ZIKOS" };
+    push("hostname: ", &mut n);
+    push(hs, &mut n);
+    push("\n", &mut n);
+    push("version: ZikriyonOS 5.2.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -335,6 +345,73 @@ unsafe fn settings_build() {
     // point the settings window at the buffer (static storage -> 'static is valid)
     let txt: &'static str = core::str::from_utf8(core::slice::from_raw_parts(SET_BODY.as_ptr(), SET_LEN)).unwrap_or("");
     WINS[4].body = txt;
+}
+
+/// Enter on a settings row: toggle autostart, cycle timezone, cycle wallpaper.
+unsafe fn settings_toggle() {
+    if SET_SEL == 0 {
+        let ap = PathBuf::from("/etc/autogui");
+        let fd = openat(ap.as_ptr(), O_RDONLY, 0);
+        if fd >= 0 {
+            close(fd);
+            unlink(ap.as_ptr());
+        } else {
+            let w = openat(ap.as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644);
+            if w >= 0 {
+                close(w);
+            }
+        }
+    } else if SET_SEL == 1 {
+        let mut tz = [0u8; 32];
+        let t = crate::shell::read_file("/etc/timezone", &mut tz);
+        let cur = if t > 0 { core::str::from_utf8(&tz[..t as usize]).unwrap_or("+05:30").trim() } else { "+05:30" };
+        let mut idx = 0usize;
+        let mut i = 0usize;
+        while i < 5 {
+            if TZ_LIST[i] == cur {
+                idx = i;
+            }
+            i += 1;
+        }
+        let next = TZ_LIST[(idx + 1) % 5];
+        let p = PathBuf::from("/etc/timezone");
+        let fd = openat(p.as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644);
+        if fd >= 0 {
+            let mut buf = [0u8; 16];
+            let mut k = 0usize;
+            for &c in next.as_bytes() {
+                buf[k] = c;
+                k += 1;
+            }
+            buf[k] = b'\n';
+            k += 1;
+            write(fd, buf.as_ptr(), k);
+            close(fd);
+        }
+    } else if SET_SEL == 2 {
+        WP = (WP + 1) % 3;
+    }
+    settings_build();
+}
+
+/// Settings window body with the 3 toggle rows highlighted.
+unsafe fn draw_settings_body(w: &Win) {
+    let mut ly = w.y + 42;
+    let mut i = 0usize;
+    let text = w.body;
+    for line in text.lines() {
+        if i >= 6 {
+            break;
+        }
+        if i < 3 && i == SET_SEL {
+            fb_rect(w.x + 6, ly - 3, w.w - 12, 14, 44, 38, 88);
+        }
+        let col = if i < 3 { TEXT } else { DIM };
+        fb_text(w.x + 12, ly, line, 1, col.0, col.1, col.2);
+        ly += 14;
+        i += 1;
+    }
+    fb_text(w.x + 12, w.y + w.h - 18, "Enter: toggle   Up/Down: select", 1, DIM.0, DIM.1, DIM.2);
 }
 
 /// The launcher overlay (opens from the Z emblem or F1).
@@ -490,9 +567,11 @@ unsafe fn draw_desktop() {
     let mut y = 0u32;
     while y < FB_H {
         let t = (y * 255 / (FB_H - 1)) as u32;
-        let r = (BG_TOP.0 as u32 * (255 - t) + BG_BOT.0 as u32 * t) / 255;
-        let g = (BG_TOP.1 as u32 * (255 - t) + BG_BOT.1 as u32 * t) / 255;
-        let b = (BG_TOP.2 as u32 * (255 - t) + BG_BOT.2 as u32 * t) / 255;
+        let wt = WP_TOP[WP % 3];
+        let wb = WP_BOT[WP % 3];
+        let r = (wt.0 as u32 * (255 - t) + wb.0 as u32 * t) / 255;
+        let g = (wt.1 as u32 * (255 - t) + wb.1 as u32 * t) / 255;
+        let b = (wt.2 as u32 * (255 - t) + wb.2 as u32 * t) / 255;
         fb_rect(0, y, FB_W, 1, r as u8, g as u8, b as u8);
         y += 1;
     }
@@ -611,6 +690,12 @@ unsafe fn draw_window(idx: usize, focused: bool) {
     while k < cut {
         fb_put(w.x + w.w - cut + k, w.y + k, bcol.0, bcol.1, bcol.2);
         k += 1;
+    }
+    // settings window: interactive rows
+    if w.title == "settings" {
+        draw_settings_body(w);
+        fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
+        return;
     }
     // files window: directory listing
     if w.title.starts_with("files") {
@@ -821,7 +906,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 5.1.0 — ZikD terminal");
+        term_push("ZikriyonOS 5.2.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -921,6 +1006,27 @@ pub fn gui_run() {
                     }
                     let focused_term = WINS[FOCUS].title == "zik-sh — terminal";
                     let focused_files = WINS[FOCUS].title.starts_with("files");
+                    let focused_settings = WINS[FOCUS].title == "settings";
+                    if focused_settings {
+                        match code {
+                            103 => {
+                                SET_SEL = (SET_SEL + 2) % 3;
+                                draw_all();
+                                continue;
+                            }
+                            108 => {
+                                SET_SEL = (SET_SEL + 1) % 3;
+                                draw_all();
+                                continue;
+                            }
+                            28 => {
+                                settings_toggle();
+                                draw_all();
+                                continue;
+                            }
+                            _ => {}
+                        }
+                    }
                     // files window: arrows move the selection, Enter opens a directory
                     if focused_files && !MINI[FOCUS] {
                         match code {

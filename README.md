@@ -9,7 +9,7 @@ A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** ker
 - **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
 
 ```
-  ZikriyonOS 5.1.0  —  Kernel: ZIKOS
+  ZikriyonOS 5.2.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
   PID 1: zik-init (Rust, static, no BusyBox)
 ```
@@ -111,6 +111,10 @@ docs/
   release-notes-v5.1.0.md      # v5.1.0: window management
   zikd-maximise-v5.1.0.png     # F5 maximised terminal
   zikd-zorder-v5.1.0.png       # z-order: zos raised to top
+  qemu-boot-test-v5.2.0.txt    # v5.2.0: settings toggles + wallpaper test
+  release-notes-v5.2.0.md      # v5.2.0: settings toggles, wallpaper
+  zikd-settings-toggles-v5.2.0.png # settings window with 3 toggle rows
+  zikd-wallpaper-qamar-v5.2.0.png  # Qamar wallpaper
   release-notes-v2.0.0.md      # v2.0.0 Terminal Edition release notes
   hardware-test-checklist.md   # HP EliteBook / VirtualBox (BIOS + UEFI) checklist
   release-notes-v1.24.0.md     # 1.x series summary + v2.0.0 plan
@@ -194,6 +198,9 @@ Other new built-ins read `/proc` and the kernel ring buffer directly:
 Runbook: [`docs/virtualbox-guide.md`](docs/virtualbox-guide.md) — VM settings
 (4 vCPU, 2048–4096 MB RAM, VMSVGA/VBoxSVGA, Enable EFI toggle), BIOS vs UEFI test,
 serial log capture and troubleshooting.
+
+**v5.2.0 — settings toggles + wallpaper:** settings window me Enter se toggle — gui autostart
+on/off, timezone cycle, wallpaper (Noor/Qamar/Sahar palette).
 
 **v5.1.0 — window management:** maximise (F5 / □ button), z-order (focused window on top),
 resize (bottom-right corner drag), double-buffered redraw (no flicker).
@@ -418,7 +425,7 @@ Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.3.txt`](docs/qemu-boot-tes
 ```
 zik-init: _start reached (PID 1)                    <- asm _start, raw write(2)
 zik-init: PID 1 entered, mounting /proc /sys /dev   <- early_diag(), stdout+stderr+console+ttyS0
-  ZikriyonOS 5.1.0  —  Kernel: ZIKOS
+  ZikriyonOS 5.2.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
 zikriyon@ZIKOS:~$
 ```
