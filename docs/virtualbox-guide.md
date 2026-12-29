@@ -361,6 +361,18 @@ keymap paste v
 `keymap show` prints the current mapping. Fast typing keeps working: if the next key
 arrives before the threshold, it is a plain space plus that key.
 
+## 5.11 v1.12.0 — pipes
+
+`cmd1 | cmd2` feeds the output of one command to the next (grep / head / tail / wc / cat),
+up to 4 stages:
+
+```
+dmesg | grep usb
+ls /etc | wc
+cat /etc/os-release | head -n 3
+ls /etc | cat | wc
+```
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |

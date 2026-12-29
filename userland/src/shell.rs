@@ -845,6 +845,7 @@ fn cmd_help() {
     out!("  df                show filesystem usage (statfs)\n");
     out!("  sync              flush buffered filesystem data to disk\n");
     out!("  grep PATTERN FILE print the lines that contain PATTERN\n");
+    out!("  cmd1 | cmd2       pipe: feed the output to grep/head/tail/wc/cat (up to 4 stages)\n");
     out!("  sleep SECONDS     pause for a number of seconds\n");
     out!("  Keys: Tab completes, Up/Down history, Ctrl+C cancel, Ctrl+L clear, Ctrl+U erase line\n");
     out!("  Keymap: tap Space = space; hold Space (>= 180 ms) + C/X/V = copy/cut/paste (keymap ...)\n");
@@ -2608,7 +2609,105 @@ fn halt() -> ! {
 
 // ---------- dispatcher ----------
 
+/// Run one line: handles pipes (`cmd1 | cmd2 ...`, up to 4 stages) by writing each
+/// stage's output to a temp file and giving that path to the next stage.
 pub fn run(line: &str) {
+    let line = line.trim();
+    if line.is_empty() {
+        return;
+    }
+    if line.contains('|') {
+        run_pipe(line);
+        return;
+    }
+    run_simple(line);
+}
+
+fn run_pipe(line: &str) {
+    let mut segs: [&str; 4] = [""; 4];
+    let mut count = 0usize;
+    let mut s = line;
+    loop {
+        match s.find('|') {
+            Some(p) if count < 3 => {
+                segs[count] = s[..p].trim();
+                count += 1;
+                s = &s[p + 1..];
+            }
+            _ => {
+                segs[count] = s.trim();
+                count += 1;
+                break;
+            }
+        }
+    }
+    if count < 2 {
+        out!("zik-sh: syntax error near '|'\n");
+        return;
+    }
+    let names = ["/tmp/.zikpipe0", "/tmp/.zikpipe1", "/tmp/.zikpipe2"];
+    let mut prev: i32 = -1;
+    let mut i = 0usize;
+    while i < count {
+        let seg = segs[i];
+        if seg.is_empty() {
+            out!("zik-sh: syntax error near '|'\n");
+            break;
+        }
+        // command = segment + (input temp path from the previous stage)
+        let mut cmd = [0u8; 512];
+        let mut n = 0usize;
+        for &c in seg.as_bytes() {
+            if n < 500 {
+                cmd[n] = c;
+                n += 1;
+            }
+        }
+        if prev >= 0 {
+            cmd[n] = b' ';
+            n += 1;
+            for &c in names[prev as usize].as_bytes() {
+                if n < 510 {
+                    cmd[n] = c;
+                    n += 1;
+                }
+            }
+        }
+        let cmd_s = core::str::from_utf8(&cmd[..n]).unwrap_or("");
+        let last = i + 1 == count;
+        if last {
+            run_simple(cmd_s);
+            break;
+        }
+        let tp = PathBuf::from(names[i]);
+        let fd = unsafe { openat(tp.as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644) };
+        if fd < 0 {
+            out!("zik-sh: cannot create pipe temp file: error {}\n", -fd);
+            break;
+        }
+        unsafe {
+            REDIR_FD = fd;
+        }
+        run_simple(cmd_s);
+        unsafe {
+            REDIR_FD = -1;
+            close(fd);
+        }
+        prev = i as i32;
+        i += 1;
+    }
+    // clean up the temp files
+    let mut j = 0usize;
+    while j + 1 < count {
+        let tp = PathBuf::from(names[j]);
+        unsafe {
+            unlink(tp.as_ptr());
+        }
+        j += 1;
+    }
+}
+
+fn run_simple(line: &str) {
     let line = line.trim();
     if line.is_empty() {
         return;
