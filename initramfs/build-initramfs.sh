@@ -13,7 +13,7 @@ if [ ! -x "$ROOT/initramfs/init" ]; then
 fi
 
 rm -rf "$STAGE"
-mkdir -p "$STAGE"/{dev,proc,sys,tmp,etc,root,bin,mnt,var/log}
+mkdir -p "$STAGE"/{dev,proc,sys,tmp,etc,root,bin,mnt,var/log,usr/bin,var/lib/zos,zos}
 cp "$ROOT/initramfs/init" "$STAGE/init"
 chmod 755 "$STAGE/init"
 # zik-sh is compiled into the same static binary as zik-init; ship it as /bin/zik-sh too.
@@ -33,6 +33,8 @@ chmod 644 "$STAGE/etc/passwd"
 # UTC offset for date (default IST +05:30)
 cp "$ROOT/initramfs/timezone" "$STAGE/etc/timezone"
 chmod 644 "$STAGE/etc/timezone"
+# zos package repository (packages: hello, sysinfo, motd, zikcalc)
+cp -r "$ROOT/initramfs/zos/repo" "$STAGE/zos/repo"
 
 # Write ONE cpio newc archive: every file in the staging tree plus the two device
 # nodes /dev/console (char 5:1) and /dev/null (char 1:3). mknod needs root, so the

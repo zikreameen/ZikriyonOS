@@ -1,0 +1,3 @@
+if $?; then true; fi
+echo zikcalc: add/sub/mul in the zik-sh shell
+if true; then echo "usage: zikcalc add 2 3"; fi

@@ -197,7 +197,7 @@ fn banner() {
     put("\n");
     put(BANNER_ART);
     put("\n");
-    out!("  ZikriyonOS 2.1.0  —  Kernel: ZIKOS\n");
+    out!("  ZikriyonOS 3.0.0  —  Kernel: ZIKOS\n");
     out!("  Linux {} {} {}\n", cstr(&u.release), cstr(&u.machine), cstr(&u.sysname));
     out!("  PID 1: zik-init (Rust, static, no BusyBox)\n");
     put("  Type 'help' for the built-in commands.\n\n");

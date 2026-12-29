@@ -1,0 +1,52 @@
+# ZikriyonOS v3.0.0 — zos package manager test (QEMU BIOS, ISO only)
+# zos list | zos info hello | zos install hello | hello | zos install sysinfo |
+# zos installed | zos search calc | zos remove hello | hello (command not found)
+
+zos — ZikriyonOS package manager
+  zos list              list packages in /zos/repo
+  zos search TEXT       search name/description
+  zos info NAME         package details
+  zos install NAME      install a package into /usr/bin
+  zos installed         list installed packages
+  zos remove NAME       remove an installed package
+packages are .zik scripts: after install, run them by name (e.g. 'hello')
+zikriyon@ZIKOS:~$ zoosos os los lios lisos list
+  NAME        VERSION  STATUS    DESCRIPTION
+  zikcalc     1.0      -         Tiny calculator demo — usage: zikcalc add 2 3 (add, sub, mul)
+  sysinfo     1.0      -         System info — uname plus the ZikriyonOS logo panel (zikfetch)
+  motd        1.0      -         Message of the day — a short ZikriyonOS welcome
+  hello       1.0      -         Hello world package — prints a ZikriyonOS greeting
+4 package(s). Use: zos install NAME
+zikriyon@ZIKOS:~$ zoosos os ios inos infos infoos info os info hos info heos info helos info hellos info hello
+Name:    hello
+Version: 1.0
+Desc:    Hello world package — prints a ZikriyonOS greeting
+Status:  not installed
+Repo:    /zos/repo/hello/bin
+zikriyon@ZIKOS:~$ zoosos os ios inos insos instos instaos instalos installos install os install hos install heos install helos install hellos install hello
+  installed /usr/bin/hello.zik (64 bytes)
+zos: installed hello (1 file(s))
+zos: run it by name, e.g. 'hello' (a .zik script in /usr/bin)
+zikriyon@ZIKOS:~$ heelellello
+Hello from ZikriyonOS! (hello package, installed with zos)
+zikriyon@ZIKOS:~$ zoosos os ios inos insos instos instaos instalos installos install os install sos install syos install sysos install sysios install sysinos install sysinfos install sysinfo
+  installed /usr/bin/sysinfo.zik (15 bytes)
+zos: installed sysinfo (1 file(s))
+zos: run it by name, e.g. 'sysinfo' (a .zik script in /usr/bin)
+zikriyon@ZIKOS:~$ zoosos os ios inos insos instos instaos instalos installos installeos installed
+sysinfo
+hello
+2 installed package(s)
+zikriyon@ZIKOS:~$ zoosos os sos seos seaos searos searcos searchos search os search cos search caos search calos search calc
+  NAME        VERSION  STATUS    DESCRIPTION
+  zikcalc     1.0      -         Tiny calculator demo — usage: zikcalc add 2 3 (add, sub, mul)
+1 package(s). Use: zos install NAME
+zikriyon@ZIKOS:~$ zoosos os ros reos remos remoos removos removeos remove os remove hos remove heos remove helos remove hellos remove hello
+  removed /usr/bin/hello.zik
+zos: removed hello (1 file(s))
+zikriyon@ZIKOS:~$ heelellello
+zik-sh: hello: command not found (try 'help' or 'zos list')
+zikriyon@ZIKOS:~$ poowoweoweroweroowerofoweroff
+ZikriyonOS: powering off...
+ZikriyonOS: filesystems unmounted, disks synced
+[   19.293110] reboot: Power down

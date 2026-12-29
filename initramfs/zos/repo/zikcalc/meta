@@ -1,0 +1,3 @@
+name: zikcalc
+version: 1.0
+desc: Tiny calculator demo — usage: zikcalc add 2 3 (add, sub, mul)

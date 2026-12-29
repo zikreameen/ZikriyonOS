@@ -9,7 +9,7 @@ A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** ker
 - **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
 
 ```
-  ZikriyonOS 2.1.0  —  Kernel: ZIKOS
+  ZikriyonOS 3.0.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
   PID 1: zik-init (Rust, static, no BusyBox)
 ```
@@ -74,6 +74,9 @@ docs/
   qemu-boot-test-v2.0.0.txt    # v2.0.0: smoke 35/35 + UEFI smoke
   qemu-boot-test-v2.1.0.txt    # v2.1.0: smoke 35/35 + UEFI smoke
   release-notes-v2.1.0.md      # v2.1.0: HTTPS, cursor editing, ziktest
+  qemu-boot-test-v3.0.0.txt    # v3.0.0: smoke 35/35 + UEFI smoke
+  qemu-boot-test-v3.0.0-zos.txt # v3.0.0: zos package manager test
+  release-notes-v3.0.0.md      # v3.0.0: logo, zos
   release-notes-v2.0.0.md      # v2.0.0 Terminal Edition release notes
   hardware-test-checklist.md   # HP EliteBook / VirtualBox (BIOS + UEFI) checklist
   release-notes-v1.24.0.md     # 1.x series summary + v2.0.0 plan
@@ -133,7 +136,7 @@ All drivers are built in (`=y`), so a single `bzImage` boots without any module 
 ## zik-sh built-in commands
 
 `help`, `clear`, `uname`, `hostname [NAME]`, `ls`, `cat`, `echo`, `pwd`, `cd`, `mkdir`,
-`rm` (`-r`), `touch`, `cp` (`-r`), `mv`, `mkfs` (`[ext2]`), `install`, `mount`, `umount`, `chmod`, `stat`, `df`, `sync`, `free`, `dmesg`, `ps`, `lsblk`, `uptime`, `date` (`-s`), `hwclock`, `sleep`, `head`, `tail`, `wc`, `grep`, `keymap`, `set`, `unset`, `alias`, `unalias`, `netinfo`, `ifconfig`, `dhcp`, `ping`, `nslookup`, `wget` (http+https), `zikfetch`, `ziktest`, `find`, `edit`, `true`, `false`, `source`, `whoami`, `id`, `users`, `login`, `su`, `passwd`, `persist`, `restore`, `log`, `man`, plus `for`/`if`/`;`/`$?` control flow, `reboot`, `poweroff`, `exit`.
+`rm` (`-r`), `touch`, `cp` (`-r`), `mv`, `mkfs` (`[ext2]`), `install`, `mount`, `umount`, `chmod`, `stat`, `df`, `sync`, `free`, `dmesg`, `ps`, `lsblk`, `uptime`, `date` (`-s`), `hwclock`, `sleep`, `head`, `tail`, `wc`, `grep`, `keymap`, `set`, `unset`, `alias`, `unalias`, `netinfo`, `ifconfig`, `dhcp`, `ping`, `nslookup`, `wget` (http+https), `zikfetch`, `ziktest`, `zos`, `find`, `edit`, `true`, `false`, `source`, `whoami`, `id`, `users`, `login`, `su`, `passwd`, `persist`, `restore`, `log`, `man`, plus `for`/`if`/`;`/`$?` control flow, `reboot`, `poweroff`, `exit`.
 
 **Dynamic hostname prompt (v1.1.0):** the hostname defaults to `ZIKOS` at boot, so the
 prompt starts as `zikriyon@ZIKOS:~$`. `hostname <name>` calls `sethostname(2)` and the
@@ -157,6 +160,11 @@ Other new built-ins read `/proc` and the kernel ring buffer directly:
 Runbook: [`docs/virtualbox-guide.md`](docs/virtualbox-guide.md) — VM settings
 (4 vCPU, 2048–4096 MB RAM, VMSVGA/VBoxSVGA, Enable EFI toggle), BIOS vs UEFI test,
 serial log capture and troubleshooting.
+
+**v3.0.0 — naya logo + zos package manager:** naya Designer logo kernel boot logo me
+(kernel 7.3.11-ZIKOS #6), `zos` package manager (`list`, `search`, `info`, `install`,
+`installed`, `remove`), installed `/usr/bin/<name>.zik` scripts command ki tarah chalte hain,
+bundled packages: hello, sysinfo, motd, zikcalc.
 
 **v2.1.0 — HTTPS + cursor editing + ziktest:** `wget https://` (TLS 1.3: X25519 +
 ChaCha20-Poly1305 + SHA-256/HKDF), Left/Right arrows se cursor editing (insert/backspace/
@@ -342,7 +350,7 @@ Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.3.txt`](docs/qemu-boot-tes
 ```
 zik-init: _start reached (PID 1)                    <- asm _start, raw write(2)
 zik-init: PID 1 entered, mounting /proc /sys /dev   <- early_diag(), stdout+stderr+console+ttyS0
-  ZikriyonOS 2.1.0  —  Kernel: ZIKOS
+  ZikriyonOS 3.0.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
 zikriyon@ZIKOS:~$
 ```

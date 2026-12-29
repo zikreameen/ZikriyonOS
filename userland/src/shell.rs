@@ -1056,6 +1056,7 @@ fn cmd_help() {
     out!("  log [MESSAGE]     append to /var/log/zikos.log (no args: show it)\n");
     out!("  man COMMAND       one-line description of a builtin\n");
     out!("  ziktest           run the built-in self test suite (PASS/FAIL summary)\n");
+    out!("  zos list|search|info|install|installed|remove   package manager (/zos/repo)\n");
     out!("  zikfetch          show ZikriyonOS system info\n");
     out!("  ls -R [dir]       recursive directory listing\n");
     out!("  find PATTERN [DIR]  find files by name (glob * and ?)\n");
@@ -3913,7 +3914,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 2.1.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 3.0.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -4481,6 +4482,294 @@ fn cmd_alias_line(rest: &str) {
 
 /// Run one line: handles pipes (`cmd1 | cmd2 ...`, up to 4 stages) by writing each
 /// stage's output to a temp file and giving that path to the next stage.
+// ---------- v3.0.0: zos — ZikriyonOS ka apna package manager (apt nahi) ----------
+//
+// Repo: /zos/repo/<name>/meta (name:, version:, desc:) + bin/*.zik files.
+// Install: /zos/repo/<name>/bin/<f> -> /usr/bin/<f>, list in /var/lib/zos/installed/<name>.
+// Installed commands: run_simple me unknown command -> /usr/bin/<cmd>.zik (source).
+
+fn zos_meta_field<'a>(meta: &'a str, key: &str) -> &'a str {
+    for line in meta.lines() {
+        if let Some(rest) = line.strip_prefix(key) {
+            return rest.trim();
+        }
+    }
+    ""
+}
+
+fn zos_read_meta(name: &str, out: &mut [u8]) -> usize {
+    let mut p = PathBuf::from("/zos/repo/");
+    p.push(name);
+    p.push("/meta");
+    let n = read_file(p.as_str(), out);
+    if n < 0 {
+        0
+    } else {
+        n as usize
+    }
+}
+
+fn zos_installed(name: &str) -> bool {
+    let mut p = PathBuf::from("/var/lib/zos/installed/");
+    p.push(name);
+    let fd = unsafe { openat(p.as_ptr(), O_RDONLY, 0) };
+    if fd >= 0 {
+        unsafe { close(fd) };
+        true
+    } else {
+        false
+    }
+}
+
+fn cmd_zos(arg: Option<&str>, arg2: Option<&str>) {
+    let sub = arg.unwrap_or("help");
+    if sub == "list" || sub == "search" {
+        let mut p = PathBuf::from("/zos/repo");
+        let fd = unsafe { openat(p.as_ptr(), O_RDONLY | O_DIRECTORY, 0) };
+        if fd < 0 {
+            out!("zos: no package repo at /zos/repo\n");
+            set_status(1);
+            return;
+        }
+        out!("  NAME        VERSION  STATUS    DESCRIPTION\n");
+        let mut buf = [0u8; 4096];
+        let mut count = 0;
+        loop {
+            let n = unsafe { getdents64(fd, buf.as_mut_ptr(), buf.len()) };
+            if n <= 0 {
+                break;
+            }
+            let mut off = 0usize;
+            while off < n as usize {
+                let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
+                let name_ptr = &buf[off + 19..off + reclen];
+                let mut nl = 0;
+                while nl < name_ptr.len() && name_ptr[nl] != 0 {
+                    nl += 1;
+                }
+                if let Ok(name) = core::str::from_utf8(&name_ptr[..nl]) {
+                    if name != "." && name != ".." {
+                        let mut mb = [0u8; 512];
+                        let mn = zos_read_meta(name, &mut mb);
+                        let meta = core::str::from_utf8(&mb[..mn]).unwrap_or("");
+                        let desc = zos_meta_field(meta, "desc:");
+                        if sub == "search" {
+                            let needle = arg2.unwrap_or("");
+                            if !needle.is_empty() && !desc.contains(needle) && !name.contains(needle) {
+                                off += reclen;
+                                continue;
+                            }
+                        }
+                        let ver = zos_meta_field(meta, "version:");
+                        let st = if zos_installed(name) { "installed" } else { "-" };
+                        out!("  {:10}  {:7}  {:9} {}\n", name, ver, st, desc);
+                        count += 1;
+                    }
+                }
+                off += reclen;
+            }
+        }
+        unsafe { close(fd) };
+        if count == 0 {
+            out!("zos: no packages found\n");
+        }
+        out!("{} package(s). Use: zos install NAME\n", count);
+        return;
+    }
+    if sub == "info" {
+        let name = match arg2 {
+            Some(n) => n,
+            None => {
+                out!("usage: zos info NAME\n");
+                return;
+            }
+        };
+        let mut mb = [0u8; 512];
+        let mn = zos_read_meta(name, &mut mb);
+        if mn == 0 {
+            out!("zos: package {} not found\n", name);
+            set_status(1);
+            return;
+        }
+        let meta = core::str::from_utf8(&mb[..mn]).unwrap_or("");
+        out!("Name:    {}\n", name);
+        out!("Version: {}\n", zos_meta_field(meta, "version:"));
+        out!("Desc:    {}\n", zos_meta_field(meta, "desc:"));
+        out!("Status:  {}\n", if zos_installed(name) { "installed" } else { "not installed" });
+        out!("Repo:    /zos/repo/{}/bin\n", name);
+        return;
+    }
+    if sub == "install" {
+        let name = match arg2 {
+            Some(n) => n,
+            None => {
+                out!("usage: zos install NAME\n");
+                return;
+            }
+        };
+        let mut mb = [0u8; 512];
+        let mn = zos_read_meta(name, &mut mb);
+        if mn == 0 {
+            out!("zos: package {} not found (try: zos list)\n", name);
+            set_status(1);
+            return;
+        }
+        let mut bdir = PathBuf::from("/zos/repo/");
+        bdir.push(name);
+        bdir.push("/bin");
+        let bfd = unsafe { openat(bdir.as_ptr(), O_RDONLY | O_DIRECTORY, 0) };
+        if bfd < 0 {
+            out!("zos: package {} has no bin/\n", name);
+            set_status(1);
+            return;
+        }
+        let mut buf = [0u8; 4096];
+        let mut files = 0;
+        let mut list = [0u8; 1024];
+        let mut llen = 0usize;
+        loop {
+            let n = unsafe { getdents64(bfd, buf.as_mut_ptr(), buf.len()) };
+            if n <= 0 {
+                break;
+            }
+            let mut off = 0usize;
+            while off < n as usize {
+                let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
+                let name_ptr = &buf[off + 19..off + reclen];
+                let mut nl = 0;
+                while nl < name_ptr.len() && name_ptr[nl] != 0 {
+                    nl += 1;
+                }
+                if let Ok(f) = core::str::from_utf8(&name_ptr[..nl]) {
+                    if f != "." && f != ".." {
+                        let mut src = PathBuf::from("/zos/repo/");
+                        src.push(name);
+                        src.push("/bin/");
+                        src.push(f);
+                        let mut dst = PathBuf::from("/usr/bin/");
+                        dst.push(f);
+                        let c = copy_one(src.as_str(), dst.as_str());
+                        if c >= 0 {
+                            files += 1;
+                            out!("  installed /usr/bin/{} ({} bytes)\n", f, c);
+                            for &b in dst.as_str().as_bytes() {
+                                if llen + 1 < list.len() {
+                                    list[llen] = b;
+                                    llen += 1;
+                                }
+                            }
+                            if llen + 1 < list.len() {
+                                list[llen] = b'\n';
+                                llen += 1;
+                            }
+                        } else {
+                            out!("  zos: {}: error {}\n", f, -c);
+                        }
+                    }
+                }
+                off += reclen;
+            }
+        }
+        unsafe { close(bfd) };
+        let mut mk = PathBuf::from("/var/lib/zos/installed");
+        unsafe {
+            mkdir(mk.as_ptr(), 0o755);
+        }
+        let mut ip = PathBuf::from("/var/lib/zos/installed/");
+        ip.push(name);
+        let ifd = unsafe { openat(ip.as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644) };
+        if ifd >= 0 {
+            unsafe {
+                write(ifd, list.as_ptr(), llen);
+                close(ifd);
+            }
+        }
+        out!("zos: installed {} ({} file(s))\n", name, files);
+        out!("zos: run it by name, e.g. '{}' (a .zik script in /usr/bin)\n", name);
+        return;
+    }
+    if sub == "remove" {
+        let name = match arg2 {
+            Some(n) => n,
+            None => {
+                out!("usage: zos remove NAME\n");
+                return;
+            }
+        };
+        let mut ip = PathBuf::from("/var/lib/zos/installed/");
+        ip.push(name);
+        let mut lb = [0u8; 1024];
+        let ln = read_file(ip.as_str(), &mut lb);
+        if ln <= 0 {
+            out!("zos: {} is not installed\n", name);
+            set_status(1);
+            return;
+        }
+        let text = core::str::from_utf8(&lb[..ln as usize]).unwrap_or("");
+        let mut removed = 0;
+        for line in text.lines() {
+            let t = line.trim();
+            if t.is_empty() {
+                continue;
+            }
+            let p = PathBuf::from(t);
+            if unsafe { unlink(p.as_ptr()) } == 0 {
+                removed += 1;
+                out!("  removed {}\n", t);
+            }
+        }
+        unsafe {
+            unlink(ip.as_ptr());
+        }
+        out!("zos: removed {} ({} file(s))\n", name, removed);
+        return;
+    }
+    if sub == "installed" {
+        let mut p = PathBuf::from("/var/lib/zos/installed");
+        let fd = unsafe { openat(p.as_ptr(), O_RDONLY | O_DIRECTORY, 0) };
+        if fd < 0 {
+            out!("zos: no packages installed yet\n");
+            return;
+        }
+        let mut buf = [0u8; 4096];
+        let mut count = 0;
+        loop {
+            let n = unsafe { getdents64(fd, buf.as_mut_ptr(), buf.len()) };
+            if n <= 0 {
+                break;
+            }
+            let mut off = 0usize;
+            while off < n as usize {
+                let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
+                let name_ptr = &buf[off + 19..off + reclen];
+                let mut nl = 0;
+                while nl < name_ptr.len() && name_ptr[nl] != 0 {
+                    nl += 1;
+                }
+                if let Ok(name) = core::str::from_utf8(&name_ptr[..nl]) {
+                    if name != "." && name != ".." {
+                        out!("{}\n", name);
+                        count += 1;
+                    }
+                }
+                off += reclen;
+            }
+        }
+        unsafe { close(fd) };
+        out!("{} installed package(s)\n", count);
+        return;
+    }
+    // help
+    out!("zos — ZikriyonOS package manager\n");
+    out!("  zos list              list packages in /zos/repo\n");
+    out!("  zos search TEXT       search name/description\n");
+    out!("  zos info NAME         package details\n");
+    out!("  zos install NAME      install a package into /usr/bin\n");
+    out!("  zos installed         list installed packages\n");
+    out!("  zos remove NAME       remove an installed package\n");
+    out!("packages are .zik scripts: after install, run them by name (e.g. 'hello')\n");
+}
+
 // ---------- v2.1.0: ziktest — built-in self test (one command, all checks) ----------
 
 fn zt_read(path: &str, out: &mut [u8]) -> usize {
@@ -5813,6 +6102,7 @@ fn run_simple(line: &str) {
         "log" => cmd_log(arg, line),
         "man" => cmd_man(arg),
         "ziktest" => cmd_ziktest(),
+        "zos" => cmd_zos(arg, arg2),
         "zikfetch" => cmd_zikfetch(),
         "find" => cmd_find(arg, arg2),
         "edit" => cmd_edit(arg),
@@ -5840,6 +6130,24 @@ fn run_simple(line: &str) {
             out!("zik-sh: exiting — halting ZikriyonOS\n");
             halt();
         }
-        other => out!("zik-sh: {}: command not found (try 'help')\n", other),
+        other => {
+            // installed zos packages are .zik scripts in /usr/bin
+            let mut p = PathBuf::from("/usr/bin/");
+            p.push(other);
+            p.push(".zik");
+            let fd = unsafe { openat(p.as_ptr(), O_RDONLY, 0) };
+            if fd >= 0 {
+                unsafe { close(fd) };
+                let path = p.as_str();
+                let mut pb = [0u8; 256];
+                let n = if path.len() < 255 { path.len() } else { 255 };
+                pb[..n].copy_from_slice(&path.as_bytes()[..n]);
+                let s = core::str::from_utf8(&pb[..n]).unwrap_or("");
+                cmd_source(Some(s));
+            } else {
+                out!("zik-sh: {}: command not found (try 'help' or 'zos list')\n", other);
+                set_status(1);
+            }
+        }
     }
 }
