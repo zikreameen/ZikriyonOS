@@ -1,0 +1,36 @@
+# ZikriyonOS v5.5.0 — setup (first-boot wizard) test (QEMU BIOS, serial console)
+# setup -> hostname 'edge-pc1' -> timezone 2 (+00:00) -> gui autostart y -> zikdm y
+#       -> hostname -> edge-pc1 (prompt zikriyon@edge-pc1:~$)
+#       -> cat /etc/timezone -> +00:00
+#       -> /etc/autogui, /etc/zikdm created
+
+first-boot setup
+(Enter = default, Ctrl+C = cancel)
+
+Hostname [ZIKOS]: eddgdgedge-dge-pdge-pcdge-pc1
+hostname set to edge-pc1
+hostname: edge-pc1
+
+Timezone:
+  1) +05:30 (IST)   2) +00:00 (UTC)   3) +03:00   4) +09:00   5) -05:00
+Choose [1]: 2
+timezone: +00:00
+
+Start the desktop (ZikD) at boot? [y/N]: y
+  gui autostart: on (/etc/autogui)
+Show the ZikDM login screen before the desktop? [y/N]: y
+  ZikDM login: on (/etc/zikdm)
+
+setup done.
+Tip: mount a disk at /mnt and run 'persist' to keep these settings across reboots.
+zikriyon@edge-pc1:~$ hoosostostnostnaostnamostname
+edge-pc1
+zikriyon@edge-pc1:~$ caatat at /at /eat /etat /etcat /etc/at /etc/tat /etc/tiat /etc/timat /etc/timeat /etc/timezat /etc/timezoat /etc/timezonat /etc/timezone
++00:00zikriyon@edge-pc1:~$ lss s /s /es /ets /etcs /etc/s /etc/as /etc/aus /etc/auts /etc/autos /etc/autogs /etc/autogus /etc/autogui
+ls: cannot open '/etc/autogui': error 20
+zikriyon@edge-pc1:~$ lss s /s /es /ets /etcs /etc/s /etc/zs /etc/zis /etc/ziks /etc/zikds /etc/zikdm
+ls: cannot open '/etc/zikdm': error 20
+zikriyon@edge-pc1:~$ poowoweoweroweroowerofoweroff
+ZikriyonOS: powering off...
+ZikriyonOS: filesystems unmounted, disks synced
+[   14.667920] reboot: Power down

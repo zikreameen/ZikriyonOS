@@ -1060,6 +1060,7 @@ fn cmd_help() {
     out!("  fb info|clear|rect|text|logo|gui   framebuffer graphics (/dev/fb0)\n");
     out!("  gui [on|off]      start the ZikD display server (ZikWM, Noor); on = autostart at boot\n");
     out!("  zikdm [on|off]    ZikDM login screen before the desktop (user + password)\n");
+    out!("  setup             first-boot setup wizard (hostname, timezone, gui autostart, login)\n");
     out!("  zikfetch          show ZikriyonOS system info\n");
     out!("  ls -R [dir]       recursive directory listing\n");
     out!("  find PATTERN [DIR]  find files by name (glob * and ?)\n");
@@ -3917,7 +3918,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 5.4.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 5.5.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -4866,6 +4867,136 @@ fn cmd_zos(arg: Option<&str>, arg2: Option<&str>) {
     out!("  zos installed         list installed packages\n");
     out!("  zos remove NAME       remove an installed package\n");
     out!("packages are .zik scripts: after install, run them by name (e.g. 'hello')\n");
+}
+
+// ---------- v5.5.0: setup — first-boot setup wizard ----------
+
+fn write_text(path: &str, text: &str) -> bool {
+    let p = resolve(path);
+    let fd = unsafe { openat(p.as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644) };
+    if fd < 0 {
+        return false;
+    }
+    let b = text.as_bytes();
+    let mut off = 0usize;
+    while off < b.len() {
+        let w = unsafe { write(fd, b.as_ptr().add(off), b.len() - off) };
+        if w <= 0 {
+            break;
+        }
+        off += w as usize;
+    }
+    unsafe { close(fd) };
+    true
+}
+
+/// `setup` — first-boot setup wizard: hostname, timezone, gui autostart, ZikDM login.
+fn cmd_setup() {
+    out!("ZikriyonOS first-boot setup\n");
+    out!("(Enter = default, Ctrl+C = cancel)\n\n");
+
+    // 1) hostname
+    let u = uname();
+    let cur_host = cstr(&u.nodename);
+    out!("Hostname [{}]: ", cur_host);
+    let mut lb = [0u8; 128];
+    let mut newhost = [0u8; 64];
+    let mut nh_len = 0usize;
+    match read_line(&mut lb) {
+        Some(n) => {
+            let t = core::str::from_utf8(&lb[..n]).unwrap_or("").trim();
+            if !t.is_empty() && t.len() < 64 {
+                newhost[..t.len()].copy_from_slice(t.as_bytes());
+                nh_len = t.len();
+            }
+        }
+        None => return,
+    }
+    if nh_len > 0 {
+        let name = core::str::from_utf8(&newhost[..nh_len]).unwrap_or("");
+        let mut cmd = [0u8; 80];
+        cmd[..9].copy_from_slice(b"hostname ");
+        cmd[9..9 + nh_len].copy_from_slice(name.as_bytes());
+        run(core::str::from_utf8(&cmd[..9 + nh_len]).unwrap_or("hostname"));
+    }
+    out!("hostname: {}\n\n", if nh_len > 0 { core::str::from_utf8(&newhost[..nh_len]).unwrap_or("") } else { cur_host });
+
+    // 2) timezone
+    out!("Timezone:\n");
+    out!("  1) +05:30 (IST)   2) +00:00 (UTC)   3) +03:00   4) +09:00   5) -05:00\n");
+    out!("Choose [1]: ");
+    let mut tb = [0u8; 64];
+    let tz = match read_line(&mut tb) {
+        Some(n) => {
+            let t = core::str::from_utf8(&tb[..n]).unwrap_or("").trim();
+            match t {
+                "2" => "+00:00",
+                "3" => "+03:00",
+                "4" => "+09:00",
+                "5" => "-05:00",
+                "1" | "" => "+05:30",
+                other => {
+                    // accept a raw offset like +05:30
+                    if other.len() >= 5 && (other.starts_with('+') || other.starts_with('-')) {
+                        let mut tmp = [0u8; 16];
+                        tmp[..other.len()].copy_from_slice(other.as_bytes());
+                        tmp[other.len()] = b'\n';
+                        write_text("/etc/timezone", core::str::from_utf8(&tmp[..other.len() + 1]).unwrap_or("+05:30\n"));
+                        out!("timezone: {}\n\n", other);
+                        setup_rest();
+                        return;
+                    }
+                    "+05:30"
+                }
+            }
+        }
+        None => return,
+    };
+    write_text("/etc/timezone", tz);
+    write_text("/etc/timezone", tz);
+    out!("timezone: {}\n\n", tz);
+    setup_rest();
+}
+
+/// The y/N questions of the setup wizard (gui autostart, ZikDM login).
+fn setup_rest() {
+    // 3) gui autostart
+    out!("Start the desktop (ZikD) at boot? [y/N]: ");
+    let mut b = [0u8; 32];
+    let gui_on = match read_line(&mut b) {
+        Some(n) => {
+            let t = core::str::from_utf8(&b[..n]).unwrap_or("").trim();
+            t.eq_ignore_ascii_case("y") || t.eq_ignore_ascii_case("yes")
+        }
+        None => return,
+    };
+    if gui_on {
+        write_text("/etc/autogui", "");
+        out!("  gui autostart: on (/etc/autogui)\n");
+    } else {
+        unsafe { unlink(b"/etc/autogui\0".as_ptr()) };
+        out!("  gui autostart: off\n");
+    }
+
+    // 4) ZikDM login screen
+    out!("Show the ZikDM login screen before the desktop? [y/N]: ");
+    let mut b2 = [0u8; 32];
+    let dm_on = match read_line(&mut b2) {
+        Some(n) => {
+            let t = core::str::from_utf8(&b2[..n]).unwrap_or("").trim();
+            t.eq_ignore_ascii_case("y") || t.eq_ignore_ascii_case("yes")
+        }
+        None => return,
+    };
+    if dm_on {
+        write_text("/etc/zikdm", "");
+        out!("  ZikDM login: on (/etc/zikdm)\n");
+    } else {
+        unsafe { unlink(b"/etc/zikdm\0".as_ptr()) };
+        out!("  ZikDM login: off\n");
+    }
+    out!("\nsetup done.\n");
+    out!("Tip: mount a disk at /mnt and run 'persist' to keep these settings across reboots.\n");
 }
 
 // ---------- v2.1.0: ziktest — built-in self test (one command, all checks) ----------
@@ -6321,6 +6452,7 @@ fn run_simple(line: &str) {
                 out!("ZikD: display server stopped\n");
             }
         }
+        "setup" => cmd_setup(),
         "zikdm" => {
             if arg == Some("on") {
                 let fd = unsafe { openat(b"/etc/zikdm\0".as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644) };
