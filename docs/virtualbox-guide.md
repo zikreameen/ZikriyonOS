@@ -196,6 +196,53 @@ Verified in QEMU with OVMF (`docs/qemu-boot-test-v1.2.4-uefi.txt`): GRUB menu �
 **In VirtualBox, either mode now works:** Enable EFI off (BIOS) or on (UEFI) — pick the
 **Safe Console / nomodeset** entry in the GRUB menu in both cases.
 
+## 5.5 VM status "Aborted" — the VM never starts (VirtualBox, not the ISO)
+
+If the VirtualBox Manager shows the VM as **Aborted** (a red "Aborted" under the machine
+name) and no window ever opens, VirtualBox's own process died **before** the guest ran:
+the ISO is not involved. The same ISO boots in QEMU BIOS and QEMU UEFI (OVMF) — see
+`docs/qemu-boot-test-v1.2.4-uefi.txt`.
+
+Common causes on Windows 11 and the fix for each:
+
+| Cause | Message in the error dialog / VBox.log | Fix |
+|---|---|---|
+| Hyper-V / WSL2 / Memory Integrity (Core Isolation) is on, so VT-x is not given to VirtualBox | `VT-x is not available (VERR_VMX_NO_VMX)`, `Not in a hypervisor partition (HVP=0)`, `VERR_SUPDRV_NO_RAW_MODE_HYPER_V_ROOT` | Windows Features → untick **Hyper-V**, **Virtual Machine Platform**, **Windows Hypervisor Platform** → reboot. Settings → Privacy & security → Windows Security → Device security → Core isolation → **Memory integrity = Off** → reboot. Or use VirtualBox 7.1.x, which can run on the Hyper-V API. |
+| VirtualBox 6.x on Windows 11 24H2 | `VERR_VMX_MSR_ALL_VMX_DISABLED` / crash at start | Install the latest **VirtualBox 7.1.x** (and its Extension Pack is not needed) |
+| 3D acceleration on with VMSVGA | Guru Meditation / Aborted at start | Display → **3D Acceleration = Off**, Video Memory 128 MB, Graphics Controller **VMSVGA** |
+| EFI on with an old VirtualBox | Aborted before the firmware | First test with **Enable EFI = Off** (BIOS). v1.2.4+ also boots UEFI, but BIOS is the simpler first run |
+| Audio controller | `VERR_*` audio / Aborted | Audio → **Enable Audio = Off** |
+| Too much RAM / vCPU for the host | allocation error | 2048 MB (max 4096), 2 vCPU (max 4) |
+| Host memory / antivirus blocking VirtualBox | `VERR_NEM_*`, `VERR_SUPLIB_*` | Close other VMs, allow VirtualBox in the antivirus, reboot |
+
+How to read the real reason: VirtualBox Manager → select **ZikriyonOS** → right-click →
+**Show Log** (or `%USERPROFILE%\.VirtualBox\VMs\ZikriyonOS\Logs\VBox.log`), the last
+20 lines carry the `VERR_...` code.
+
+### Recommended VM settings (a clean first run)
+
+| Page | Setting | Value |
+|---|---|---|
+| Name | — | `ZikriyonOS` |
+| Type / Version | — | Linux / **Other Linux (64-bit)** |
+| ISO Image | — | `ZikriyonOS-v1.2.4.iso` |
+| Memory size | — | **2048 MB** (4096 max) |
+| Processors | — | **2** (4 max) |
+| Hard disk | — | **Do not add a disk** |
+| System → Motherboard | Enable EFI | **Off** for the first test (on = UEFI, also supported) |
+| System → Motherboard | Boot Order | **Optical** first |
+| Storage | Controller IDE → Optical Drive | the ISO attached, **Live CD** ticked |
+| Display | Graphics Controller | **VMSVGA** |
+| Display | Video Memory | **128 MB** |
+| Display | 3D Acceleration | **Off** |
+| Audio | Enable Audio | **Off** |
+| USB | — | leave default (USB 1.1), nothing attached |
+| Network | Adapter 1 | NAT (optional — the OS has no network stack yet) |
+| Serial Ports | COM1 | disabled (or Raw File for a log) |
+
+Then **Start** → GRUB menu (10 s) → pick **"ZikriyonOS 1.2.4 (Safe Console / nomodeset)"**
+→ banner + `zikriyon@ZIKOS:~$`.
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |
@@ -205,6 +252,7 @@ Verified in QEMU with OVMF (`docs/qemu-boot-test-v1.2.4-uefi.txt`): GRUB menu �
 | `BdsDxe: failed to load ... DVD-ROM ...: Not Found` (UEFI) | v1.2.3 and older had a raw EFI binary as the El Torito EFI image — use v1.2.4+ (FAT `efi.img`) |
 | `error: no suitable video mode found.` (UEFI GRUB) | v1.2.3 and older lacked `gfxpayload=text` — use v1.2.4+ |
 | Black screen after GRUB | Display → change Graphics Controller between VMSVGA / VBoxSVGA; enable 3D off |
+| VM shows **Aborted** and never opens a window | VirtualBox host-side failure (VT-x / Hyper-V / 3D / EFI) — see §5.5; the ISO is not the cause |
 | `drm:vmwgfx unsupported hypervisor` + `reboot: System halted` | VMSVGA without `nomodeset` — boot the **Safe Console / nomodeset** GRUB entry (§5.1) |
 | `[drm:vbox_hw_init] *ERROR* vboxvideo: vbva_enable failed; hgsm_get_mode_hints failed: -5` + `reboot: System halted` | VBoxSVGA without `nomodeset` — boot the **Safe Console / nomodeset** GRUB entry (§5.1) |
 | Boot stops at “Run /init as init process” | initramfs not attached — the ISO bundles it; rebuild the ISO with `scripts/pack-iso.sh` |
