@@ -9,7 +9,7 @@ A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** ker
 - **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
 
 ```
-  ZikriyonOS 4.4.0  —  Kernel: ZIKOS
+  ZikriyonOS 4.5.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
   PID 1: zik-init (Rust, static, no BusyBox)
 ```
@@ -96,6 +96,10 @@ docs/
   release-notes-v4.4.0.md      # v4.4.0: close/minimise, files nav
   zikd-files-nav-v4.4.0.png    # files window selection highlight
   zikd-close-v4.4.0.png        # F4 ke baad window band, focus terminal
+  qemu-boot-test-v4.5.0.txt    # v4.5.0: .. navigation + viewer test
+  release-notes-v4.5.0.md      # v4.5.0: .., viewer, right-click menu
+  zikd-dotdot-v4.5.0.png       # files window with '..' entry
+  zikd-viewer-v4.5.0.png       # file viewer overlay (zikrc)
   release-notes-v2.0.0.md      # v2.0.0 Terminal Edition release notes
   hardware-test-checklist.md   # HP EliteBook / VirtualBox (BIOS + UEFI) checklist
   release-notes-v1.24.0.md     # 1.x series summary + v2.0.0 plan
@@ -179,6 +183,9 @@ Other new built-ins read `/proc` and the kernel ring buffer directly:
 Runbook: [`docs/virtualbox-guide.md`](docs/virtualbox-guide.md) — VM settings
 (4 vCPU, 2048–4096 MB RAM, VMSVGA/VBoxSVGA, Enable EFI toggle), BIOS vs UEFI test,
 serial log capture and troubleshooting.
+
+**v4.5.0 — files `..` + file viewer + right-click menu:** files window me `..` (up), file par
+Enter se viewer overlay (content), desktop pe right-click menu (Terminal, Files, Close menu).
 
 **v4.4.0 — window buttons + files navigation:** title bar me x (close) aur — (minimise)
 buttons (mouse click), F4 = focused window close, files window me Up/Down selection + Enter
@@ -389,7 +396,7 @@ Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.3.txt`](docs/qemu-boot-tes
 ```
 zik-init: _start reached (PID 1)                    <- asm _start, raw write(2)
 zik-init: PID 1 entered, mounting /proc /sys /dev   <- early_diag(), stdout+stderr+console+ttyS0
-  ZikriyonOS 4.4.0  —  Kernel: ZIKOS
+  ZikriyonOS 4.5.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
 zikriyon@ZIKOS:~$
 ```

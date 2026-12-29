@@ -47,6 +47,17 @@ static mut TERM_INLEN: usize = 0;
 static mut TERM_LINES: [[u8; 58]; 8] = [[0; 58]; 8];
 static mut TERM_LEN: [usize; 8] = [0; 8];
 static mut TERM_N: usize = 0;
+static mut VIEW: bool = false;
+static mut VIEW_LINES: [[u8; 58]; 14] = [[0; 58]; 14];
+static mut VIEW_LEN: [usize; 14] = [0; 14];
+static mut VIEW_N: usize = 0;
+static mut VIEW_NAME: [u8; 64] = [0; 64];
+static mut VIEW_NAME_LEN: usize = 0;
+static mut CTX: bool = false;
+static mut CTX_X: u32 = 0;
+static mut CTX_Y: u32 = 0;
+static mut CTX_SEL: usize = 0;
+const CTX_ITEMS: [&str; 3] = ["Terminal", "Files", "Close menu"];
 static mut CLOSED: [bool; 4] = [false; 4];
 static mut MINI: [bool; 4] = [false; 4];
 static mut HSAVE: [u32; 4] = [0; 4];
@@ -99,6 +110,105 @@ unsafe fn files_load(dir: &str) {
         }
     }
     close(fd);
+    // ".." entry to go up one directory (not at "/")
+    if !(FILE_PATH_LEN == 1 && FILE_PATH[0] == b'/') {
+        let mut i = FILE_N;
+        while i > 0 && i < 8 {
+            FILE_LINES[i] = FILE_LINES[i - 1];
+            FILE_LEN[i] = FILE_LEN[i - 1];
+            i -= 1;
+        }
+        FILE_LINES[0][0] = b'.';
+        FILE_LINES[0][1] = b'.';
+        FILE_LEN[0] = 2;
+        if FILE_N < 8 {
+            FILE_N += 1;
+        }
+    }
+}
+
+/// Show a file in the viewer overlay (first 14 lines).
+unsafe fn view_file(path: &str, name: &str) {
+    let mut fb = [0u8; 4096];
+    let n = crate::shell::read_file(path, &mut fb);
+    if n <= 0 {
+        return;
+    }
+    let text = core::str::from_utf8(&fb[..n as usize]).unwrap_or("");
+    VIEW_N = 0;
+    for line in text.lines() {
+        if VIEW_N >= 14 {
+            break;
+        }
+        let t = line.trim_end_matches('\r');
+        let m = if t.len() > 57 { 57 } else { t.len() };
+        VIEW_LINES[VIEW_N][..m].copy_from_slice(&t.as_bytes()[..m]);
+        VIEW_LEN[VIEW_N] = m;
+        VIEW_N += 1;
+    }
+    let nm = if name.len() > 63 { 63 } else { name.len() };
+    VIEW_NAME[..nm].copy_from_slice(&name.as_bytes()[..nm]);
+    VIEW_NAME_LEN = nm;
+    VIEW = true;
+}
+
+/// The file viewer overlay.
+unsafe fn draw_view() {
+    let px = (FB_W / 2).saturating_sub(260);
+    let py = 120u32;
+    let pw = 520u32;
+    let ph = 14 * 14 + 60;
+    fb_rect(px + 5, py + 6, pw, ph, 4, 4, 10);
+    fb_rect(px, py, pw, ph, 18, 18, 34);
+    fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
+    let t = core::str::from_utf8(&VIEW_NAME[..VIEW_NAME_LEN]).unwrap_or("file");
+    fb_text(px + 12, py + 10, t, 1, AMBER.0, AMBER.1, AMBER.2);
+    fb_text(px + pw - 110, py + 10, "Esc: close", 1, DIM.0, DIM.1, DIM.2);
+    let mut ly = py + 32;
+    let mut i = 0usize;
+    while i < VIEW_N {
+        if let Ok(line) = core::str::from_utf8(&VIEW_LINES[i][..VIEW_LEN[i]]) {
+            fb_text(px + 12, ly, line, 1, TEXT.0, TEXT.1, TEXT.2);
+        }
+        ly += 14;
+        i += 1;
+    }
+}
+
+/// The desktop right-click menu.
+unsafe fn draw_ctx() {
+    let pw = 170u32;
+    let ph = 3 * 28 + 12;
+    fb_rect(CTX_X + 4, CTX_Y + 5, pw, ph, 4, 4, 10);
+    fb_rect(CTX_X, CTX_Y, pw, ph, 24, 22, 48);
+    fb_rect(CTX_X, CTX_Y, pw, 2, AMBER.0, AMBER.1, AMBER.2);
+    let mut i = 0usize;
+    while i < 3 {
+        let iy = CTX_Y + 12 + i as u32 * 28;
+        if i == CTX_SEL {
+            fb_rect(CTX_X + 5, iy - 3, pw - 10, 24, 44, 38, 88);
+        }
+        fb_text(CTX_X + 14, iy + 4, CTX_ITEMS[i], 1, TEXT.0, TEXT.1, TEXT.2);
+        i += 1;
+    }
+}
+
+unsafe fn ctx_choose() {
+    match CTX_SEL {
+        0 => {
+            CLOSED[0] = false;
+            MINI[0] = false;
+            FOCUS = 0;
+        }
+        1 => {
+            files_load("/etc");
+            CLOSED[3] = false;
+            MINI[3] = false;
+            FOCUS = 3;
+        }
+        _ => {}
+    }
+    CTX = false;
 }
 
 unsafe fn draw_files_body(w: &Win) {
@@ -136,12 +246,38 @@ unsafe fn files_enter() {
         k += name.len();
     }
     let path = core::str::from_utf8(&nb[..k]).unwrap_or("");
+    if name == ".." {
+        // go up one directory
+        let mut up = [0u8; 80];
+        let mut ul = 0usize;
+        let mut last = 0usize;
+        let mut i = 0usize;
+        while i < pl {
+            if FILE_PATH[i] == b'/' {
+                last = i;
+            }
+            i += 1;
+        }
+        if last == 0 {
+            up[0] = b'/';
+            ul = 1;
+        } else {
+            up[..last].copy_from_slice(&FILE_PATH[..last]);
+            ul = last;
+        }
+        let ups = core::str::from_utf8(&up[..ul]).unwrap_or("/");
+        files_load(ups);
+        return;
+    }
     let pb = PathBuf::from(path);
     let fd = openat(pb.as_ptr(), O_RDONLY | O_DIRECTORY, 0);
     if fd >= 0 {
         close(fd);
         files_load(path);
+        return;
     }
+    // not a directory: show the file in the viewer
+    view_file(path, name);
 }
 
 /// The launcher overlay (opens from the Z emblem or F1).
@@ -448,6 +584,12 @@ unsafe fn draw_all() {
     if LAUNCHER {
         draw_launcher();
     }
+    if CTX {
+        draw_ctx();
+    }
+    if VIEW {
+        draw_view();
+    }
     // mouse cursor: small amber arrow (7x11)
     let cx = CUR_X;
     let cy = CUR_Y;
@@ -550,7 +692,7 @@ pub fn gui_run() {
         FOCUS = 0;
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
-        term_push("ZikriyonOS 4.4.0 — ZikD terminal");
+        term_push("ZikriyonOS 4.5.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -585,6 +727,25 @@ pub fn gui_run() {
                     let code = u16::from_le_bytes([ev[18], ev[19]]);
                     let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
                     if etype != 1 || value != 1 {
+                        continue;
+                    }
+                    if VIEW {
+                        // any of Esc / Enter / q closes the viewer
+                        if code == 1 || code == 28 || code == 16 {
+                            VIEW = false;
+                            draw_all();
+                        }
+                        continue;
+                    }
+                    if CTX {
+                        match code {
+                            103 => CTX_SEL = (CTX_SEL + 2) % 3,
+                            108 => CTX_SEL = (CTX_SEL + 1) % 3,
+                            28 => ctx_choose(),
+                            1 => CTX = false,
+                            _ => {}
+                        }
+                        draw_all();
                         continue;
                     }
                     if LAUNCHER {
@@ -741,7 +902,30 @@ pub fn gui_run() {
                             w.y = if ny < 0 { 0 } else if ny + w.h as i32 > FB_H as i32 { FB_H - w.h } else { ny as u32 };
                         }
                         draw_all();
+                    } else if etype == 1 && code == 273 {
+                        // right click: desktop context menu
+                        if value == 1 && CUR_X >= 62 {
+                            CTX = true;
+                            CTX_X = if CUR_X + 180 > FB_W { FB_W - 180 } else { CUR_X };
+                            CTX_Y = if CUR_Y + 110 > FB_H { FB_H - 110 } else { CUR_Y };
+                            CTX_SEL = 0;
+                            draw_all();
+                        }
                     } else if etype == 1 && code == 272 {
+                        if value == 1 && CTX {
+                            // click inside the context menu chooses the item
+                            if CUR_X >= CTX_X && CUR_X < CTX_X + 170 && CUR_Y >= CTX_Y + 12 && CUR_Y < CTX_Y + 12 + 84 {
+                                let sel = ((CUR_Y - CTX_Y - 12) / 28) as usize;
+                                if sel < 3 {
+                                    CTX_SEL = sel;
+                                    ctx_choose();
+                                }
+                            } else {
+                                CTX = false;
+                            }
+                            draw_all();
+                            continue;
+                        }
                         if value == 1 && CUR_X < 62 && CUR_Y < 64 {
                             // the Z emblem: toggle the launcher
                             LAUNCHER = !LAUNCHER;

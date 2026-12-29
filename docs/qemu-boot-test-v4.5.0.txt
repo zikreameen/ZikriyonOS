@@ -1,0 +1,7 @@
+# ZikriyonOS v4.5.0 — files .. navigation + file viewer test (QEMU -vga std 1280x800)
+# gui -> f1 -> down down ret (files /etc, selection = '..') -> screendump
+#     -> down + ret (open entry: directory -> listing, file -> viewer) -> screendump
+#     -> esc (close viewer) -> right-click on the desktop -> screendump (context menu)
+# screenshots: docs/zikd-dotdot-v4.5.0.png, docs/zikd-viewer-v4.5.0.png
+
+ 
