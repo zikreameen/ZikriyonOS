@@ -1,0 +1,70 @@
+# ZikriyonOS v1.2.0 QEMU boot test
+# qemu-system-x86_64 7.2 (TCG), -kernel bzImage -initrd initramfs.cpio.gz -append "console=ttyS0" -nographic -m 512M -drive file=disk.img,if=virtio
+# Kernel: 7.3.11-ZIKOS (#3, DRM_BOCHS + FB_VESA + DRM_VBOXVIDEO + DRM_VMWGFX + DRM_VIRTIO_GPU)
+# Commands: help, lsblk, uptime, hostname edge-pc1, hostname, uname, poweroff
+# (kernel log before /init trimmed)
+
+[    2.440875] Freeing unused kernel image (rodata/data gap) memory: 304K
+[    2.525196] x86/mm: Checked W+X mappings: passed, no W+X pages found.
+[    2.525800] 
+Run /init as init process
+
+  ______ _ _    _          ____   ___  ____  
+ |__  /_(_) | _(_)_ __ _  _/ __ \ / _ \/ ___| 
+   / /| | | |/ / | '__| || \ | | | | | \___ \ 
+  / /_| | |   <| | |  | || | |_| | |_| |___) |
+ /____|_|_|_|\_\_|_|   \_, |\___/ \___/|____/ 
+                        |__/                  
+
+  ZikriyonOS 1.2  —  Kernel: ZIKOS
+  Linux 7.3.11-ZIKOS x86_64 Linux
+  PID 1: zik-init (Rust, static, no BusyBox)
+  Type 'help' for the built-in commands.
+
+zikriyon@ZIKOS:~$ [    2.691759] input: ImExPS/2 Generic Explorer Mouse as /devices/platform/i8042/serio1/input/input3
+help
+helpZikriyonOS zik-sh — built-in commands:
+  help              show this help
+  clear             clear the screen
+  uname             print kernel information
+  hostname [NAME]   print or set the hostname (updates the prompt)
+  ls [dir]          list directory contents
+  cat FILE          print a file
+  echo ...          print arguments
+  pwd               print working directory
+  cd [dir]          change directory
+  mkdir DIR         create a directory
+  rm PATH           remove a file or empty directory
+  mount             list mounted filesystems (/proc/mounts)
+  free              show memory usage (/proc/meminfo)
+  dmesg             show the kernel ring buffer
+  ps                list running processes from /proc
+  lsblk             list block devices (/sys/block)
+  uptime            show uptime from /proc/uptime
+  reboot            reboot the machine
+  poweroff          power off the machine
+  exit              stop zik-sh (halts the machine)
+zikriyon@ZIKOS:~$ lsblk
+lsblkNAME              SIZE  TYPE
+loop1                0 MiB  disk
+loop6                0 MiB  disk
+loop4                0 MiB  disk
+sr0               1023 MiB  disk
+loop2                0 MiB  disk
+loop0                0 MiB  disk
+loop7                0 MiB  disk
+loop5                0 MiB  disk
+vda                 64 MiB  disk
+loop3                0 MiB  disk
+zikriyon@ZIKOS:~$ uptime
+uptimeup 0 days, 00:00:04   idle 2s
+zikriyon@ZIKOS:~$ hostname edge-pc1
+hostname edge-pc1hostname set to edge-pc1
+zikriyon@edge-pc1:~$ hostname
+hostnameedge-pc1
+zikriyon@edge-pc1:~$ uname
+unameLinux edge-pc1 7.3.11-ZIKOS #3 SMP PREEMPT_DYNAMIC Tue Dec 29 05:15:21 UTC 2026 x86_64
+zikriyon@edge-pc1:~$ poweroff
+poweroffZikriyonOS: powering off...
+[    8.876929] ACPI: PM: Preparing to enter system sleep state S5
+[    8.878216] reboot: Power down

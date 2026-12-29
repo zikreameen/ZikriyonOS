@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ZikriyonOS — build a BIOS + UEFI bootable ISO from bzImage + initramfs.
 # Usage: scripts/pack-iso.sh [VERSION]
-#   VERSION defaults to 1.1.0  ->  build/ZikriyonOS-v1.1.0.iso
+#   VERSION defaults to 1.2.0  ->  build/ZikriyonOS-v1.2.0.iso
 #
 # Requirements: xorriso, grub-mkrescue, grub-mkstandalone,
 #               grub-pc-bin (i386-pc modules) + grub-efi-amd64-bin (x86_64-efi modules).
@@ -10,7 +10,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-1.1.0}"
+VERSION="${1:-1.2.0}"
 KERNEL="$ROOT/build/linux/arch/x86/boot/bzImage"
 INITRD="$ROOT/initramfs/initramfs.cpio.gz"
 ISO="$ROOT/build/ZikriyonOS-v${VERSION}.iso"

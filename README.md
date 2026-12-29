@@ -9,7 +9,7 @@ A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** ker
 - **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
 
 ```
-  ZikriyonOS 1.1  —  Kernel: ZIKOS
+  ZikriyonOS 1.2  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
   PID 1: zik-init (Rust, static, no BusyBox)
 ```
@@ -25,7 +25,7 @@ userland/
   Cargo.toml                   # zik-init crate (#![no_std], no dependencies)
   .cargo/config.toml           # static freestanding link flags (-nostdlib -static)
   src/main.rs                  # PID 1: mounts /proc /sys /dev, banner, runs zik-sh
-  src/shell.rs                 # zik-sh: help, clear, uname, hostname, ls, cat, echo, pwd, cd, mkdir, rm, mount, free, dmesg, ps, reboot, poweroff, exit
+  src/shell.rs                 # zik-sh: help, clear, uname, hostname, ls, cat, echo, pwd, cd, mkdir, rm, mount, free, dmesg, ps, lsblk, uptime, reboot, poweroff, exit
   src/sys.rs                   # raw x86_64 syscall wrappers (inline asm, no libc)
 initramfs/
   os-release                   # /etc/os-release (NAME="ZikriyonOS", ID=zikriyonos, ...)
@@ -39,6 +39,8 @@ scripts/
 docs/
   qemu-boot-test.txt           # v1.0.0 boot transcript
   qemu-boot-test-v1.1.0.txt    # v1.1.0 boot transcript (new built-ins + dynamic hostname)
+  qemu-boot-test-v1.2.0.txt    # v1.2.0 boot transcript (lsblk + uptime added)
+  virtualbox-guide.md          # VirtualBox runbook (BIOS + UEFI, VMSVGA/VBoxSVGA)
 README.md
 .gitignore
 ```
@@ -83,7 +85,7 @@ runs `make olddefconfig` and builds `bzImage`.
 | Brand | `LOCALVERSION="-ZIKOS"`, `LOGO=y`, `LOGO_LINUX_CLUT224=y` |
 | Storage / FS | `BLK_DEV_NVME`, `SATA_AHCI`, `USB_STORAGE`, `EXT4_FS`, `BTRFS_FS`, `VFAT_FS`, `DEVTMPFS`, `DEVTMPFS_MOUNT`, `PROC_FS`, `SYSFS` |
 | Boot / UEFI | `EFI`, `EFI_STUB`, `FB_EFI`, `FRAMEBUFFER_CONSOLE` |
-| Graphics | `DRM`, `DRM_I915`, `DRM_AMDGPU`, `DRM_SIMPLEDRM`, `DRM_BOCHS` (QEMU stdvga), `FB_VESA` |
+| Graphics | `DRM`, `DRM_I915`, `DRM_AMDGPU`, `DRM_SIMPLEDRM`, `DRM_BOCHS` (QEMU stdvga), `DRM_VBOXVIDEO` (VirtualBox VBoxSVGA), `DRM_VMWGFX` (VirtualBox VMSVGA), `DRM_VIRTIO_GPU`, `FB_VESA` |
 | Input / USB | `USB_XHCI_HCD`, `USB_EHCI_HCD`, `HID_GENERIC`, `INPUT_EVDEV`, `SERIO_I8042` |
 | Power / ACPI | `ACPI`, `ACPI_BATTERY`, `ACPI_AC`, `CPU_FREQ` |
 | Networking | `NET`, `INET`, `ETHERNET`, `CFG80211`, `MAC80211`, `WLAN`, `E1000E`, `R8169`, `IWLWIFI`, `ATH9K`, `RTW88` |
@@ -94,7 +96,7 @@ All drivers are built in (`=y`), so a single `bzImage` boots without any module 
 ## zik-sh built-in commands
 
 `help`, `clear`, `uname`, `hostname [NAME]`, `ls`, `cat`, `echo`, `pwd`, `cd`, `mkdir`,
-`rm`, `mount`, `free`, `dmesg`, `ps`, `reboot`, `poweroff`, `exit`.
+`rm`, `mount`, `free`, `dmesg`, `ps`, `lsblk`, `uptime`, `reboot`, `poweroff`, `exit`.
 
 **Dynamic hostname prompt (v1.1.0):** the hostname defaults to `ZIKOS` at boot, so the
 prompt starts as `zikriyon@ZIKOS:~$`. `hostname <name>` calls `sethostname(2)` and the
@@ -109,7 +111,15 @@ Linux edge-pc1 7.3.11-ZIKOS #2 ... x86_64
 
 Other new built-ins read `/proc` and the kernel ring buffer directly:
 `mount` → `/proc/mounts`, `free` → `/proc/meminfo`, `dmesg` → `syslog(2)` READ_ALL,
-`ps` → numeric PID dirs in `/proc` + `/proc/<pid>/comm`.
+`ps` → numeric PID dirs in `/proc` + `/proc/<pid>/comm`,
+`lsblk` → `/sys/block/*/size` (+ `/proc/partitions` fallback),
+`uptime` → `/proc/uptime`.
+
+## VirtualBox
+
+Runbook: [`docs/virtualbox-guide.md`](docs/virtualbox-guide.md) — VM settings
+(4 vCPU, 2048–4096 MB RAM, VMSVGA/VBoxSVGA, Enable EFI toggle), BIOS vs UEFI test,
+serial log capture and troubleshooting.
 
 ## Boot in QEMU
 
@@ -138,34 +148,33 @@ You should see the ZikriyonOS banner and the `zikriyon@ZIKOS:~$` prompt, with no
    (`\bzImage` via EFI shell or `efibootmgr`).
 4. Serial console (115200 8N1) shows the same banner/prompt when `console=ttyS0` is in the command line.
 
-## Verified build (v1.1.0)
+## Verified build (v1.2.0)
 
 | Item | Value |
 |---|---|
-| Kernel | Linux 7.3.11 LTS (`7.3.y`), `uname -r` → `7.3.11-ZIKOS` (build #2) |
-| `bzImage` | 21,185,536 bytes (20.2 MB) — adds `DRM_BOCHS` + `FB_VESA` |
-| `initramfs.cpio.gz` | 13,890 bytes (13.6 KB) |
-| `ZikriyonOS-v1.1.0.iso` | 26,914,816 bytes (25.7 MB) — BIOS + UEFI (El Torito) |
-| `zik-init` (static ELF) | 37,440 bytes, statically linked, stripped |
-| QEMU test | banner, `ps` / `free` / `mount` / `dmesg`, `hostname edge-pc1` → prompt `zikriyon@edge-pc1:~$`, clean `poweroff`, no panic |
+| Kernel | Linux 7.3.11 LTS (`7.3.y`), `uname -r` → `7.3.11-ZIKOS` (build #3) |
+| `bzImage` | 21,349,376 bytes (20.4 MB) — adds `DRM_VBOXVIDEO` + `DRM_VMWGFX` for VirtualBox |
+| `initramfs.cpio.gz` | 31,302 bytes (30.6 KB) |
+| `ZikriyonOS-v1.2.0.iso` | 27,097,088 bytes (25.8 MB) — BIOS + UEFI (El Torito) |
+| `zik-init` (static ELF) | 62,016 bytes, statically linked, stripped |
+| QEMU test | `lsblk`, `uptime`, `hostname edge-pc1` → prompt `zikriyon@edge-pc1:~$`, clean `poweroff`, no panic |
 | ISO test | boots in QEMU BIOS mode to the `zikriyon@ZIKOS:~$` prompt |
 
-Full QEMU boot transcript: [`docs/qemu-boot-test-v1.1.0.txt`](docs/qemu-boot-test-v1.1.0.txt)
-(v1.0.0 transcript: [`docs/qemu-boot-test.txt`](docs/qemu-boot-test.txt))
+Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.0.txt`](docs/qemu-boot-test-v1.2.0.txt)
+(v1.1.0: [`docs/qemu-boot-test-v1.1.0.txt`](docs/qemu-boot-test-v1.1.0.txt),
+ v1.0.0: [`docs/qemu-boot-test.txt`](docs/qemu-boot-test.txt))
 
 ```
+zikriyon@ZIKOS:~$ lsblk
+NAME              SIZE  TYPE
+sr0               1023 MiB  disk
+vda                 64 MiB  disk
+zikriyon@ZIKOS:~$ uptime
+up 0 days, 00:00:04   idle 2s
 zikriyon@ZIKOS:~$ hostname edge-pc1
 hostname set to edge-pc1
 zikriyon@edge-pc1:~$ uname
-Linux edge-pc1 7.3.11-ZIKOS #2 SMP PREEMPT_DYNAMIC ... x86_64
-zikriyon@ZIKOS:~$ free
-              total        used        free   available
-Mem:         460252 kB     27620 kB    437996 kB    432632 kB
-zikriyon@ZIKOS:~$ mount
-rootfs  /      rootfs   rw
-devtmpfs /dev  devtmpfs rw
-proc    /proc  proc     rw
-sysfs   /sys   sysfs    rw
+Linux edge-pc1 7.3.11-ZIKOS #3 SMP PREEMPT_DYNAMIC ... x86_64
 ```
 
 ## Notes

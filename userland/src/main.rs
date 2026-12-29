@@ -74,7 +74,7 @@ fn banner() {
     put(" /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     put("                        |__/                  \n");
     put("\n");
-    out!("  ZikriyonOS 1.1  —  Kernel: ZIKOS\n");
+    out!("  ZikriyonOS 1.2  —  Kernel: ZIKOS\n");
     out!("  Linux {} {} {}\n", cstr(&u.release), cstr(&u.machine), cstr(&u.sysname));
     out!("  PID 1: zik-init (Rust, static, no BusyBox)\n");
     put("  Type 'help' for the built-in commands.\n\n");

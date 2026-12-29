@@ -261,6 +261,8 @@ fn cmd_help() {
     out!("  free              show memory usage (/proc/meminfo)\n");
     out!("  dmesg             show the kernel ring buffer\n");
     out!("  ps                list running processes from /proc\n");
+    out!("  lsblk             list block devices (/sys/block)\n");
+    out!("  uptime            show uptime from /proc/uptime\n");
     out!("  reboot            reboot the machine\n");
     out!("  poweroff          power off the machine\n");
     out!("  exit              stop zik-sh (halts the machine)\n");
@@ -364,6 +366,134 @@ fn cmd_dmesg() {
 
 fn is_numeric(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit())
+}
+
+
+/// Print one block device (name, size in MiB) from /sys/block/<name>/size.
+fn lsblk_print(name: &str, dir: &str) {
+    let mut p = PathBuf::from(dir);
+    p.push("/size");
+    let mut sbuf = [0u8; 64];
+    let sectors: u64 = match proc_read(p.as_str(), &mut sbuf) {
+        Some(s) => s.trim().parse().unwrap_or(0),
+        None => 0,
+    };
+    let bytes = sectors.saturating_mul(512);
+    if bytes >= 1024 * 1024 * 1024 {
+        out!("{:<14} {:>7} GiB  disk\n", name, bytes / (1024 * 1024 * 1024));
+    } else {
+        out!("{:<14} {:>7} MiB  disk\n", name, bytes / (1024 * 1024));
+    }
+}
+
+fn cmd_lsblk() {
+    let fd = unsafe { openat(b"/sys/block\0".as_ptr(), O_RDONLY | O_DIRECTORY, 0) };
+    if fd < 0 {
+        // fall back to /proc/partitions when /sys is not mounted
+        let mut buf = [0u8; 2048];
+        let n = read_file("/proc/partitions", &mut buf);
+        if n <= 0 {
+            out!("lsblk: cannot read /sys/block or /proc/partitions: error {}\n", -fd);
+            return;
+        }
+        out!("{}\n", core::str::from_utf8(&buf[..n as usize]).unwrap_or(""));
+        return;
+    }
+    out!("NAME              SIZE  TYPE\n");
+    let mut buf = [0u8; 4096];
+    let mut found = 0usize;
+    loop {
+        let n = unsafe { getdents64(fd, buf.as_mut_ptr(), buf.len()) };
+        if n <= 0 {
+            break;
+        }
+        let mut off = 0usize;
+        while off < n as usize {
+            let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
+            let name_bytes = &buf[off + 19..off + reclen];
+            let mut nl = 0;
+            while nl < name_bytes.len() && name_bytes[nl] != 0 {
+                nl += 1;
+            }
+            if let Ok(name) = core::str::from_utf8(&name_bytes[..nl]) {
+                if name != "." && name != ".." {
+                    let mut dir = PathBuf::from("/sys/block/");
+                    dir.push(name);
+                    lsblk_print(name, dir.as_str());
+                    found += 1;
+                    // partitions: /sys/block/<dev>/<dev>N
+                    let dfd = unsafe { openat(dir.as_ptr(), O_RDONLY | O_DIRECTORY, 0) };
+                    if dfd >= 0 {
+                        let mut pbuf = [0u8; 4096];
+                        loop {
+                            let pn = unsafe { getdents64(dfd, pbuf.as_mut_ptr(), pbuf.len()) };
+                            if pn <= 0 {
+                                break;
+                            }
+                            let mut poff = 0usize;
+                            while poff < pn as usize {
+                                let preclen = u16::from_le_bytes([pbuf[poff + 16], pbuf[poff + 17]]) as usize;
+                                let pname_b = &pbuf[poff + 19..poff + preclen];
+                                let mut pnl = 0;
+                                while pnl < pname_b.len() && pname_b[pnl] != 0 {
+                                    pnl += 1;
+                                }
+                                if let Ok(pname) = core::str::from_utf8(&pname_b[..pnl]) {
+                                    if pname.starts_with(name) && pname.len() > name.len()
+                                        && pname.as_bytes()[name.len()].is_ascii_digit()
+                                    {
+                                        let mut pdir = PathBuf::from("/sys/block/");
+                                        pdir.push(name);
+                                        pdir.push("/");
+                                        pdir.push(pname);
+                                        let mut psb = [0u8; 64];
+                                        let mut sp = PathBuf::from("/sys/block/");
+                                        sp.push(name);
+                                        sp.push("/");
+                                        sp.push(pname);
+                                        sp.push("/size");
+                                        let secs: u64 = proc_read(sp.as_str(), &mut psb)
+                                            .and_then(|v| v.trim().parse().ok())
+                                            .unwrap_or(0);
+                                        out!("{:<14} {:>7} MiB  part\n", pname, secs.saturating_mul(512) / (1024 * 1024));
+                                    }
+                                }
+                                poff += preclen;
+                            }
+                        }
+                        unsafe {
+                            close(dfd);
+                        }
+                    }
+                }
+            }
+            off += reclen;
+        }
+    }
+    unsafe {
+        close(fd);
+    }
+    if found == 0 {
+        out!("lsblk: no block devices found\n");
+    }
+}
+
+fn cmd_uptime() {
+    let mut buf = [0u8; 256];
+    match proc_read("/proc/uptime", &mut buf) {
+        Some(t) => {
+            let mut it = t.split_whitespace();
+            let up: f64 = it.next().unwrap_or("0").parse().unwrap_or(0.0);
+            let idle: f64 = it.next().unwrap_or("0").parse().unwrap_or(0.0);
+            let total = up as u64;
+            let d = total / 86400;
+            let h = (total % 86400) / 3600;
+            let m = (total % 3600) / 60;
+            let s = total % 60;
+            out!("up {} day{}, {:02}:{:02}:{:02}   idle {}s\n", d, if d == 1 { "" } else { "s" }, h, m, s, idle as u64);
+        }
+        None => out!("uptime: cannot read /proc/uptime\n"),
+    }
 }
 
 fn cmd_ps() {
@@ -594,6 +724,8 @@ pub fn run(line: &str) {
         "free" => cmd_free(),
         "dmesg" => cmd_dmesg(),
         "ps" => cmd_ps(),
+        "lsblk" => cmd_lsblk(),
+        "uptime" => cmd_uptime(),
         "reboot" => cmd_reboot(),
         "poweroff" => cmd_poweroff(),
         "exit" => {
