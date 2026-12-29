@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ZikriyonOS — pack /init + /etc/os-release into initramfs.cpio.gz
+# ZikriyonOS — pack /init, /bin/zik-sh, /etc/os-release and the /dev nodes into initramfs.cpio.gz
 # Usage: initramfs/build-initramfs.sh
 set -euo pipefail
 
@@ -16,11 +16,71 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE"/{dev,proc,sys,tmp,etc,root,bin}
 cp "$ROOT/initramfs/init" "$STAGE/init"
 chmod 755 "$STAGE/init"
+# zik-sh is compiled into the same static binary as zik-init; ship it as /bin/zik-sh too.
+cp "$ROOT/initramfs/init" "$STAGE/bin/zik-sh"
+chmod 755 "$STAGE/bin/zik-sh"
 cp "$ROOT/initramfs/os-release" "$STAGE/etc/os-release"
 chmod 644 "$STAGE/etc/os-release"
 
-cd "$STAGE"
-find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -9 > "$OUT"
+# Write ONE cpio newc archive: every file in the staging tree plus the two device
+# nodes /dev/console (char 5:1) and /dev/null (char 1:3). mknod needs root, so the
+# device nodes are emitted as cpio records directly (no root needed, no concatenated
+# archives — the kernel rejects "junk" after a second archive).
+python3 - "$STAGE" "$OUT" <<'PY'
+import gzip
+import os
+import stat
+import sys
+
+stage, out = sys.argv[1], sys.argv[2]
+
+
+def newc(name, mode, data=b"", ino=0, rdevmajor=0, rdevminor=0, mtime=0):
+    nameb = name.encode() + b"\0"
+    nlink = 2 if stat.S_ISDIR(mode) else 1
+    fields = [ino, mode, 0, 0, nlink, mtime, len(data), 0, 0, rdevmajor, rdevminor, len(nameb), 0]
+    hdr = b"070701" + b"".join(b"%08X" % f for f in fields)
+    pad = b"\0" * ((4 - (len(hdr) + len(nameb)) % 4) % 4)
+    body = data + b"\0" * ((4 - len(data) % 4) % 4)
+    return hdr + nameb + pad + body
+
+
+entries = []
+ino = 1
+for dirpath, dirnames, filenames in os.walk(stage):
+    dirnames.sort()
+    filenames.sort()
+    rel = os.path.relpath(dirpath, stage)
+    for d in dirnames:
+        p = os.path.join(dirpath, d)
+        name = d if rel == "." else rel + "/" + d
+        entries.append(newc(name, stat.S_IFDIR | 0o755, ino=ino))
+        ino += 1
+    for f in filenames:
+        p = os.path.join(dirpath, f)
+        name = f if rel == "." else rel + "/" + f
+        st = os.stat(p)
+        mode = stat.S_IFREG | stat.S_IMODE(st.st_mode)
+        with open(p, "rb") as fh:
+            data = fh.read()
+        entries.append(newc(name, mode, data=data, ino=ino, mtime=int(st.st_mtime)))
+        ino += 1
+
+# device nodes
+entries.append(newc("dev/console", stat.S_IFCHR | 0o600, ino=ino, rdevmajor=5, rdevminor=1))
+ino += 1
+entries.append(newc("dev/null", stat.S_IFCHR | 0o666, ino=ino, rdevmajor=1, rdevminor=3))
+
+# trailer
+trailer = newc("TRAILER!!!", 0)
+archive = b"".join(entries) + trailer
+archive += b"\0" * ((512 - len(archive) % 512) % 512)
+
+with gzip.open(out, "wb", compresslevel=9) as gz:
+    gz.write(archive)
+
+print("initramfs: %d entries, %d bytes compressed" % (len(entries), os.path.getsize(out)))
+PY
 
 echo "==> initramfs: $OUT"
 ls -lh "$OUT"

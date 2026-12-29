@@ -9,7 +9,7 @@ A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** ker
 - **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
 
 ```
-  ZikriyonOS 1.2.1  —  Kernel: ZIKOS
+  ZikriyonOS 1.2.2  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
   PID 1: zik-init (Rust, static, no BusyBox)
 ```
@@ -41,6 +41,7 @@ docs/
   qemu-boot-test-v1.1.0.txt    # v1.1.0 boot transcript (new built-ins + dynamic hostname)
   qemu-boot-test-v1.2.0.txt    # v1.2.0 boot transcript (lsblk + uptime added)
   qemu-boot-test-v1.2.1.txt    # v1.2.1 ISO boot via the Safe Console (nomodeset) GRUB entry
+  qemu-boot-test-v1.2.2.txt    # v1.2.2 ISO boot (single-archive initramfs with /dev nodes)
   virtualbox-guide.md          # VirtualBox runbook (BIOS + UEFI, VMSVGA/VBoxSVGA)
 README.md
 .gitignore
@@ -122,6 +123,13 @@ Runbook: [`docs/virtualbox-guide.md`](docs/virtualbox-guide.md) — VM settings
 (4 vCPU, 2048–4096 MB RAM, VMSVGA/VBoxSVGA, Enable EFI toggle), BIOS vs UEFI test,
 serial log capture and troubleshooting.
 
+**v1.2.2 — PID 1 diagnostics:** `zik-init` now mounts /dev, /proc, /sys and reports any
+failure with its error code, creates `/dev/console` and `/dev/null` itself if devtmpfs
+did not, attaches fd 0/1/2 to `/dev/console`, and on a failed console read prints the
+errno to stdout, `/dev/console` and `/dev/ttyS0`, re-attaches the console, and only then
+halts — never silently. The initramfs is one cpio newc archive holding `/init`,
+`/bin/zik-sh`, `/etc/os-release`, `/dev/console` and `/dev/null`.
+
 **v1.2.1 — important for VirtualBox:** the DRM guest drivers fail to bind there
 (`drm:vmwgfx unsupported hypervisor` with VMSVGA, `drm:vbox_hw_init *ERROR*
 vboxvideo: vbva_enable failed; hgsm_get_mode_hints failed: -5` with VBoxSVGA) and the
@@ -158,34 +166,22 @@ You should see the ZikriyonOS banner and the `zikriyon@ZIKOS:~$` prompt, with no
    (`\bzImage` via EFI shell or `efibootmgr`).
 4. Serial console (115200 8N1) shows the same banner/prompt when `console=ttyS0` is in the command line.
 
-## Verified build (v1.2.1)
+## Verified build (v1.2.2)
 
 | Item | Value |
 |---|---|
-| Kernel | Linux 7.3.11 LTS (`7.3.y`), `uname -r` → `7.3.11-ZIKOS` (build #3) |
-| `bzImage` | 21,349,376 bytes (20.4 MB) — same kernel as v1.2.0 |
-| `initramfs.cpio.gz` | 31,368 bytes (30.6 KB) — zik-init retries a failed console read |
-| `ZikriyonOS-v1.2.1.iso` | 27,097,088 bytes (25.8 MB) — BIOS + UEFI, GRUB menu with Safe Console entries |
+| Kernel | Linux 7.3.11 LTS (`7.3.y`), `uname -r` → `7.3.11-ZIKOS` (build #3, unchanged) |
+| `bzImage` | 21,349,376 bytes (20.4 MB) — same kernel as v1.2.0/v1.2.1 |
+| `initramfs.cpio.gz` | 64,858 bytes — one cpio archive: /init, /bin/zik-sh, /etc/os-release, /dev/console, /dev/null |
+| `ZikriyonOS-v1.2.2.iso` | 27,129,856 bytes (25.9 MB) — BIOS + UEFI, Safe Console GRUB entries |
 | `zik-init` (static ELF) | 62,016 bytes, statically linked, stripped |
-| QEMU test | ISO boots via the default entry and via **Safe Console / nomodeset** → `zikriyon@ZIKOS:~$`, no panic |
+| QEMU test | ISO boots via default entry and Safe Console / nomodeset → `zikriyon@ZIKOS:~$`, no initramfs warning, no panic |
 
-Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.1.txt`](docs/qemu-boot-test-v1.2.1.txt)
-(v1.2.0: [`docs/qemu-boot-test-v1.2.0.txt`](docs/qemu-boot-test-v1.2.0.txt),
+Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.2.txt`](docs/qemu-boot-test-v1.2.2.txt)
+(v1.2.1: [`docs/qemu-boot-test-v1.2.1.txt`](docs/qemu-boot-test-v1.2.1.txt),
+ v1.2.0: [`docs/qemu-boot-test-v1.2.0.txt`](docs/qemu-boot-test-v1.2.0.txt),
  v1.1.0: [`docs/qemu-boot-test-v1.1.0.txt`](docs/qemu-boot-test-v1.1.0.txt),
  v1.0.0: [`docs/qemu-boot-test.txt`](docs/qemu-boot-test.txt))
-
-```
-GRUB menu (10 s):
-  * ZikriyonOS 1.2.1 (ZIKOS kernel 7.3.11)
-    ZikriyonOS 1.2.1 (Safe Console / nomodeset)      <- pick this in VirtualBox
-    ZikriyonOS 1.2.1 (verbose console)
-    ZikriyonOS 1.2.1 (Safe Console / nomodeset, verbose)
-
-  ZikriyonOS 1.2.1  —  Kernel: ZIKOS
-  Linux 7.3.11-ZIKOS x86_64
-zikriyon@ZIKOS:~$ uname
-Linux ZIKOS 7.3.11-ZIKOS #3 SMP PREEMPT_DYNAMIC ... x86_64
-```
 
 ## Notes
 

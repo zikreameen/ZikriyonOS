@@ -67,6 +67,8 @@ pub const SYS_GETDENTS64: usize = 217;
 pub const SYS_MOUNT: usize = 165;
 pub const SYS_REBOOT: usize = 169;
 pub const SYS_NANOSLEEP: usize = 35;
+pub const SYS_MKNODAT: usize = 259;
+pub const SYS_DUP2: usize = 33;
 pub const SYS_EXIT_GROUP: usize = 231;
 pub const SYS_SYNC: usize = 162;
 pub const SYS_GETPID: usize = 39;
@@ -151,6 +153,21 @@ pub unsafe fn sleep_ms(ms: u64) {
         tv_nsec: ((ms % 1000) * 1_000_000) as i64,
     };
     syscall2(SYS_NANOSLEEP, &ts as *const Timespec as usize, 0);
+}
+
+pub unsafe fn mknodat(path: *const u8, mode: usize, dev: usize) -> isize {
+    syscall6(SYS_MKNODAT, AT_FDCWD as usize, path as usize, mode, dev, 0, 0)
+}
+
+pub unsafe fn dup2(oldfd: isize, newfd: isize) -> isize {
+    syscall2(SYS_DUP2, oldfd as usize, newfd as usize)
+}
+
+/// Linux char-device mode bits and makedev() for old-style (8 bit major) numbers.
+pub const S_IFCHR: usize = 0o020000;
+
+pub fn makedev(major: usize, minor: usize) -> usize {
+    ((major & 0xff) << 8) | (minor & 0xff)
 }
 
 pub unsafe fn reboot(cmd: usize) -> isize {

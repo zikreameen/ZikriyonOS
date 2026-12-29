@@ -1,0 +1,22 @@
+# ZikriyonOS v1.2.2 — ISO boot in QEMU (BIOS, default GRUB entry)
+# qemu-system-x86_64 -cdrom ZikriyonOS-v1.2.2.iso -boot d -m 512M -nographic
+# initramfs: single cpio newc archive with /init, /bin/zik-sh, /etc/os-release, /dev/console, /dev/null
+# Result: no 'Initramfs unpacking failed' message, banner + zikriyon@ZIKOS:~$ prompt, clean poweroff
+
+  ______ _ _    _          ____   ___  ____  
+ |__  /_(_) | _(_)_ __ _  _/ __ \ / _ \/ ___| 
+   / /| | | |/ / | '__| || \ | | | | | \___ \ 
+  / /_| | |   <| | |  | || | |_| | |_| |___) |
+ /____|_|_|_|\_\_|_|   \_, |\___/ \___/|____/ 
+                        |__/                  
+
+  ZikriyonOS 1.2.2  —  Kernel: ZIKOS
+  Linux 7.3.11-ZIKOS x86_64 Linux
+  PID 1: zik-init (Rust, static, no BusyBox)
+  Type 'help' for the built-in commands.
+
+zikriyon@ZIKOS:~$ uname
+unameLinux ZIKOS 7.3.11-ZIKOS #3 SMP PREEMPT_DYNAMIC Tue Dec 29 05:15:21 UTC 2026 x86_64
+zikriyon@ZIKOS:~$ poweroff
+poweroffZikriyonOS: powering off...
+[    5.258944] reboot: Power down

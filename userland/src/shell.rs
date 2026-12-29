@@ -71,12 +71,15 @@ pub fn put(s: &str) {
 
 // ---------- line reading ----------
 
-/// Read one line from stdin (fd 0). Returns None on EOF.
+/// Last result of read(0): 0 = EOF, negative = errno. Read by zik-init for diagnostics.
+pub static mut LAST_READ_ERR: isize = 0;
+
+/// Read one line from stdin (fd 0). Returns None on EOF or on a persistent read error.
 ///
 /// If the read fails with an error (for example when a DRM driver unbinds and the
-/// framebuffer console that /dev/console pointed at disappears) we do not halt at
-/// once: sleep 200 ms and retry for up to ~10 s, so the shell survives a console
-/// re-registration instead of ending in `reboot: System halted`.
+/// framebuffer console that /dev/console pointed at disappears) we retry briefly
+/// (5 x 100 ms) and record the errno in LAST_READ_ERR; zik-init then reports it and
+/// re-attaches /dev/console instead of halting at once.
 pub fn read_line(buf: &mut [u8]) -> Option<usize> {
     let mut len = 0usize;
     let mut c = [0u8; 1];
@@ -84,18 +87,24 @@ pub fn read_line(buf: &mut [u8]) -> Option<usize> {
     loop {
         let n = unsafe { read(0, c.as_mut_ptr(), 1) };
         if n == 0 {
+            unsafe {
+                LAST_READ_ERR = 0;
+            }
             if len == 0 {
                 return None;
             }
             return Some(len);
         }
         if n < 0 {
+            unsafe {
+                LAST_READ_ERR = n;
+            }
             read_errors += 1;
-            if read_errors > 50 {
+            if read_errors > 5 {
                 return None;
             }
             unsafe {
-                sleep_ms(200);
+                sleep_ms(100);
             }
             continue;
         }
