@@ -3914,7 +3914,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 3.0.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 4.0.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -4482,6 +4482,101 @@ fn cmd_alias_line(rest: &str) {
 
 /// Run one line: handles pipes (`cmd1 | cmd2 ...`, up to 4 stages) by writing each
 /// stage's output to a temp file and giving that path to the next stage.
+// ---------- v4.0.0: fb — framebuffer graphics (GUI ka pehla layer) ----------
+
+fn cmd_fb(arg: Option<&str>, arg2: Option<&str>, arg3: Option<&str>, arg4: Option<&str>, arg5: Option<&str>, arg6: Option<&str>, arg7: Option<&str>, arg8: Option<&str>, line: &str) {
+    let sub = arg.unwrap_or("info");
+    if sub == "info" {
+        // report the framebuffer device even if open fails
+        let mut b = [0u8; 64];
+        let n = read_file("/sys/class/graphics/fb0/virtual_size", &mut b);
+        if n > 0 {
+            out!("fb0 virtual_size: {}", core::str::from_utf8(&b[..n as usize]).unwrap_or(""));
+        }
+        let n2 = read_file("/sys/class/graphics/fb0/bits_per_pixel", &mut b);
+        if n2 > 0 {
+            out!("fb0 bits_per_pixel: {}\n", core::str::from_utf8(&b[..n2 as usize]).unwrap_or("").trim());
+        }
+        if unsafe { crate::fb::fb_open() } {
+            out!("fb: {}x{} bpp {} stride {} ({} bytes)\n", unsafe { crate::fb::FB_W }, unsafe { crate::fb::FB_H }, unsafe { crate::fb::FB_BPP }, unsafe { crate::fb::FB_STRIDE }, unsafe { crate::fb::FB_LEN });
+        } else {
+            out!("fb: cannot open /dev/fb0 (no framebuffer — boot with a VGA device)\n");
+            set_status(1);
+        }
+        return;
+    }
+    if !unsafe { crate::fb::fb_open() } {
+        out!("fb: cannot open /dev/fb0\n");
+        set_status(1);
+        return;
+    }
+    if sub == "clear" {
+        let r = arg2.and_then(|v| v.parse::<u8>().ok()).unwrap_or(0);
+        let g = arg3.and_then(|v| v.parse::<u8>().ok()).unwrap_or(0);
+        let b = arg4.and_then(|v| v.parse::<u8>().ok()).unwrap_or(0);
+        unsafe { crate::fb::fb_fill(r, g, b) };
+        out!("fb: cleared to {} {} {}\n", r, g, b);
+        return;
+    }
+    if sub == "rect" {
+        let x = arg2.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+        let y = arg3.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+        let w = arg4.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+        let h = arg5.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+        let r = arg6.and_then(|v| v.parse::<u8>().ok()).unwrap_or(255);
+        let g = arg7.and_then(|v| v.parse::<u8>().ok()).unwrap_or(255);
+        let b = arg8.and_then(|v| v.parse::<u8>().ok()).unwrap_or(255);
+        unsafe { crate::fb::fb_rect(x, y, w, h, r, g, b) };
+        return;
+    }
+    if sub == "text" || sub == "btext" {
+        let x = arg2.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+        let y = arg3.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+        // the text is everything after the 4th token: "fb text X Y <TEXT>"
+        let b = line.as_bytes();
+        let mut pos = 0usize;
+        let mut n = 0;
+        while n < 4 && pos < b.len() {
+            while pos < b.len() && b[pos] == b' ' {
+                pos += 1;
+            }
+            while pos < b.len() && b[pos] != b' ' {
+                pos += 1;
+            }
+            n += 1;
+        }
+        let t = line[pos..].trim();
+        let scale = if sub == "btext" { 2 } else { 1 };
+        unsafe { crate::fb::fb_text(x, y, t, scale, 240, 240, 255) };
+        return;
+    }
+    if sub == "logo" {
+        let x = arg2.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+        let y = arg3.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+        let sc = arg4.and_then(|v| v.parse::<u32>().ok()).unwrap_or(2);
+        if unsafe { crate::fb::fb_ppm(x, y, sc, "/usr/share/zikos/logo.ppm") } {
+            out!("fb: logo drawn at {},{} (x{})\n", x, y, sc);
+        } else {
+            out!("fb: logo not found at /usr/share/zikos/logo.ppm\n");
+            set_status(1);
+        }
+        return;
+    }
+    if sub == "gui" {
+        unsafe { crate::fb::fb_gui() };
+        out!("fb: desktop drawn ({}x{})\n", unsafe { crate::fb::FB_W }, unsafe { crate::fb::FB_H });
+        return;
+    }
+    out!("fb — framebuffer graphics\n");
+    out!("  fb info                    framebuffer size/bpp\n");
+    out!("  fb clear R G B             fill the screen\n");
+    out!("  fb rect X Y W H R G B      filled rectangle\n");
+    out!("  fb text X Y TEXT           draw text (8x8 font)\n");
+    out!("  fb btext X Y TEXT          draw text 2x\n");
+    out!("  fb logo X Y [SCALE]        draw the ZikriyonOS logo\n");
+    out!("  fb gui                     draw the ZikriyonOS desktop demo\n");
+}
+
 // ---------- v3.0.0: zos — ZikriyonOS ka apna package manager (apt nahi) ----------
 //
 // Repo: /zos/repo/<name>/meta (name:, version:, desc:) + bin/*.zik files.
@@ -6028,6 +6123,11 @@ fn run_simple(line: &str) {
     let arg = parts.next();
     let arg2 = parts.next();
     let arg3 = parts.next();
+    let arg4 = parts.next();
+    let arg5 = parts.next();
+    let arg6 = parts.next();
+    let arg7 = parts.next();
+    let arg8 = parts.next();
     match cmd {
         "help" => cmd_help(),
         "clear" => put("\x1b[2J\x1b[H"),
@@ -6103,6 +6203,7 @@ fn run_simple(line: &str) {
         "man" => cmd_man(arg),
         "ziktest" => cmd_ziktest(),
         "zos" => cmd_zos(arg, arg2),
+        "fb" => cmd_fb(arg, arg2, arg3, arg4, arg5, arg6, arg7, arg8, line),
         "zikfetch" => cmd_zikfetch(),
         "find" => cmd_find(arg, arg2),
         "edit" => cmd_edit(arg),

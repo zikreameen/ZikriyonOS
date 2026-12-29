@@ -13,7 +13,7 @@ if [ ! -x "$ROOT/initramfs/init" ]; then
 fi
 
 rm -rf "$STAGE"
-mkdir -p "$STAGE"/{dev,proc,sys,tmp,etc,root,bin,mnt,var/log,usr/bin,var/lib/zos,zos}
+mkdir -p "$STAGE"/{dev,proc,sys,tmp,etc,root,bin,mnt,var/log,usr/bin,var/lib/zos,zos,usr/share/zikos}
 cp "$ROOT/initramfs/init" "$STAGE/init"
 chmod 755 "$STAGE/init"
 # zik-sh is compiled into the same static binary as zik-init; ship it as /bin/zik-sh too.
@@ -35,6 +35,9 @@ cp "$ROOT/initramfs/timezone" "$STAGE/etc/timezone"
 chmod 644 "$STAGE/etc/timezone"
 # zos package repository (packages: hello, sysinfo, motd, zikcalc)
 cp -r "$ROOT/initramfs/zos/repo" "$STAGE/zos/repo"
+# ZikriyonOS logo for fb logo / fb gui (80x80 P3 PPM)
+cp "$ROOT/initramfs/share/zikos/logo.ppm" "$STAGE/usr/share/zikos/logo.ppm"
+chmod 644 "$STAGE/usr/share/zikos/logo.ppm"
 
 # Write ONE cpio newc archive: every file in the staging tree plus the two device
 # nodes /dev/console (char 5:1) and /dev/null (char 1:3). mknod needs root, so the

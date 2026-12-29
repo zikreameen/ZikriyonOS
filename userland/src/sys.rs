@@ -77,6 +77,7 @@ pub const SYS_CLOCK_SETTIME: usize = 227;
 pub const SYS_STATFS: usize = 137;
 pub const SYS_NEWFSTATAT: usize = 262;
 pub const SYS_IOCTL: usize = 16;
+pub const SYS_MMAP: usize = 9;
 pub const SYS_SOCKET: usize = 41;
 pub const SYS_CONNECT: usize = 42;
 pub const SYS_SENDTO: usize = 44;
@@ -278,6 +279,10 @@ pub unsafe fn bind(fd: isize, addr: *const u8, alen: usize) -> isize {
 
 pub unsafe fn ioctl(fd: isize, req: usize, arg: usize) -> isize {
     syscall3(SYS_IOCTL, fd as usize, req, arg)
+}
+
+pub unsafe fn mmap(addr: usize, len: usize, prot: usize, flags: usize, fd: isize, off: usize) -> isize {
+    syscall6(SYS_MMAP, addr, len, prot, flags, fd as usize, off)
 }
 
 pub unsafe fn statfs(path: *const u8, buf: *mut u8) -> isize {
