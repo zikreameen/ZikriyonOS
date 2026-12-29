@@ -1,0 +1,7 @@
+# ZikriyonOS v5.0.0 — Desktop Edition: launcher (6 items) + settings window (QEMU -vga std 1280x800)
+# gui -> f1 (launcher: Terminal, zos, Files, System, Settings, Quit) -> screendump
+#     -> down x4 + ret (Settings) -> screendump (hostname, timezone, gui autostart, version, display)
+#     -> tab, esc -> poweroff
+# screenshots: docs/zikd-launcher-v5.0.0.png, docs/zikd-settings-v5.0.0.png
+
+

@@ -28,12 +28,15 @@ struct Win {
     body: &'static str,
 }
 
-static mut WINS: [Win; 4] = [
+static mut WINS: [Win; 5] = [
     Win { x: 150, y: 150, w: 470, h: 250, title: "zik-sh — terminal", body: "" },
     Win { x: 620, y: 210, w: 400, h: 200, title: "zos", body: "hello    1.0  installed\nsysinfo  1.0  installed\nmotd     1.0  -\nzikcalc  1.0  -" },
     Win { x: 400, y: 470, w: 380, h: 170, title: "system", body: "kernel  7.3.11-ZIKOS\nshell   zik-sh\nserver  ZikD\nwm      ZikWM (Noor)" },
     Win { x: 880, y: 470, w: 320, h: 190, title: "files — /etc", body: "" },
+    Win { x: 200, y: 430, w: 300, h: 150, title: "settings", body: "" },
 ];
+static mut SET_BODY: [u8; 256] = [0; 256];
+static mut SET_LEN: usize = 0;
 static mut FOCUS: usize = 0;
 static mut KFD: isize = -1;
 static mut MFD: isize = -1;
@@ -58,9 +61,9 @@ static mut CTX_X: u32 = 0;
 static mut CTX_Y: u32 = 0;
 static mut CTX_SEL: usize = 0;
 const CTX_ITEMS: [&str; 3] = ["Terminal", "Files", "Close menu"];
-static mut CLOSED: [bool; 4] = [false; 4];
-static mut MINI: [bool; 4] = [false; 4];
-static mut HSAVE: [u32; 4] = [0; 4];
+static mut CLOSED: [bool; 5] = [false; 5];
+static mut MINI: [bool; 5] = [false; 5];
+static mut HSAVE: [u32; 5] = [0; 5];
 static mut FILE_SEL: usize = 0;
 static mut FILE_PATH: [u8; 64] = [0; 64];
 static mut FILE_PATH_LEN: usize = 0;
@@ -70,7 +73,7 @@ static mut LAUNCH_SEL: usize = 0;
 static mut FILE_LINES: [[u8; 58]; 8] = [[0; 58]; 8];
 static mut FILE_LEN: [usize; 8] = [0; 8];
 static mut FILE_N: usize = 0;
-const LAUNCH_ITEMS: [&str; 5] = ["Terminal", "zos", "Files", "System", "Quit"];
+const LAUNCH_ITEMS: [&str; 6] = ["Terminal", "zos", "Files", "System", "Settings", "Quit"];
 
 /// Read a directory and keep the first 8 names for the files window.
 unsafe fn files_load(dir: &str) {
@@ -280,18 +283,65 @@ unsafe fn files_enter() {
     view_file(path, name);
 }
 
+/// Build the settings window body from the live system: hostname, timezone, autostart.
+unsafe fn settings_build() {
+    let mut b = [0u8; 256];
+    let mut n = 0usize;
+    let mut push = |t: &str, n: &mut usize| {
+        for &c in t.as_bytes() {
+            if *n + 1 < b.len() {
+                b[*n] = c;
+                *n += 1;
+            }
+        }
+    };
+    // hostname
+    let mut hn = [0u8; 64];
+    let h = crate::shell::read_file("/proc/sys/kernel/hostname", &mut hn);
+    let hs = if h > 0 { core::str::from_utf8(&hn[..h as usize]).unwrap_or("ZIKOS").trim() } else { "ZIKOS" };
+    push("hostname: ", &mut n);
+    push(hs, &mut n);
+    push("\n", &mut n);
+    // timezone
+    let mut tz = [0u8; 32];
+    let t = crate::shell::read_file("/etc/timezone", &mut tz);
+    let ts = if t > 0 { core::str::from_utf8(&tz[..t as usize]).unwrap_or("+00:00").trim() } else { "+00:00" };
+    push("timezone: ", &mut n);
+    push(ts, &mut n);
+    push("\n", &mut n);
+    // gui autostart
+    let ap = PathBuf::from("/etc/autogui");
+    let fd = openat(ap.as_ptr(), O_RDONLY, 0);
+    let on = fd >= 0;
+    if fd >= 0 {
+        close(fd);
+    }
+    push("gui autostart: ", &mut n);
+    push(if on { "on" } else { "off" }, &mut n);
+    push("\n", &mut n);
+    push("version: ZikriyonOS 5.0.0", &mut n);
+    push("\n", &mut n);
+    push("display: ZikD / ZikWM (Noor)", &mut n);
+    push("\n", &mut n);
+    SET_LEN = n;
+    SET_BODY[..n].copy_from_slice(&b[..n]);
+    // point the settings window at the buffer (static storage -> 'static is valid)
+    let txt: &'static str = core::str::from_utf8(core::slice::from_raw_parts(SET_BODY.as_ptr(), SET_LEN)).unwrap_or("");
+    WINS[4].body = txt;
+}
+
 /// The launcher overlay (opens from the Z emblem or F1).
 unsafe fn draw_launcher() {
     let px = 72u32;
     let py = 90u32;
     let pw = 240u32;
-    let ph = 5 * 30 + 18;
+    let ph = 6 * 30 + 18;
     fb_rect(px + 5, py + 6, pw, ph, 4, 4, 10);
     fb_rect(px, py, pw, ph, 22, 20, 46);
     fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
     fb_text(px + 10, py + 8, "ZikriyonOS — apps", 1, AMBER.0, AMBER.1, AMBER.2);
     let mut i = 0usize;
-    while i < 5 {
+    while i < 6 {
         let iy = py + 26 + i as u32 * 30;
         if i == LAUNCH_SEL {
             fb_rect(px + 6, iy - 4, pw - 12, 26, 44, 38, 88);
@@ -323,6 +373,12 @@ unsafe fn launch_choose() {
             CLOSED[2] = false;
             MINI[2] = false;
             FOCUS = 2;
+        }
+        4 => {
+            settings_build();
+            CLOSED[4] = false;
+            MINI[4] = false;
+            FOCUS = 4;
         }
         _ => {
             QUIT = true;
@@ -444,9 +500,9 @@ unsafe fn draw_desktop() {
     fb_rect(4, 10, 54, 54, 28, 24, 60);
     fb_text(14, 24, "Z", 4, AMBER.0, AMBER.1, AMBER.2);
     // rail items: one per window
-    let items = [">", "#", "*", "~"];
+    let items = [">", "#", "*", "~", "+"];
     let mut i = 0usize;
-    while i < 4 {
+    while i < 5 {
         let iy = 90 + i as u32 * 62;
         let active = i == FOCUS;
         if active {
@@ -583,7 +639,7 @@ unsafe fn draw_window(idx: usize, focused: bool) {
 unsafe fn draw_all() {
     draw_desktop();
     let mut i = 0usize;
-    while i < 4 {
+    while i < 5 {
         if i != FOCUS && !CLOSED[i] {
             draw_window(i, false);
         }
@@ -705,7 +761,8 @@ pub fn gui_run() {
         FOCUS = 0;
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
-        term_push("ZikriyonOS 4.6.0 — ZikD terminal");
+        settings_build();
+        term_push("ZikriyonOS 5.0.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -763,8 +820,8 @@ pub fn gui_run() {
                     }
                     if LAUNCHER {
                         match code {
-                            103 => LAUNCH_SEL = (LAUNCH_SEL + 4) % 5,
-                            108 => LAUNCH_SEL = (LAUNCH_SEL + 1) % 5,
+                            103 => LAUNCH_SEL = (LAUNCH_SEL + 5) % 6,
+                            108 => LAUNCH_SEL = (LAUNCH_SEL + 1) % 6,
                             28 => launch_choose(),
                             1 => LAUNCHER = false,
                             _ => {}
@@ -786,7 +843,7 @@ pub fn gui_run() {
                         let mut nf = FOCUS;
                         let mut k = 0;
                         loop {
-                            nf = (nf + 1) % 4;
+                            nf = (nf + 1) % 5;
                             k += 1;
                             if !CLOSED[nf] || k > 4 {
                                 break;
@@ -836,7 +893,7 @@ pub fn gui_run() {
                             let mut nf = FOCUS;
                             let mut k = 0;
                             loop {
-                                nf = (nf + 1) % 4;
+                                nf = (nf + 1) % 5;
                                 k += 1;
                                 if !CLOSED[nf] || k > 4 {
                                     break;
@@ -946,9 +1003,9 @@ pub fn gui_run() {
                             draw_all();
                             continue;
                         }
-                        if value == 1 && LAUNCHER && CUR_X >= 72 && CUR_X < 312 && CUR_Y >= 116 && CUR_Y < 116 + 150 {
+                        if value == 1 && LAUNCHER && CUR_X >= 72 && CUR_X < 312 && CUR_Y >= 116 && CUR_Y < 116 + 180 {
                             let sel = ((CUR_Y - 116) / 30) as usize;
-                            if sel < 5 {
+                            if sel < 6 {
                                 LAUNCH_SEL = sel;
                                 launch_choose();
                             }
@@ -959,7 +1016,7 @@ pub fn gui_run() {
                             // press: focus the window under the cursor; start drag on its title bar
                             let mut hit: i32 = -1;
                             let mut i = 0usize;
-                            while i < 4 {
+                            while i < 5 {
                                 if !CLOSED[i] {
                                     let w = &WINS[i];
                                     let hh = if MINI[i] { 30 } else { w.h };
@@ -982,7 +1039,7 @@ pub fn gui_run() {
                                         let mut nf = hi;
                                         let mut k = 0;
                                         loop {
-                                            nf = (nf + 1) % 4;
+                                            nf = (nf + 1) % 5;
                                             k += 1;
                                             if !CLOSED[nf] || k > 4 {
                                                 break;
