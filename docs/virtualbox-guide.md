@@ -330,6 +330,20 @@ Notes: the disk is a single FAT16 volume (superfloppy, no partition table) and t
 install is UEFI-only — BIOS boot from disk needs a BIOS bootloader, which the ISO does
 not ship. Re-running `install` re-formats the disk.
 
+## 5.9 v1.9.0 — ext2 filesystem
+
+`mkfs DEVICE ext2` writes an ext2 filesystem (1 KiB blocks, 8 groups per 64 MB, 1024
+inodes per group, backup superblocks in every group, FILETYPE directory entries); the
+kernel's ext4 driver mounts it:
+
+```
+mkfs /dev/sda ext2        → mkfs: ext2 on /dev/sda — 65536 blocks (1 KiB), 8 groups, 8192 inodes, ...
+mount /dev/sda /mnt ext4  → mounted /dev/sda on /mnt (ext4)
+echo hello > /mnt/a.txt ; cat /mnt/a.txt ; ls -l /mnt ; stat /mnt/a.txt ; df ; umount /mnt
+```
+
+`mkfs DEVICE` (no second word) still writes FAT16 as before.
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |

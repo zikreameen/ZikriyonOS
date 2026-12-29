@@ -362,7 +362,7 @@ fn cmd_help() {
     out!("  touch FILE        create an empty file (or update it)\n");
     out!("  cp [-r] SRC DST   copy a file (with -r: a directory tree)\n");
     out!("  mv SRC DST        rename / move a file\n");
-    out!("  mkfs DEVICE       write a FAT16 filesystem on a block device\n");
+    out!("  mkfs DEVICE [ext2]  write FAT16 (default) or an ext2 filesystem on a block device\n");
     out!("  install DEVICE    install ZikriyonOS on DEVICE (FAT16 + /boot + UEFI loader)\n");
     out!("  mount             list mounted filesystems (/proc/mounts)\n");
     out!("  mount DEV DIR [fs]  mount a filesystem (default vfat)\n");
@@ -761,15 +761,205 @@ fn format_fat16(a: &str) -> isize {
     0
 }
 
-fn cmd_mkfs(arg: Option<&str>) {
+
+/// Write an ext2 filesystem (rev 1, 1 KiB blocks, 8192 blocks/group, 1024 inodes/group)
+/// on block device `a`. Layout: block 0 boot, block 1 superblock, block 2 group
+/// descriptors, then per group: block bitmap, inode bitmap, 128-block inode table.
+fn format_ext2(a: &str) -> isize {
+    let name = a.rsplit('/').next().unwrap_or(a);
+    let mut p = PathBuf::from("/sys/block/");
+    p.push(name);
+    p.push("/size");
+    let mut sbuf = [0u8; 64];
+    let sectors: u64 = match proc_read(p.as_str(), &mut sbuf) {
+        Some(s) => s.trim().parse().unwrap_or(0),
+        None => 0,
+    };
+    if sectors < 8192 {
+        out!("mkfs: {}: not a block device or too small\n", a);
+        return -19;
+    }
+    let blocks: u32 = (sectors * 512 / 1024) as u32;
+    if blocks < 4096 {
+        out!("mkfs: {}: too small for ext2\n", a);
+        return -22;
+    }
+    let bpg: u32 = 8192;
+    let ngroups: u32 = (blocks - 1 + bpg - 1) / bpg;
+    let ipg: u32 = 1024;
+    let itb: u32 = 128; // inode table blocks per group
+    let root_block: u32 = 5 + itb;
+
+    let path = PathBuf::from(a);
+    let fd = unsafe { openat(path.as_ptr(), O_RDWR, 0) };
+    if fd < 0 {
+        out!("mkfs: cannot open {}: error {}\n", a, -fd);
+        return fd;
+    }
+    let now = unsafe { realtime_secs() } as u32;
+    let zeros = [0u8; 1024];
+
+    // free-block totals
+    let mut free_blocks: u32 = 0;
+    let mut g = 0u32;
+    while g < ngroups {
+        let start = 1 + g * bpg;
+        let count = if blocks - start > bpg { bpg } else { blocks - start };
+        let used = if g == 0 { 4 + itb + 1 } else { 4 + itb };
+        free_blocks += count - used;
+        g += 1;
+    }
+    let total_inodes = ngroups * ipg;
+
+    // ---- superblock (block 1) ----
+    let mut sb = [0u8; 1024];
+    put32(&mut sb, 0, total_inodes);
+    put32(&mut sb, 4, blocks);
+    put32(&mut sb, 8, 0);
+    put32(&mut sb, 12, free_blocks);
+    put32(&mut sb, 16, total_inodes - 10);
+    put32(&mut sb, 20, 1); // s_first_data_block
+    put32(&mut sb, 24, 0); // 1024-byte blocks
+    put32(&mut sb, 28, 0);
+    put32(&mut sb, 32, bpg);
+    put32(&mut sb, 36, bpg);
+    put32(&mut sb, 40, ipg);
+    put32(&mut sb, 48, now); // s_wtime
+    put16(&mut sb, 54, 0xFFFF);
+    put16(&mut sb, 56, 0xEF53); // s_magic
+    put16(&mut sb, 58, 1); // s_state
+    put16(&mut sb, 60, 1); // s_errors
+    put32(&mut sb, 64, now); // s_lastcheck
+    put32(&mut sb, 76, 1); // s_rev_level
+    put32(&mut sb, 84, 11); // s_first_ino
+    put16(&mut sb, 88, 128); // s_inode_size
+    put16(&mut sb, 90, 0);
+    put32(&mut sb, 92, 0); // feature_compat
+    put32(&mut sb, 96, 2); // feature_incompat: FILETYPE
+    put32(&mut sb, 100, 0); // feature_ro_compat
+    let uuid: [u8; 16] = [0x5A, 0x49, 0x4B, 0x4F, 0x53, 0x31, 0x38, 0x30, 0x5A, 0x49, 0x4B, 0x52, 0x49, 0x59, 0x4F, 0x4E];
+    sb[104..120].copy_from_slice(&uuid);
+    sb[120..130].copy_from_slice(b"ZIKRIYONOS");
+    put32(&mut sb, 264, now); // s_mkfs_time
+
+    // ---- group descriptor table (block 2) ----
+    let mut gdt = [0u8; 1024];
+    let mut i = 0u32;
+    while i < ngroups {
+        let start = 1 + i * bpg;
+        let count = if blocks - start > bpg { bpg } else { blocks - start };
+        let used = if i == 0 { 4 + itb + 1 } else { 4 + itb };
+        let bb = if i == 0 { 3 } else { start + 2 };
+        let ib = if i == 0 { 4 } else { start + 3 };
+        let it = if i == 0 { 5 } else { start + 4 };
+        let o = (i * 32) as usize;
+        put32(&mut gdt, o, bb);
+        put32(&mut gdt, o + 4, ib);
+        put32(&mut gdt, o + 8, it);
+        put16(&mut gdt, o + 12, (count - used) as u16);
+        put16(&mut gdt, o + 14, if i == 0 { (ipg - 10) as u16 } else { ipg as u16 });
+        put16(&mut gdt, o + 16, if i == 0 { 1 } else { 0 }); // used_dirs
+        i += 1;
+    }
+
+    // ---- root inode (inode 2) and root directory block ----
+    let mut ino = [0u8; 128];
+    put16(&mut ino, 0, 0x41ED); // drwxr-xr-x
+    put32(&mut ino, 4, 1024);
+    put32(&mut ino, 8, now);
+    put32(&mut ino, 12, now);
+    put32(&mut ino, 16, now);
+    put16(&mut ino, 26, 2);
+    put32(&mut ino, 28, 2);
+    put32(&mut ino, 40, root_block);
+
+    let mut dir = [0u8; 1024];
+    put32(&mut dir, 0, 2);
+    put16(&mut dir, 4, 12);
+    dir[6] = 1;
+    dir[7] = 2;
+    dir[8] = b'.';
+    put32(&mut dir, 12, 2);
+    put16(&mut dir, 16, 1012);
+    dir[18] = 2;
+    dir[19] = 2;
+    dir[20] = b'.';
+    dir[21] = b'.';
+
+    unsafe {
+        pwrite_all(fd, zeros.as_ptr(), 1024, 0); // boot block
+        pwrite_all(fd, sb.as_ptr(), 1024, 1024); // superblock
+        pwrite_all(fd, gdt.as_ptr(), 1024, 2048); // group descriptors
+        let mut gi = 0u32;
+        while gi < ngroups {
+            let start = 1 + gi * bpg;
+            let bb = if gi == 0 { 3 } else { start + 2 };
+            let ib = if gi == 0 { 4 } else { start + 3 };
+            let it = if gi == 0 { 5 } else { start + 4 };
+            let mut bm = [0u8; 1024];
+            let used = if gi == 0 { 4 + itb + 1 } else { 4 + itb };
+            let mut k = 0u32;
+            while k < used {
+                bm[(k / 8) as usize] |= 1 << (k % 8);
+                k += 1;
+            }
+            // the last group can be shorter than bpg blocks: the padding bits at the
+            // end of its block bitmap must be set (ext4 checks this)
+            let gcount = if blocks - start > bpg { bpg } else { blocks - start };
+            let mut k2 = gcount;
+            while k2 < bpg {
+                bm[(k2 / 8) as usize] |= 1 << (k2 % 8);
+                k2 += 1;
+            }
+            pwrite_all(fd, bm.as_ptr(), 1024, bb as u64 * 1024);
+            let mut im = [0u8; 1024];
+            if gi == 0 {
+                // inodes 1..10 are reserved
+                im[0] = 0xFF;
+                im[1] = 0x03;
+            }
+            pwrite_all(fd, im.as_ptr(), 1024, ib as u64 * 1024);
+            // inode table: 128 zeroed blocks
+            let mut t = 0u32;
+            while t < itb {
+                pwrite_all(fd, zeros.as_ptr(), 1024, (it as u64 + t as u64) * 1024);
+                t += 1;
+            }
+            if gi == 0 {
+                pwrite_all(fd, ino.as_ptr(), 128, it as u64 * 1024 + 128);
+                pwrite_all(fd, dir.as_ptr(), 1024, root_block as u64 * 1024);
+            } else {
+                // backup superblock + group descriptor table at the start of the group
+                let mut sbk = sb;
+                put16(&mut sbk, 90, gi as u16); // s_block_group_nr
+                pwrite_all(fd, sbk.as_ptr(), 1024, start as u64 * 1024);
+                pwrite_all(fd, gdt.as_ptr(), 1024, (start as u64 + 1) * 1024);
+            }
+            gi += 1;
+        }
+        close(fd);
+    }
+    out!(
+        "mkfs: ext2 on {} — {} blocks (1 KiB), {} groups, {} inodes, {} free blocks\n",
+        a, blocks, ngroups, total_inodes, free_blocks
+    );
+    0
+}
+
+fn cmd_mkfs(arg: Option<&str>, arg2: Option<&str>) {
     let a = match arg {
         Some(a) => a,
         None => {
-            out!("usage: mkfs DEVICE   (writes a FAT16 filesystem, e.g. mkfs /dev/vda)\n");
+            out!("usage: mkfs DEVICE [ext2]   (default: FAT16; ext2 for the Linux filesystem)\n");
             return;
         }
     };
-    if format_fat16(a) == 0 {
+    let fstype = arg2.unwrap_or("fat16");
+    if fstype == "ext2" || fstype == "ext4" {
+        if format_ext2(a) == 0 {
+            out!("      mount it with: mount {} /mnt ext4\n", a);
+        }
+    } else if format_fat16(a) == 0 {
         out!("      mount it with: mount {} /mnt\n", a);
     }
 }
@@ -2015,7 +2205,7 @@ pub fn run(line: &str) {
         "touch" => cmd_touch(arg),
         "cp" => cmd_cp(arg, arg2, arg3),
         "mv" => cmd_mv(arg, arg2),
-        "mkfs" => cmd_mkfs(arg),
+        "mkfs" => cmd_mkfs(arg, arg2),
         "install" => cmd_install(arg),
         "free" => cmd_free(),
         "dmesg" => cmd_dmesg(),

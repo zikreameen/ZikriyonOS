@@ -1,0 +1,59 @@
+# ZikriyonOS v1.9.0 — ISO boot in QEMU (BIOS) with a 64 MB virtio disk (vda)
+# qemu-system-x86_64 -cdrom ZikriyonOS-v1.9.0.iso -boot d -m 512M -nographic -drive file=disk.img,format=raw,if=virtio
+# Tests: mkfs /dev/vda ext2 (ext2 formatter), mount /dev/vda /mnt ext4, echo >, cat, mkdir,
+#        ls -l, stat, df, umount — no EXT4 errors
+
+Booting `ZikriyonOS 1.9.0 (ZIKOS kernel 7.3.11)'
+
+
+ ______ _         _                    ___  ____
+|__  (_) | ___ __(_)_   _  ___  _ __  / _ \/ ___|
+  / /| | |/ / '__| | | | |/ _ \| '_ \| | | \___ \
+ / /_| |   <| |  | | |_| | (_) | | | | |_| |___) |
+/____|_|_|\_\_|  |_|\__, |\___/|_| |_|\___/|____/
+                    |___/
+
+  ZikriyonOS 1.9.0  —  Kernel: ZIKOS
+  Linux 7.3.11-ZIKOS x86_64 Linux
+  PID 1: zik-init (Rust, static, no BusyBox)
+  Type 'help' for the built-in commands.
+
+ZikriyonOS 1.9.0 — ZIKOS kernel ready. Type 'help' for the built-in commands.
+zikriyon@ZIKOS:~$ mkfs /dev/vda ext2
+mkfs /dev/vda ext2mkfs: ext2 on /dev/vda — 65536 blocks (1 KiB), 8 groups, 8192 inodes, 64478 free blocks
+      mount it with: mount /dev/vda /mnt ext4
+zikriyon@ZIKOS:~$ mount /dev/vda /mnt ext4
+mount /dev/vda /mnt ext4mounted /dev/vda on /mnt (ext4)
+zikriyon@ZIKOS:~$ mount
+mountDEVICE           MOUNTPOINT         FSTYPE     OPTIONS
+rootfs           /                  rootfs     rw,size=227220k,nr_inodes=56805
+devtmpfs         /dev               devtmpfs   rw,relatime,size=227220k,nr_inodes=56805,mode=755
+proc             /proc              proc       rw,relatime
+sysfs            /sys               sysfs      rw,relatime
+/dev/vda         /mnt               ext4       rw,relatime
+zikriyon@ZIKOS:~$ echo ext2 hello > /mnt/hello.txt
+echo ext2 hello > /mnt/hello.txtzikriyon@ZIKOS:~$ cat /mnt/hello.txt
+cat /mnt/hello.txtext2 hello
+zikriyon@ZIKOS:~$ mkdir /mnt/dir1
+mkdir /mnt/dir1zikriyon@ZIKOS:~$ ls -l /mnt
+ls -l /mnt-rw-r--r--         11 hello.txt
+drwxr-xr-x       1024 dir1
+zikriyon@ZIKOS:~$ stat /mnt/hello.txt
+stat /mnt/hello.txt  File: /mnt/hello.txt
+  Size: 11
+  Mode: -rw-r--r-- (100644)
+ Links: 1   Inode: 11
+   Uid: 0   Gid: 0
+Modify: 2026-12-29 14:06:38 UTC
+zikriyon@ZIKOS:~$ df
+dfFILESYSTEM       MOUNTPOINT      SIZE   USED   AVAIL
+rootfs           /                221M     0M   221M
+devtmpfs         /dev             221M     0M   221M
+proc             /proc              0M     0M     0M
+sysfs            /sys               0M     0M     0M
+/dev/vda         /mnt              62M     0M    62M
+zikriyon@ZIKOS:~$ umount /mnt
+umount /mntunmounted /mnt
+zikriyon@ZIKOS:~$ poweroff
+poweroffZikriyonOS: powering off...
+[   20.639002] reboot: Power down
