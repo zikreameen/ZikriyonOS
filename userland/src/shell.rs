@@ -363,6 +363,7 @@ fn cmd_help() {
     out!("  cp [-r] SRC DST   copy a file (with -r: a directory tree)\n");
     out!("  mv SRC DST        rename / move a file\n");
     out!("  mkfs DEVICE       write a FAT16 filesystem on a block device\n");
+    out!("  install DEVICE    install ZikriyonOS on DEVICE (FAT16 + /boot + UEFI loader)\n");
     out!("  mount             list mounted filesystems (/proc/mounts)\n");
     out!("  mount DEV DIR [fs]  mount a filesystem (default vfat)\n");
     out!("  umount DIR        unmount a filesystem\n");
@@ -675,14 +676,8 @@ unsafe fn pwrite_all(fd: isize, buf: *const u8, len: usize, off: u64) -> isize {
     len as isize
 }
 
-fn cmd_mkfs(arg: Option<&str>) {
-    let a = match arg {
-        Some(a) => a,
-        None => {
-            out!("usage: mkfs DEVICE   (writes a FAT16 filesystem, e.g. mkfs /dev/vda)\n");
-            return;
-        }
-    };
+/// Write a FAT16 filesystem on block device `a`. Returns 0 on success or a negative errno.
+fn format_fat16(a: &str) -> isize {
     let name = a.rsplit('/').next().unwrap_or(a);
     let mut p = PathBuf::from("/sys/block/");
     p.push(name);
@@ -694,35 +689,34 @@ fn cmd_mkfs(arg: Option<&str>) {
     };
     if total < 8192 {
         out!("mkfs: {}: not a block device or too small\n", a);
-        return;
+        return -19;
     }
     let (spc, fatsz) = match fat16_geometry(total) {
         Some(g) => g,
         None => {
             out!("mkfs: {}: size not supported by FAT16\n", a);
-            return;
+            return -22;
         }
     };
     let path = PathBuf::from(a);
     let fd = unsafe { openat(path.as_ptr(), O_RDWR, 0) };
     if fd < 0 {
         out!("mkfs: cannot open {}: error {}\n", a, -fd);
-        return;
+        return fd;
     }
 
-    // --- boot sector ---
     let mut bs = [0u8; 512];
     bs[0] = 0xEB;
     bs[1] = 0x3C;
     bs[2] = 0x90;
     bs[3..11].copy_from_slice(b"ZIKRIYON");
-    put16(&mut bs, 11, 512); // bytes per sector
+    put16(&mut bs, 11, 512);
     bs[13] = spc as u8;
-    put16(&mut bs, 14, 1); // reserved sectors
-    bs[16] = 2; // number of FATs
-    put16(&mut bs, 17, 512); // root entries
+    put16(&mut bs, 14, 1);
+    bs[16] = 2;
+    put16(&mut bs, 17, 512);
     put16(&mut bs, 19, if total < 65536 { total as u16 } else { 0 });
-    bs[21] = 0xF8; // media
+    bs[21] = 0xF8;
     put16(&mut bs, 22, fatsz as u16);
     put16(&mut bs, 24, 63);
     put16(&mut bs, 26, 255);
@@ -730,7 +724,7 @@ fn cmd_mkfs(arg: Option<&str>) {
     put32(&mut bs, 32, total as u32);
     bs[36] = 0x80;
     bs[38] = 0x29;
-    put32(&mut bs, 39, 0x5A494B4F); // volume id
+    put32(&mut bs, 39, 0x5A494B4F);
     bs[43..54].copy_from_slice(b"ZIKRIYONOS ");
     bs[54..62].copy_from_slice(b"FAT16   ");
     bs[510] = 0x55;
@@ -745,18 +739,15 @@ fn cmd_mkfs(arg: Option<&str>) {
 
     unsafe {
         pwrite_all(fd, bs.as_ptr(), 512, 0);
-        // FAT 1
         pwrite_all(fd, fat0.as_ptr(), 512, 512);
         for i in 1..fatsz as u64 {
             pwrite_all(fd, zeros.as_ptr(), 512, (1 + i) * 512);
         }
-        // FAT 2
         let f2 = (1 + fatsz as u64) * 512;
         pwrite_all(fd, fat0.as_ptr(), 512, f2);
         for i in 1..fatsz as u64 {
             pwrite_all(fd, zeros.as_ptr(), 512, f2 + i * 512);
         }
-        // root directory (32 sectors = 512 entries)
         let root = (1 + 2 * fatsz as u64) * 512;
         for i in 0..32u64 {
             pwrite_all(fd, zeros.as_ptr(), 512, root + i * 512);
@@ -767,7 +758,106 @@ fn cmd_mkfs(arg: Option<&str>) {
         "mkfs: FAT16 on {} — {} sectors, {} sectors/cluster, FAT {} sectors\n",
         a, total, spc, fatsz
     );
-    out!("      mount it with: mount {} /mnt\n", a);
+    0
+}
+
+fn cmd_mkfs(arg: Option<&str>) {
+    let a = match arg {
+        Some(a) => a,
+        None => {
+            out!("usage: mkfs DEVICE   (writes a FAT16 filesystem, e.g. mkfs /dev/vda)\n");
+            return;
+        }
+    };
+    if format_fat16(a) == 0 {
+        out!("      mount it with: mount {} /mnt\n", a);
+    }
+}
+
+/// `install DISK` — copy the running ISO's kernel, initramfs and UEFI GRUB loader onto a
+/// FAT16-formatted disk so the machine can boot ZikriyonOS from the disk (UEFI).
+fn cmd_install(arg: Option<&str>) {
+    let dev = match arg {
+        Some(a) => a,
+        None => {
+            out!("usage: install DEVICE   (writes a bootable ZikriyonOS disk; boot from the ISO first)\n");
+            return;
+        }
+    };
+    // the source is the ISO we booted from
+    let mut sr = PathBuf::from("/dev/sr0");
+    let f = unsafe { openat(sr.as_ptr(), O_RDONLY, 0) };
+    if f < 0 {
+        out!("install: /dev/sr0 not found — boot from the ZikriyonOS ISO to install\n");
+        return;
+    }
+    unsafe {
+        close(f);
+    }
+    if format_fat16(dev) != 0 {
+        out!("install: formatting {} failed\n", dev);
+        return;
+    }
+    let mnt = PathBuf::from("/mnt");
+    let iso = PathBuf::from("/iso");
+    unsafe {
+        mkdir(iso.as_ptr(), 0o755);
+    }
+    let devp = PathBuf::from(dev);
+    let r = unsafe { mount(devp.as_ptr(), mnt.as_ptr(), b"vfat\0".as_ptr(), 0, core::ptr::null()) };
+    if r < 0 {
+        out!("install: mount {} /mnt failed: error {}\n", dev, -r);
+        return;
+    }
+    // iso9660 is read-only: mount it with MS_RDONLY (1), otherwise the kernel tries a
+    // read-write open of /dev/sr0 and fails with EROFS ("Can't open blockdev").
+    let r = unsafe {
+        mount(
+            b"/dev/sr0\0".as_ptr(),
+            iso.as_ptr(),
+            b"iso9660\0".as_ptr(),
+            1,
+            core::ptr::null(),
+        )
+    };
+    if r < 0 {
+        out!("install: mount /dev/sr0 /iso failed: error {}\n", -r);
+        unsafe {
+            umount2(mnt.as_ptr(), 0);
+        }
+        return;
+    }
+    for d in [b"/mnt/boot\0".as_ptr(), b"/mnt/EFI\0".as_ptr(), b"/mnt/EFI/BOOT\0".as_ptr()] {
+        unsafe {
+            mkdir(d, 0o755);
+        }
+    }
+    let pairs: [(&str, &str); 3] = [
+        ("/iso/boot/bzImage", "/mnt/boot/bzImage"),
+        ("/iso/boot/initramfs.cpio.gz", "/mnt/boot/initramfs.cpio.gz"),
+        ("/iso/EFI/BOOT/BOOTX64.EFI", "/mnt/EFI/BOOT/BOOTX64.EFI"),
+    ];
+    let mut ok = 0;
+    for (s, d) in pairs {
+        let n = copy_one(s, d);
+        if n < 0 {
+            out!("install: copy {} -> {} failed: error {}\n", s, d, -n);
+        } else {
+            out!("  copied {} -> {} ({} bytes)\n", s, d, n);
+            ok += 1;
+        }
+    }
+    unsafe {
+        sync();
+        umount2(iso.as_ptr(), 0);
+        umount2(mnt.as_ptr(), 0);
+    }
+    if ok == 3 {
+        out!("install: done — {} is bootable (UEFI): /EFI/BOOT/BOOTX64.EFI + /boot/bzImage + /boot/initramfs.cpio.gz\n", dev);
+        out!("         set the VM to boot from this disk with EFI enabled.\n");
+    } else {
+        out!("install: incomplete ({} of 3 files copied)\n", ok);
+    }
 }
 
 // ---------- mount / umount with arguments ----------
@@ -1926,6 +2016,7 @@ pub fn run(line: &str) {
         "cp" => cmd_cp(arg, arg2, arg3),
         "mv" => cmd_mv(arg, arg2),
         "mkfs" => cmd_mkfs(arg),
+        "install" => cmd_install(arg),
         "free" => cmd_free(),
         "dmesg" => cmd_dmesg(),
         "ps" => cmd_ps(),

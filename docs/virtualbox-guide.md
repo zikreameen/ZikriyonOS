@@ -310,6 +310,26 @@ v1.2.4 and older — use v1.2.5.
   umount /mnt
   ```
 
+## 5.8 v1.8.0 — install ZikriyonOS to a virtual disk (UEFI boot)
+
+Boot the ISO, add a 64 MB disk (see §5.7), then in the shell:
+
+```
+lsblk                  # sr0 = the ISO, sda/vda = your disk
+install /dev/sda       # FAT16 + /boot/bzImage + /boot/initramfs.cpio.gz + /EFI/BOOT/BOOTX64.EFI
+poweroff
+```
+
+Then in VirtualBox: Settings → Storage → **detach the ISO**, System → Motherboard →
+**Enable EFI = ON**, Boot Order → **Hard Disk** first → Start. The firmware loads
+`\EFI\BOOT\BOOTX64.EFI` (GRUB standalone) from the disk, which finds `/boot/bzImage`
+and boots ZikriyonOS from the disk (no ISO needed). Pick the *Safe Console / nomodeset*
+entry in the GRUB menu as usual.
+
+Notes: the disk is a single FAT16 volume (superfloppy, no partition table) and the
+install is UEFI-only — BIOS boot from disk needs a BIOS bootloader, which the ISO does
+not ship. Re-running `install` re-formats the disk.
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |

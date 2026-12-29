@@ -9,7 +9,7 @@ A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** ker
 - **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
 
 ```
-  ZikriyonOS 1.7.0  —  Kernel: ZIKOS
+  ZikriyonOS 1.8.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
   PID 1: zik-init (Rust, static, no BusyBox)
 ```
@@ -51,6 +51,7 @@ docs/
   qemu-boot-test-v1.5.0.txt    # v1.5.0: hwclock, date -s, cp -r, head/tail/wc/grep
   qemu-boot-test-v1.6.0.txt    # v1.6.0: glob ls/rm, rm -r, mkdir -p, chmod, df, sync
   qemu-boot-test-v1.7.0.txt    # v1.7.0: ls -l, stat
+  qemu-boot-test-v1.8.0.txt    # v1.8.0: install /dev/vda + boot the disk alone (UEFI)
   virtualbox-guide.md          # VirtualBox runbook (BIOS + UEFI, VMSVGA/VBoxSVGA)
 README.md
 .gitignore
@@ -107,7 +108,7 @@ All drivers are built in (`=y`), so a single `bzImage` boots without any module 
 ## zik-sh built-in commands
 
 `help`, `clear`, `uname`, `hostname [NAME]`, `ls`, `cat`, `echo`, `pwd`, `cd`, `mkdir`,
-`rm` (`-r`), `touch`, `cp` (`-r`), `mv`, `mkfs`, `mount`, `umount`, `chmod`, `stat`, `df`, `sync`, `free`, `dmesg`, `ps`, `lsblk`, `uptime`, `date` (`-s`), `hwclock`, `sleep`, `head`, `tail`, `wc`, `grep`, `reboot`, `poweroff`, `exit`.
+`rm` (`-r`), `touch`, `cp` (`-r`), `mv`, `mkfs`, `install`, `mount`, `umount`, `chmod`, `stat`, `df`, `sync`, `free`, `dmesg`, `ps`, `lsblk`, `uptime`, `date` (`-s`), `hwclock`, `sleep`, `head`, `tail`, `wc`, `grep`, `reboot`, `poweroff`, `exit`.
 
 **Dynamic hostname prompt (v1.1.0):** the hostname defaults to `ZIKOS` at boot, so the
 prompt starts as `zikriyon@ZIKOS:~$`. `hostname <name>` calls `sethostname(2)` and the
@@ -131,6 +132,10 @@ Other new built-ins read `/proc` and the kernel ring buffer directly:
 Runbook: [`docs/virtualbox-guide.md`](docs/virtualbox-guide.md) — VM settings
 (4 vCPU, 2048–4096 MB RAM, VMSVGA/VBoxSVGA, Enable EFI toggle), BIOS vs UEFI test,
 serial log capture and troubleshooting.
+
+**v1.8.0 — install to disk:** `install DEVICE` — from the ISO, formats the disk FAT16 and
+copies `/boot/bzImage`, `/boot/initramfs.cpio.gz` and `/EFI/BOOT/BOOTX64.EFI` from the ISO
+(`/dev/sr0`, iso9660 read-only mount), so the disk boots on its own with UEFI.
 
 **v1.7.0 — file metadata:** `ls -l` (long listing: mode, size, name) and `stat FILE`
 (mode, size, links, inode, uid/gid, mtime) via `newfstatat(2)`.
@@ -237,7 +242,7 @@ Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.3.txt`](docs/qemu-boot-tes
 ```
 zik-init: _start reached (PID 1)                    <- asm _start, raw write(2)
 zik-init: PID 1 entered, mounting /proc /sys /dev   <- early_diag(), stdout+stderr+console+ttyS0
-  ZikriyonOS 1.7.0  —  Kernel: ZIKOS
+  ZikriyonOS 1.8.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
 zikriyon@ZIKOS:~$
 ```
