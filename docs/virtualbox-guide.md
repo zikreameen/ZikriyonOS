@@ -1,18 +1,18 @@
-# ZikriyonOS in Oracle VirtualBox — runbook (v1.2.3)
+# ZikriyonOS in Oracle VirtualBox — runbook (v1.2.4)
 
 Test ZikriyonOS on an HP EliteBook (Intel Core i7, 16 GB RAM, 475 GB, Windows 11 Pro)
 with Oracle VirtualBox, in both **BIOS** and **UEFI** modes, from the
-`ZikriyonOS-v1.2.3.iso` release asset.
+`ZikriyonOS-v1.2.4.iso` release asset.
 
 ## 1. Download
 
-From the release page <https://github.com/zikreameen/ZikriyonOS/releases/tag/v1.2.3>:
+From the release page <https://github.com/zikreameen/ZikriyonOS/releases/tag/v1.2.4>:
 
 | File | Size | Use |
 |---|---|---|
-| `ZikriyonOS-v1.2.3.iso` | ~26 MB | Boot in VirtualBox (BIOS + UEFI) — **this is the one you need** |
-| `ZikriyonOS-v1.2.3-bzImage` | ~20 MB | Direct kernel boot (`-kernel`, Ventoy, EFI stub) |
-| `ZikriyonOS-v1.2.3-initramfs.cpio.gz` | ~31 KB | Rust initramfs (zik-init + zik-sh) |
+| `ZikriyonOS-v1.2.4.iso` | ~26 MB | Boot in VirtualBox (BIOS + UEFI) — **this is the one you need** |
+| `ZikriyonOS-v1.2.4-bzImage` | ~20 MB | Direct kernel boot (`-kernel`, Ventoy, EFI stub) |
+| `ZikriyonOS-v1.2.4-initramfs.cpio.gz` | ~31 KB | Rust initramfs (zik-init + zik-sh) |
 
 No VirtualBox Guest Additions are needed and none are supported (no package manager yet).
 
@@ -24,7 +24,7 @@ No VirtualBox Guest Additions are needed and none are supported (no package mana
 |---|---|
 | Name | `ZikriyonOS` |
 | Type / Version | Linux → **Other Linux (64-bit)** |
-| ISO Image | `ZikriyonOS-v1.2.3.iso` |
+| ISO Image | `ZikriyonOS-v1.2.4.iso` |
 | Memory size | **2048 MB** (4096 MB is fine) |
 | Processors | **2–4 vCPU** |
 | Hard disk | **Do not add a disk** (skip — the OS is live in RAM) |
@@ -36,7 +36,7 @@ Then `Settings`:
 | System → Motherboard | Base Memory | 2048–4096 MB |
 | System → Motherboard | **Enable EFI (special OSes only)** | **OFF = BIOS test**, **ON = UEFI test** |
 | System → Motherboard | Boot Order | **Optical** first, then Hard Disk |
-| Storage | Controller: IDE (or SATA) → Optical Drive | `ZikriyonOS-v1.2.3.iso` attached (live CD, tick **Live CD**) |
+| Storage | Controller: IDE (or SATA) → Optical Drive | `ZikriyonOS-v1.2.4.iso` attached (live CD, tick **Live CD**) |
 | Display | Graphics Controller | **VMSVGA** (default) or **VBoxSVGA**; Video memory 64–128 MB |
 | Serial Ports → COM1 | Enable | Port Mode **Raw File** → path e.g. `C:\zikos-serial.log` (optional, captures `ttyS0`) |
 
@@ -87,7 +87,7 @@ The ISO is hybrid: it carries an El Torito **BIOS** image (`boot/grub/i386-pc/el
 and an **EFI** image (`/EFI/BOOT/BOOTX64.EFI`, a GRUB standalone with the same `grub.cfg`).
 The kernel also has `CONFIG_EFI_STUB=y`, so `bzImage` itself can be started from an EFI shell.
 
-## 5.1 Known VirtualBox DRM issue (v1.2.0) and the fix (v1.2.3)
+## 5.1 Known VirtualBox DRM issue (v1.2.0) and the fix (v1.2.4)
 
 On VirtualBox 7.x / Windows 11 both graphics controllers failed when the kernel's
 DRM guest drivers tried to bind, and the machine stopped with `reboot: System halted`
@@ -103,7 +103,7 @@ Cause: VirtualBox is not a real VMware/VMware-SVGA hypervisor for `vmwgfx`, and
 When the DRM driver unbinds, the framebuffer console that zik-init was reading from is
 torn down, the console read fails, and PID 1 halts (`reboot: System halted`).
 
-**Fix (v1.2.3):** the ISO's GRUB menu now has a **Safe Console / nomodeset** entry
+**Fix (v1.2.4):** the ISO's GRUB menu now has a **Safe Console / nomodeset** entry
 (`… console=tty0 console=ttyS0,115200 nomodeset quiet`) that stops any DRM driver from
 binding, so the plain VGA/EFI text console is used and zik-init reaches
 `zikriyon@ZIKOS:~$`. `zik-init` also retries a failed console read for a few seconds
@@ -123,10 +123,10 @@ There is no 3D acceleration and no ZIKOS boot logo in Safe Console mode — that
 expected: `nomodeset` keeps the firmware/VGA text console. On real hardware
 (i915 / amdgpu) the default entry is used and the logo renders.
 
-## 5.2 v1.2.3 — PID 1 no longer halts silently
+## 5.2 v1.2.4 — PID 1 no longer halts silently
 
 If VirtualBox reaches `Run /init as init process` and then `Synchronizing SCSI cache` →
-`reboot: System halted` with no prompt, the console could not be read. v1.2.3 makes
+`reboot: System halted` with no prompt, the console could not be read. v1.2.4 makes
 zik-init report that instead of exiting quietly:
 
 - mounts `/dev` (devtmpfs), `/proc`, `/sys` and prints the errno of any failed mount;
@@ -143,14 +143,14 @@ If you still see a halt, read the last `zik-init:` line: `<code> 0` means EOF (n
 device), a negative number is the errno (for example `-6` = ENXIO, `-19` = ENODEV).
 Use the **Safe Console / nomodeset** entry first — it keeps the VGA/EFI text console.
 
-## 5.3 v1.2.3 — early PID 1 markers, hold loop, no SELinux / W^X noise
+## 5.3 v1.2.4 — early PID 1 markers, hold loop, no SELinux / W^X noise
 
 The HP EliteBook captures of v1.2.2 showed `VFS: Finished mounting rootfs on nullfs`,
 `CPA detected W^X violation: … 0xffffffffc0200000 - 0xffffffffc0200fff`,
 `SELinux: Initializing.`, then `Run /init as init process` → `[sda] Synchronizing SCSI
 cache` → `reboot: System halted` with no prompt and no error text.
 
-v1.2.3 changes:
+v1.2.4 changes:
 
 - **First instruction markers.** `_start` now does a raw `write(2)` of
   `zik-init: _start reached (PID 1)` on fd 1 and fd 2 *before any Rust code runs*, and
@@ -172,22 +172,48 @@ v1.2.3 changes:
   same binary (zik-sh is built into zik-init — no fork/exec is ever done, so there is no
   exec errno to report).
 
+## 5.4 v1.2.4 — UEFI boot fixed (VirtualBox "Enable EFI" / OVMF)
+
+v1.2.3's ISO booted in BIOS mode but **not** in UEFI mode: the El Torito EFI boot entry
+pointed at the raw `BOOTX64.EFI` file, and the firmware rejected it
+(`BdsDxe: failed to load Boot0001 "UEFI ... DVD-ROM" ...: Not Found`). With
+"Enable EFI (special OSes only)" ticked in VirtualBox the VM therefore never started.
+
+v1.2.4 fixes the UEFI path:
+
+- the EFI boot entry now points at **`efi.img`** — a 4 MB FAT image that holds
+  `/EFI/BOOT/BOOTX64.EFI` (built with mtools `mformat`/`mmd`/`mcopy`), which is what
+  OVMF and VirtualBox's EFI firmware expect;
+- `grub.cfg` starts with `search --no-floppy --set=root --file /boot/bzImage`
+  (the standalone UEFI GRUB starts on `(memdisk)`, so it has to find the ISO first);
+- `grub.cfg` loads `all_video` and sets `gfxpayload=text`, otherwise UEFI GRUB stops
+  with `error: no suitable video mode found.` before handing over to the kernel.
+
+Verified in QEMU with OVMF (`docs/qemu-boot-test-v1.2.4-uefi.txt`): GRUB menu → banner →
+`zikriyon@ZIKOS:~$` → `uname` → `7.3.11-ZIKOS` → clean `poweroff`; BIOS mode still works
+(default and Safe Console entries).
+
+**In VirtualBox, either mode now works:** Enable EFI off (BIOS) or on (UEFI) — pick the
+**Safe Console / nomodeset** entry in the GRUB menu in both cases.
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |
 |---|---|
 | “FATAL: No bootable medium found” | ISO not attached, or Boot Order does not have Optical first |
 | EFI shell prompt (`Shell>`) | EFI is on but the ISO EFI entry was not used: check Storage → the ISO is attached and Boot Order → Optical |
+| `BdsDxe: failed to load ... DVD-ROM ...: Not Found` (UEFI) | v1.2.3 and older had a raw EFI binary as the El Torito EFI image — use v1.2.4+ (FAT `efi.img`) |
+| `error: no suitable video mode found.` (UEFI GRUB) | v1.2.3 and older lacked `gfxpayload=text` — use v1.2.4+ |
 | Black screen after GRUB | Display → change Graphics Controller between VMSVGA / VBoxSVGA; enable 3D off |
 | `drm:vmwgfx unsupported hypervisor` + `reboot: System halted` | VMSVGA without `nomodeset` — boot the **Safe Console / nomodeset** GRUB entry (§5.1) |
 | `[drm:vbox_hw_init] *ERROR* vboxvideo: vbva_enable failed; hgsm_get_mode_hints failed: -5` + `reboot: System halted` | VBoxSVGA without `nomodeset` — boot the **Safe Console / nomodeset** GRUB entry (§5.1) |
 | Boot stops at “Run /init as init process” | initramfs not attached — the ISO bundles it; rebuild the ISO with `scripts/pack-iso.sh` |
 | Serial log empty | COM1 not enabled, or `console=ttyS0,115200` not in the GRUB line (the default entry has it) |
-| `Run /init as init process` → `Synchronizing SCSI cache` → `reboot: System halted` | console read failed; v1.2.3 prints `zik-init: stdin read failed … : <errno>` to screen + ttyS0 — boot the **Safe Console / nomodeset** entry (§5.1) |
+| `Run /init as init process` → `Synchronizing SCSI cache` → `reboot: System halted` | console read failed; v1.2.4 prints `zik-init: stdin read failed … : <errno>` to screen + ttyS0 — boot the **Safe Console / nomodeset** entry (§5.1) |
 | `zik-init: cannot open /dev/console (tried console, tty0, ttyS0): <code>` | no usable console device: enable COM1 or use the Safe Console entry |
 | No `zik-init: _start reached (PID 1)` line after `Run /init as init process` | the kernel could not exec `/init` — check the initramfs (`init` is a static ELF, mode 0755) |
 | `zik-init: _start reached` appears, nothing else | zik-init died before mounting — re-check the binary / initramfs |
-| Machine sits idle after a `zik-init:` line | v1.2.3 hold loop: the reason is on screen and in the COM1 log (no `reboot: System halted`) |
+| Machine sits idle after a `zik-init:` line | v1.2.4 hold loop: the reason is on screen and in the COM1 log (no `reboot: System halted`) |
 | No network | expected: the userland has no network stack yet |
 
 ## 7. Rebuilding the ISO yourself
@@ -196,7 +222,7 @@ v1.2.3 changes:
 scripts/build-userland.sh          # Rust zik-init -> initramfs/init
 initramfs/build-initramfs.sh       # -> initramfs/initramfs.cpio.gz
 scripts/build-kernel.sh            # Linux 7.3.11 LTS + ZIKOS patch -> build/linux/arch/x86/boot/bzImage
-scripts/pack-iso.sh 1.2.1          # -> build/ZikriyonOS-v1.2.3.iso (BIOS + UEFI)
+scripts/pack-iso.sh 1.2.1          # -> build/ZikriyonOS-v1.2.4.iso (BIOS + UEFI)
 ```
 
 `pack-iso.sh` needs `xorriso`, `grub-mkrescue`, `grub-mkstandalone`,

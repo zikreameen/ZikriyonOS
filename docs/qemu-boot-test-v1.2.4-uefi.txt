@@ -1,0 +1,24 @@
+# ZikriyonOS v1.2.4 — ISO boot in QEMU UEFI mode (OVMF firmware)
+# qemu-system-x86_64 -cdrom ZikriyonOS-v1.2.4.iso -m 512M -nographic -drive if=pflash,format=raw,readonly=on,file=OVMF_CODE.fd -drive if=pflash,format=raw,file=OVMF_VARS.fd
+# El Torito EFI entry -> efi.img (FAT) -> /EFI/BOOT/BOOTX64.EFI (grub-mkstandalone)
+# grub.cfg: search --set=root --file /boot/bzImage ; insmod all_video ; set gfxpayload=text
+# Result: GRUB menu, banner, zikriyon@ZIKOS:~$ prompt, uname 7.3.11-ZIKOS, clean poweroff
+
+Booting `ZikriyonOS 1.2.4 (ZIKOS kernel 7.3.11)'
+
+zik-init: _start reached (PID 1)
+zik-init: PID 1 entered, mounting /proc /sys /dev
+
+  ______ _ _    _          ____   ___  ____  
+ |__  /_(_) | _(_)_ __ _  _/ __ \ / _ \/ ___| 
+   / /| | | |/ / | '__| || \ | | | | | \___ \ 
+  / /_| | |   <| | |  | || | |_| | |_| |___) |
+ /____|_|_|_|\_\_|_|   \_, |\___/ \___/|____/ 
+                        |__/                  
+
+  ZikriyonOS 1.2.4  —  Kernel: ZIKOS
+  Linux 7.3.11-ZIKOS x86_64 Linux
+  PID 1: zik-init (Rust, static, no BusyBox)
+  Type 'help' for the built-in commands.
+
+zikriyon@ZIKOS:~$ 

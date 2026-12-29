@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ZikriyonOS — build a BIOS + UEFI bootable ISO from bzImage + initramfs.
 # Usage: scripts/pack-iso.sh [VERSION]
-#   VERSION defaults to 1.2.1  ->  build/ZikriyonOS-v1.2.1.iso
+#   VERSION defaults to 1.2.4  ->  build/ZikriyonOS-v1.2.4.iso
 #
 # Requirements: xorriso, grub-mkrescue, grub-mkstandalone,
 #               grub-pc-bin (i386-pc modules) + grub-efi-amd64-bin (x86_64-efi modules).
@@ -10,7 +10,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-1.2.1}"
+VERSION="${1:-1.2.4}"
 KERNEL="$ROOT/build/linux/arch/x86/boot/bzImage"
 INITRD="$ROOT/initramfs/initramfs.cpio.gz"
 ISO="$ROOT/build/ZikriyonOS-v${VERSION}.iso"
@@ -20,7 +20,7 @@ GRUB_DIR="${GRUB_DIR:-/usr/lib/grub}"
 [ -f "$KERNEL" ] || { echo "missing $KERNEL — run scripts/build-kernel.sh" >&2; exit 1; }
 [ -f "$INITRD" ] || { echo "missing $INITRD — run initramfs/build-initramfs.sh" >&2; exit 1; }
 
-for t in xorriso grub-mkrescue grub-mkstandalone; do
+for t in xorriso grub-mkrescue grub-mkstandalone mformat mcopy mmd; do
   if ! command -v "$t" >/dev/null 2>&1; then
     echo "missing $t — install grub-pc-bin grub-efi-amd64-bin grub-common xorriso mtools" >&2
     echo "or copy bzImage + initramfs.cpio.gz straight onto a Ventoy USB." >&2
@@ -37,6 +37,15 @@ cp "$INITRD" "$STAGE/boot/initramfs.cpio.gz"
 cat > "$STAGE/boot/grub/grub.cfg" <<EOF
 set timeout=10
 set default=0
+
+# The UEFI loader is a grub-mkstandalone image whose root starts at (memdisk);
+# find the ISO that holds /boot/bzImage and use it as the root device.
+search --no-floppy --set=root --file /boot/bzImage
+
+# UEFI GRUB otherwise fails with "error: no suitable video mode found." before
+# handing over to the kernel: load the video modules and keep the text console.
+insmod all_video
+set gfxpayload=text
 
 # Default: DRM graphics (i915 / amdgpu / simpledrm / bochs / vboxvideo / vmwgfx).
 menuentry "ZikriyonOS ${VERSION} (ZIKOS kernel 7.3.11)" {
@@ -80,6 +89,15 @@ else
   grub-mkstandalone -d "$GRUB_DIR/x86_64-efi" -O x86_64-efi \
     -o "$STAGE/EFI/BOOT/BOOTX64.EFI" \
     "boot/grub/grub.cfg=$STAGE/boot/grub/grub.cfg"
+  # The El Torito EFI boot image must be a FAT filesystem image that holds
+  # /EFI/BOOT/BOOTX64.EFI (OVMF / VirtualBox EFI load the file from that image —
+  # a raw PE binary as the boot image fails with "BdsDxe: failed to load ... Not Found").
+  EFI_IMG="$ROOT/build/efi.img"
+  rm -f "$EFI_IMG"
+  dd if=/dev/zero of="$EFI_IMG" bs=1M count=4 status=none
+  mformat -i "$EFI_IMG" ::
+  mmd -i "$EFI_IMG" ::/EFI ::/EFI/BOOT
+  mcopy -i "$EFI_IMG" "$STAGE/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
   chmod -R u+w "$FULL" 2>/dev/null || true
   rm -rf "$FULL"
   mkdir -p "$FULL"
@@ -87,12 +105,13 @@ else
   chmod -R u+w "$FULL"
   mkdir -p "$FULL/EFI/BOOT"
   cp "$STAGE/EFI/BOOT/BOOTX64.EFI" "$FULL/EFI/BOOT/BOOTX64.EFI"
+  cp "$EFI_IMG" "$FULL/efi.img"
   xorriso -as mkisofs -R -J -V ZIKRIYONOS \
     -b boot/grub/i386-pc/eltorito.img -no-emul-boot -boot-load-size 4 -boot-info-table \
-    -eltorito-alt-boot -e EFI/BOOT/BOOTX64.EFI -no-emul-boot \
+    -eltorito-alt-boot -e efi.img -no-emul-boot \
     -isohybrid-gpt-basdat -o "$ISO" "$FULL" >/dev/null
   chmod -R u+w "$FULL" 2>/dev/null || true
-  rm -rf "$FULL" "$BIOS_ISO"
+  rm -rf "$FULL" "$BIOS_ISO" "$EFI_IMG"
 fi
 
 echo "==> ISO: $ISO"
