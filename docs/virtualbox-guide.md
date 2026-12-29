@@ -427,6 +427,17 @@ cat /mnt/notes.txt
 
 Editor commands: `.` save+quit, `:w` write, `:p` print, `:q` quit without saving.
 
+## 5.16 v1.17.0 — DHCP client
+
+```
+dhcp eth0        # DISCOVER -> OFFER -> REQUEST -> ACK; sets IPv4/mask, prints router/dns/lease
+ping 10.0.2.2   # works right after
+nslookup example.com
+```
+
+`dhcp` brings the link up itself (IFF_UP) and uses a UDP broadcast socket, so no manual
+`ifconfig` is needed. Works with QEMU user-mode network and VirtualBox NAT (both DHCP).
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |

@@ -852,6 +852,7 @@ fn cmd_help() {
     out!("  netinfo           list network interfaces (/sys/class/net)\n");
     out!("  ifconfig DEV IP [MASK]  configure IPv4 on an interface and bring it up\n");
     out!("  ping IP [COUNT]   ICMP echo (raw socket; kernel does ARP/routing)\n");
+    out!("  dhcp [DEV]        DHCP client: get IPv4 automatically (DISCOVER/OFFER/REQUEST/ACK)\n");
     out!("  nslookup NAME     DNS A lookup over UDP (/etc/resolv.conf nameserver)\n");
     out!("  zikfetch          show ZikriyonOS system info\n");
     out!("  ls -R [dir]       recursive directory listing\n");
@@ -2863,6 +2864,348 @@ fn halt() -> ! {
 
 // ---------- dispatcher ----------
 
+// ---------- v1.17.0: DHCP client (DISCOVER -> OFFER -> REQUEST -> ACK) ----------
+
+/// Read the MAC address of DEV from /sys/class/net/<dev>/address ("52:54:00:12:34:56").
+fn mac_of(dev: &str) -> Option<[u8; 6]> {
+    let mut p = PathBuf::from("/sys/class/net/");
+    p.push(dev);
+    p.push("/address");
+    let mut b = [0u8; 64];
+    let n = read_file(p.as_str(), &mut b);
+    if n <= 0 {
+        return None;
+    }
+    let s = core::str::from_utf8(&b[..n as usize]).unwrap_or("").trim();
+    let mut out = [0u8; 6];
+    let mut i = 0usize;
+    for part in s.split(':') {
+        if i >= 6 {
+            return None;
+        }
+        out[i] = u8::from_str_radix(part, 16).ok()?;
+        i += 1;
+    }
+    if i != 6 {
+        return None;
+    }
+    Some(out)
+}
+
+/// Build a DHCP message (BOOTP header + options) into BUF; returns its length.
+/// mtype: 1 = DISCOVER, 3 = REQUEST. `req_ip`/`server_id` are used for REQUEST.
+fn dhcp_build(
+    buf: &mut [u8],
+    mtype: u8,
+    xid: u32,
+    mac: &[u8; 6],
+    req_ip: Option<[u8; 4]>,
+    server_id: Option<[u8; 4]>,
+) -> usize {
+    for b in buf.iter_mut() {
+        *b = 0;
+    }
+    buf[0] = 1; // BOOTREQUEST
+    buf[1] = 1; // Ethernet
+    buf[2] = 6; // hlen
+    buf[3] = 0;
+    buf[4] = (xid >> 24) as u8;
+    buf[5] = (xid >> 16) as u8;
+    buf[6] = (xid >> 8) as u8;
+    buf[7] = xid as u8;
+    buf[10] = 0x80; // flags: broadcast
+    buf[11] = 0;
+    buf[28..34].copy_from_slice(mac); // chaddr
+    buf[236] = 99;
+    buf[237] = 130;
+    buf[238] = 83;
+    buf[239] = 99; // magic cookie
+    let mut o = 240usize;
+    buf[o] = 53;
+    buf[o + 1] = 1;
+    buf[o + 2] = mtype;
+    o += 3;
+    if let Some(ip) = req_ip {
+        buf[o] = 50;
+        buf[o + 1] = 4;
+        buf[o + 2..o + 6].copy_from_slice(&ip);
+        o += 6;
+    }
+    if let Some(sid) = server_id {
+        buf[o] = 54;
+        buf[o + 1] = 4;
+        buf[o + 2..o + 6].copy_from_slice(&sid);
+        o += 6;
+    }
+    // parameter request list: subnet mask, router, dns, domain
+    buf[o] = 55;
+    buf[o + 1] = 4;
+    buf[o + 2] = 1;
+    buf[o + 3] = 3;
+    buf[o + 4] = 6;
+    buf[o + 5] = 15;
+    o += 6;
+    buf[o] = 255;
+    o += 1;
+    if o < 300 {
+        300
+    } else {
+        o
+    }
+}
+
+/// Parse a DHCP reply: returns (message type, yiaddr, mask, router, dns, server id, lease).
+struct DhcpReply {
+    mtype: u8,
+    yiaddr: [u8; 4],
+    mask: Option<[u8; 4]>,
+    router: Option<[u8; 4]>,
+    dns: Option<[u8; 4]>,
+    server: Option<[u8; 4]>,
+    lease: Option<u32>,
+}
+
+fn dhcp_parse(buf: &[u8], n: usize) -> Option<DhcpReply> {
+    if n < 240 || buf[0] != 2 || buf[236] != 99 || buf[237] != 130 || buf[238] != 83 || buf[239] != 99 {
+        return None;
+    }
+    let mut r = DhcpReply {
+        mtype: 0,
+        yiaddr: [0; 4],
+        mask: None,
+        router: None,
+        dns: None,
+        server: None,
+        lease: None,
+    };
+    r.yiaddr.copy_from_slice(&buf[16..20]);
+    let mut i = 240usize;
+    while i < n {
+        let code = buf[i];
+        if code == 255 {
+            break;
+        }
+        if code == 0 {
+            i += 1;
+            continue;
+        }
+        if i + 1 >= n {
+            break;
+        }
+        let len = buf[i + 1] as usize;
+        if i + 2 + len > n {
+            break;
+        }
+        let val = &buf[i + 2..i + 2 + len];
+        match code {
+            53 if len >= 1 => r.mtype = val[0],
+            1 if len >= 4 => {
+                let mut v = [0u8; 4];
+                v.copy_from_slice(&val[..4]);
+                r.mask = Some(v);
+            }
+            3 if len >= 4 => {
+                let mut v = [0u8; 4];
+                v.copy_from_slice(&val[..4]);
+                r.router = Some(v);
+            }
+            6 if len >= 4 => {
+                let mut v = [0u8; 4];
+                v.copy_from_slice(&val[..4]);
+                r.dns = Some(v);
+            }
+            54 if len >= 4 => {
+                let mut v = [0u8; 4];
+                v.copy_from_slice(&val[..4]);
+                r.server = Some(v);
+            }
+            51 if len >= 4 => {
+                r.lease = Some(u32::from_be_bytes([val[0], val[1], val[2], val[3]]));
+            }
+            _ => {}
+        }
+        i += 2 + len;
+    }
+    if r.mtype == 0 {
+        return None;
+    }
+    Some(r)
+}
+
+/// Apply IPv4 + netmask + up on DEV (same ioctls as ifconfig).
+fn apply_ip(dev: &str, ip: [u8; 4], mask: Option<[u8; 4]>) {
+    let fd = unsafe { socket(2, 2, 0) };
+    if fd < 0 {
+        return;
+    }
+    let mut r = ifreq_make(dev, Some(ip));
+    unsafe { ioctl(fd, 0x8916, r.as_mut_ptr() as usize) };
+    if let Some(m) = mask {
+        let mut rm = ifreq_make(dev, Some(m));
+        unsafe { ioctl(fd, 0x891c, rm.as_mut_ptr() as usize) };
+    }
+    let mut rf = ifreq_make(dev, None);
+    if unsafe { ioctl(fd, 0x8913, rf.as_mut_ptr() as usize) } == 0 {
+        let mut flags = u16::from_le_bytes([rf[16], rf[17]]);
+        flags |= 0x1 | 0x40;
+        let fb = flags.to_le_bytes();
+        rf[16] = fb[0];
+        rf[17] = fb[1];
+        unsafe { ioctl(fd, 0x8914, rf.as_mut_ptr() as usize) };
+    }
+    unsafe { close(fd) };
+}
+
+/// Bring a link up (IFF_UP | IFF_RUNNING) without setting an address — DHCP needs this.
+fn link_up(dev: &str) {
+    let fd = unsafe { socket(2, 2, 0) };
+    if fd < 0 {
+        return;
+    }
+    let mut rf = ifreq_make(dev, None);
+    if unsafe { ioctl(fd, 0x8913, rf.as_mut_ptr() as usize) } == 0 {
+        let mut flags = u16::from_le_bytes([rf[16], rf[17]]);
+        flags |= 0x1 | 0x40;
+        let fb = flags.to_le_bytes();
+        rf[16] = fb[0];
+        rf[17] = fb[1];
+        unsafe { ioctl(fd, 0x8914, rf.as_mut_ptr() as usize) };
+    }
+    unsafe { close(fd) };
+}
+
+/// `dhcp [DEV]` — DHCP client: DISCOVER -> OFFER -> REQUEST -> ACK, then set IPv4.
+fn cmd_dhcp(arg: Option<&str>) {
+    let dev = arg.unwrap_or("eth0");
+    let mac = match mac_of(dev) {
+        Some(m) => m,
+        None => {
+            out!("dhcp: no such interface '{}' (try: netinfo)\n", dev);
+            return;
+        }
+    };
+    link_up(dev); // the link must be up before any packet can be sent
+    let fd = unsafe { socket(2, 2, 0) }; // AF_INET, SOCK_DGRAM
+    if fd < 0 {
+        out!("dhcp: socket failed: error {}\n", -fd);
+        return;
+    }
+    let one: i32 = 1;
+    unsafe {
+        setsockopt(fd, 1, 6, &one as *const i32 as *const u8, 4); // SO_BROADCAST = 6
+        // SO_BINDTODEVICE = 25
+        let mut nb = [0u8; 16];
+        let b = dev.as_bytes();
+        let n = if b.len() > 15 { 15 } else { b.len() };
+        nb[..n].copy_from_slice(&b[..n]);
+        setsockopt(fd, 1, 25, nb.as_ptr(), n + 1);
+    }
+    // bind to 0.0.0.0:68
+    let mut sa = [0u8; 16];
+    sa[0] = 2;
+    sa[3] = 68;
+    if unsafe { bind(fd, sa.as_ptr(), 16) } < 0 {
+        out!("dhcp: bind :68 failed (already running?)\n");
+    }
+    let mut dst = [0u8; 16];
+    dst[0] = 2;
+    dst[3] = 67; // port 67
+    dst[4] = 255;
+    dst[5] = 255;
+    dst[6] = 255;
+    dst[7] = 255;
+
+    let xid: u32 = 0x5A49_4B00 | (unsafe { mono_ms() } as u32 & 0xff);
+    let mut pkt = [0u8; 300];
+    let plen = dhcp_build(&mut pkt, 1, xid, &mac, None, None);
+    out!("dhcp: sending DISCOVER on {} ...\n", dev);
+    let r = unsafe { sendto(fd, pkt.as_ptr(), plen, 0, dst.as_ptr(), 16) };
+    if r < 0 {
+        out!("dhcp: sendto failed: error {}\n", -r);
+        unsafe { close(fd) };
+        return;
+    }
+    let mut resp = [0u8; 512];
+    let mut from = [0u8; 16];
+    let mut flen = 16usize;
+    let mut got_offer: Option<DhcpReply> = None;
+    let mut tries = 0;
+    while tries < 3 && got_offer.is_none() {
+        tries += 1;
+        let mut pf = [PollFd { fd: fd as i32, events: 1, revents: 0 }];
+        let pr = unsafe { poll(pf.as_mut_ptr(), 1, 2000) };
+        if pr <= 0 || pf[0].revents & 1 == 0 {
+            continue;
+        }
+        let n = unsafe { recvfrom(fd, resp.as_mut_ptr(), resp.len(), 0, from.as_mut_ptr(), &mut flen) };
+        if n <= 0 {
+            continue;
+        }
+        if let Some(rep) = dhcp_parse(&resp, n as usize) {
+            if rep.mtype == 2 {
+                got_offer = Some(rep);
+            }
+        }
+    }
+    let offer = match got_offer {
+        Some(o) => o,
+        None => {
+            out!("dhcp: no OFFER received (is the NIC connected / up?)\n");
+            unsafe { close(fd) };
+            return;
+        }
+    };
+    out!("dhcp: OFFER {}\n", ip_str(&offer.yiaddr));
+    let server = offer.server.unwrap_or([0, 0, 0, 0]);
+    // REQUEST
+    let plen = dhcp_build(&mut pkt, 3, xid, &mac, Some(offer.yiaddr), Some(server));
+    let r = unsafe { sendto(fd, pkt.as_ptr(), plen, 0, dst.as_ptr(), 16) };
+    if r < 0 {
+        out!("dhcp: REQUEST sendto failed: error {}\n", -r);
+        unsafe { close(fd) };
+        return;
+    }
+    let mut ack: Option<DhcpReply> = None;
+    let mut tries = 0;
+    while tries < 3 && ack.is_none() {
+        tries += 1;
+        let mut pf = [PollFd { fd: fd as i32, events: 1, revents: 0 }];
+        let pr = unsafe { poll(pf.as_mut_ptr(), 1, 2000) };
+        if pr <= 0 || pf[0].revents & 1 == 0 {
+            continue;
+        }
+        let n = unsafe { recvfrom(fd, resp.as_mut_ptr(), resp.len(), 0, from.as_mut_ptr(), &mut flen) };
+        if n <= 0 {
+            continue;
+        }
+        if let Some(rep) = dhcp_parse(&resp, n as usize) {
+            if rep.mtype == 5 {
+                ack = Some(rep);
+            }
+        }
+    }
+    unsafe { close(fd) };
+    let ack = match ack {
+        Some(a) => a,
+        None => {
+            out!("dhcp: no ACK received\n");
+            return;
+        }
+    };
+    apply_ip(dev, ack.yiaddr, ack.mask);
+    out!(
+        "dhcp: {} = {} mask {} router {} dns {}\n",
+        dev,
+        ip_str(&ack.yiaddr),
+        ip_str(&ack.mask.unwrap_or([255, 255, 255, 0])),
+        ip_str(&ack.router.unwrap_or(server)),
+        ip_str(&ack.dns.unwrap_or([10, 0, 2, 3]))
+    );
+    if let Some(l) = ack.lease {
+        out!("dhcp: lease {} s\n", l);
+    }
+}
+
 // ---------- v1.15.0: DNS lookup (nslookup via UDP socket) + zikfetch ----------
 
 /// Read the DNS server from /etc/resolv.conf ("nameserver X.Y.Z.W"); default 10.0.2.3.
@@ -3028,7 +3371,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 1.16.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 1.17.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -3113,11 +3456,14 @@ fn fmt_ip(ip: &[u8; 4]) -> ([u8; 16], usize) {
 
 fn ip_str(ip: &[u8; 4]) -> &'static str {
     let (b, n) = fmt_ip(ip);
-    // leak into a static via a small static buffer
-    static mut IPBUF: [u8; 16] = [0; 16];
+    // 4 rotating buffers, so several ip_str() results can be used in one out!()
+    static mut IPBUF: [[u8; 16]; 4] = [[0; 16]; 4];
+    static mut IPIDX: usize = 0;
     unsafe {
-        IPBUF[..n].copy_from_slice(&b[..n]);
-        core::str::from_utf8(&IPBUF[..n]).unwrap_or("?")
+        let k = IPIDX % 4;
+        IPIDX += 1;
+        IPBUF[k][..n].copy_from_slice(&b[..n]);
+        core::str::from_utf8(&IPBUF[k][..n]).unwrap_or("?")
     }
 }
 
@@ -3809,6 +4155,7 @@ fn run_simple(line: &str) {
         "ifconfig" => cmd_ifconfig(arg, arg2, arg3),
         "ping" => cmd_ping(arg, arg2),
         "nslookup" => cmd_nslookup(arg, arg2),
+        "dhcp" => cmd_dhcp(arg),
         "zikfetch" => cmd_zikfetch(),
         "find" => cmd_find(arg, arg2),
         "edit" => cmd_edit(arg),

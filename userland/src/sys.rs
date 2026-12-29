@@ -80,6 +80,7 @@ pub const SYS_SOCKET: usize = 41;
 pub const SYS_SENDTO: usize = 44;
 pub const SYS_RECVFROM: usize = 45;
 pub const SYS_BIND: usize = 49;
+pub const SYS_SETSOCKOPT: usize = 54;
 pub const SYS_CHMOD: usize = 90;
 pub const SYS_PWRITE64: usize = 18;
 pub const SYS_RENAME: usize = 82;
@@ -253,6 +254,16 @@ pub unsafe fn recvfrom(
     alen: *mut usize,
 ) -> isize {
     syscall6(SYS_RECVFROM, fd as usize, buf as usize, len, flags as usize, addr as usize, alen as usize)
+}
+
+pub unsafe fn setsockopt(
+    fd: isize,
+    level: i32,
+    opt: i32,
+    val: *const u8,
+    len: usize,
+) -> isize {
+    syscall6(SYS_SETSOCKOPT, fd as usize, level as usize, opt as usize, val as usize, len, 0)
 }
 
 pub unsafe fn bind(fd: isize, addr: *const u8, alen: usize) -> isize {

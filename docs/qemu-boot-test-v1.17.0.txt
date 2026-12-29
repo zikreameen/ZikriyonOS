@@ -1,0 +1,46 @@
+# ZikriyonOS v1.17.0 — ISO boot in QEMU (BIOS) with virtio-net + user-mode network
+# qemu-system-x86_64 -cdrom ZikriyonOS-v1.17.0.iso -boot d -m 512M -nographic -nic user,model=virtio-net-pci
+# Tests: netinfo, dhcp eth0 (DISCOVER/OFFER/REQUEST/ACK -> IP/mask/router/dns/lease),
+#        ping 10.0.2.2, nslookup example.com
+
+Booting `ZikriyonOS 1.17.0 (ZIKOS kernel 7.3.11)'
+
+
+ ______ _         _                    ___  ____
+|__  (_) | ___ __(_)_   _  ___  _ __  / _ \/ ___|
+  / /| | |/ / '__| | | | |/ _ \| '_ \| | | \___ \
+ / /_| |   <| |  | | |_| | (_) | | | | |_| |___) |
+/____|_|_|\_\_|  |_|\__, |\___/|_| |_|\___/|____/
+                    |___/
+
+  ZikriyonOS 1.17.0  —  Kernel: ZIKOS
+  Linux 7.3.11-ZIKOS x86_64 Linux
+  PID 1: zik-init (Rust, static, no BusyBox)
+  Type 'help' for the built-in commands.
+
+ZikriyonOS 1.17.0 — ZIKOS kernel ready. Type 'help' for the built-in commands.
+keymap: spacehold = 180 ms
+keymap: space + c = copy
+keymap: space + x = cut
+keymap: space + v = paste
+zikriyon@ZIKOS:~$ netinfo
+eth0     state down     mtu 1500  mac 52:54:00:12:34:56
+lo       state down     mtu 65536 mac 00:00:00:00:00:00
+zikriyon@ZIKOS:~$ dhcp eth0
+dhcp: sending DISCOVER on eth0 ...
+dhcp: OFFER 10.0.2.15
+dhcp: eth0 = 10.0.2.15 mask 255.255.255.0 router 10.0.2.2 dns 10.0.2.3
+dhcp: lease 86400 s
+zikriyon@ZIKOS:~$ ping 10.0.2.2 2
+PING 10.0.2.2: 40 bytes of data
+60 bytes from 10.0.2.2: icmp_seq=1 time=5 ms
+60 bytes from 10.0.2.2: icmp_seq=2 time=0 ms
+--- 10.0.2.2 ping statistics --- 2 sent, 2 received
+zikriyon@ZIKOS:~$ nslookup example.com
+Name: example.com
+Address: 172.66.147.243
+Name: example.com
+Address: 104.20.23.154
+zikriyon@ZIKOS:~$ poweroff
+ZikriyonOS: powering off...
+[   14.731303] reboot: Power down
