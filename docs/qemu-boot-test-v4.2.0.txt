@@ -1,0 +1,7 @@
+# ZikriyonOS v4.2.0 — ZikD terminal window + mouse drag test (QEMU, -vga std 1280x800)
+# steps: gui -> screendump (terminal window) -> sendkey u n a m e ret (runs 'uname' in the GUI terminal)
+#        -> screendump (output in the terminal window) -> mouse_move/mouse_button -> drag
+#        -> sendkey tab, esc -> back to zik-sh -> poweroff
+# screenshots: docs/zikd-terminal-v4.2.0.png, docs/zikd-drag-v4.2.0.png
+
+ 

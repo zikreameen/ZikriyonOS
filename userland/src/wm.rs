@@ -29,12 +29,113 @@ struct Win {
 }
 
 static mut WINS: [Win; 3] = [
-    Win { x: 150, y: 150, w: 430, h: 250, title: "zik-sh", body: "zikriyon@ZIKOS:~$ zikfetch\nZikriyonOS 4.1.0\nLinux 7.3.11-ZIKOS x86_64" },
+    Win { x: 150, y: 150, w: 470, h: 250, title: "zik-sh — terminal", body: "" },
     Win { x: 620, y: 210, w: 400, h: 200, title: "zos", body: "hello    1.0  installed\nsysinfo  1.0  installed\nmotd     1.0  -\nzikcalc  1.0  -" },
     Win { x: 400, y: 470, w: 380, h: 170, title: "system", body: "kernel  7.3.11-ZIKOS\nshell   zik-sh\nserver  ZikD\nwm      ZikWM (Noor)" },
 ];
 static mut FOCUS: usize = 0;
 static mut KFD: isize = -1;
+static mut MFD: isize = -1;
+static mut CUR_X: u32 = 640;
+static mut CUR_Y: u32 = 400;
+static mut DRAG: i32 = -1;
+static mut DRAG_DX: i32 = 0;
+static mut DRAG_DY: i32 = 0;
+static mut TERM_IN: [u8; 78] = [0; 78];
+static mut TERM_INLEN: usize = 0;
+static mut TERM_LINES: [[u8; 58]; 8] = [[0; 58]; 8];
+static mut TERM_LEN: [usize; 8] = [0; 8];
+static mut TERM_N: usize = 0;
+
+/// evdev keycode -> character (US layout, lowercase + digits + common punctuation)
+fn key_char(code: u16) -> Option<u8> {
+    let c = match code {
+        2 => b'1', 3 => b'2', 4 => b'3', 5 => b'4', 6 => b'5', 7 => b'6', 8 => b'7', 9 => b'8',
+        10 => b'9', 11 => b'0', 12 => b'-', 13 => b'=',
+        16 => b'q', 17 => b'w', 18 => b'e', 19 => b'r', 20 => b't', 21 => b'y', 22 => b'u',
+        23 => b'i', 24 => b'o', 25 => b'p', 26 => b'[', 27 => b']',
+        30 => b'a', 31 => b's', 32 => b'd', 33 => b'f', 34 => b'g', 35 => b'h', 36 => b'j',
+        37 => b'k', 38 => b'l', 39 => b';', 40 => b'\'',
+        44 => b'z', 45 => b'x', 46 => b'c', 47 => b'v', 48 => b'b', 49 => b'n', 50 => b'm',
+        51 => b',', 52 => b'.', 53 => b'/', 57 => b' ',
+        _ => return None,
+    };
+    Some(c)
+}
+
+unsafe fn term_push(line: &str) {
+    // shift up
+    let mut i = 1usize;
+    while i < 8 {
+        TERM_LINES[i - 1] = TERM_LINES[i];
+        TERM_LEN[i - 1] = TERM_LEN[i];
+        i += 1;
+    }
+    let n = if line.len() > 57 { 57 } else { line.len() };
+    TERM_LINES[7][..n].copy_from_slice(&line.as_bytes()[..n]);
+    TERM_LEN[7] = n;
+    if TERM_N < 8 {
+        TERM_N += 1;
+    }
+}
+
+unsafe fn term_run() {
+    let cmd = core::str::from_utf8(&TERM_IN[..TERM_INLEN]).unwrap_or("").trim();
+    if cmd.is_empty() {
+        return;
+    }
+    let mut echo = [0u8; 64];
+    let pre = b"$ ";
+    let mut k = 0usize;
+    echo[..2].copy_from_slice(pre);
+    k = 2;
+    let c = cmd.as_bytes();
+    let mut i = 0usize;
+    while i < c.len() && k < 62 {
+        echo[k] = c[i];
+        k += 1;
+        i += 1;
+    }
+    term_push(core::str::from_utf8(&echo[..k]).unwrap_or("$"));
+    crate::shell::run_capture(cmd, "/tmp/guiterm.out");
+    let mut fb = [0u8; 4096];
+    let n = crate::shell::read_file("/tmp/guiterm.out", &mut fb);
+    if n > 0 {
+        let text = core::str::from_utf8(&fb[..n as usize]).unwrap_or("");
+        let mut count = 0usize;
+        for line in text.lines() {
+            let t = line.trim_end_matches('\r');
+            if t.is_empty() {
+                continue;
+            }
+            term_push(t);
+            count += 1;
+            if count >= 6 {
+                break;
+            }
+        }
+    }
+    TERM_INLEN = 0;
+}
+
+/// The terminal window body: the output lines plus the input line.
+unsafe fn draw_term_body(w: &Win) {
+    let mut ly = w.y + 42;
+    let mut i = 8usize.saturating_sub(TERM_N);
+    while i < 8 {
+        if let Ok(t) = core::str::from_utf8(&TERM_LINES[i][..TERM_LEN[i]]) {
+            fb_text(w.x + 12, ly, t, 1, TEXT.0, TEXT.1, TEXT.2);
+        }
+        ly += 14;
+        i += 1;
+    }
+    // input line with a block cursor
+    fb_text(w.x + 12, ly, "$", 1, AMBER.0, AMBER.1, AMBER.2);
+    if let Ok(t) = core::str::from_utf8(&TERM_IN[..TERM_INLEN]) {
+        fb_text(w.x + 24, ly, t, 1, TEXT.0, TEXT.1, TEXT.2);
+    }
+    fb_rect(w.x + 24 + TERM_INLEN as u32 * 8, ly, 7, 8, AMBER.0, AMBER.1, AMBER.2);
+}
 
 /// Draw the Noor desktop: gradient canvas, left rail, top clock pill.
 unsafe fn draw_desktop() {
@@ -119,6 +220,12 @@ unsafe fn draw_window(w: &Win, focused: bool) {
         fb_put(w.x + w.w - cut + k, w.y + k, bcol.0, bcol.1, bcol.2);
         k += 1;
     }
+    // terminal window draws its own live content
+    if w.title == "zik-sh — terminal" {
+        draw_term_body(w);
+        fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
+        return;
+    }
     // body text (one line per \n)
     let mut ly = w.y + 42;
     let mut start = 0usize;
@@ -151,7 +258,20 @@ unsafe fn draw_all() {
     let w = &WINS[FOCUS];
     draw_window(w, true);
     // status line (bottom-left)
-    fb_text(72, FB_H - 18, "ZikD  ZikWM (Noor)   Tab: focus   arrows: move   q/Esc: quit", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(72, FB_H - 18, "ZikD  ZikWM (Noor)   Tab: focus   arrows: move   mouse: drag   type in terminal   q/Esc: quit", 1, DIM.0, DIM.1, DIM.2);
+    // mouse cursor: small amber arrow (7x11)
+    let cx = CUR_X;
+    let cy = CUR_Y;
+    let mut r = 0u32;
+    while r < 11 {
+        let w = if r < 3 { 2 } else if r < 8 { r - 3 + 2 } else { 2 };
+        let mut c = 0u32;
+        while c < w {
+            fb_put(cx + c, cy + r, 245, 179, 66);
+            c += 1;
+        }
+        r += 1;
+    }
 }
 
 fn evdev_open() -> isize {
@@ -199,6 +319,36 @@ fn evdev_open() -> isize {
     -1
 }
 
+/// Open the mouse device: the input device whose name contains "mouse".
+fn mouse_open() -> isize {
+    let mut i = 0u8;
+    while i < 8 {
+        let mut np = PathBuf::from("/sys/class/input/event");
+        let d = [b'0' + i];
+        if let Ok(s) = core::str::from_utf8(&d) {
+            np.push(s);
+        }
+        np.push("/device/name");
+        let mut nb = [0u8; 128];
+        let n = crate::shell::read_file(np.as_str(), &mut nb);
+        if n > 0 {
+            let name = core::str::from_utf8(&nb[..n as usize]).unwrap_or("");
+            if name.contains("mouse") || name.contains("Mouse") {
+                let mut p = PathBuf::from("/dev/input/event");
+                if let Ok(s) = core::str::from_utf8(&d) {
+                    p.push(s);
+                }
+                let fd = unsafe { openat(p.as_ptr(), O_RDONLY | O_NONBLOCK, 0) };
+                if fd >= 0 {
+                    return fd;
+                }
+            }
+        }
+        i += 1;
+    }
+    -1
+}
+
 /// Run the ZikD display server. Returns when the user presses q or Esc.
 pub fn gui_run() {
     unsafe {
@@ -207,56 +357,161 @@ pub fn gui_run() {
             return;
         }
         KFD = evdev_open();
+        MFD = mouse_open();
         FOCUS = 0;
+        CUR_X = FB_W / 2;
+        CUR_Y = FB_H / 2;
+        term_push("ZikriyonOS 4.2.0 — ZikD terminal");
+        term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
+        // take the console out of text mode so fbcon does not draw over our canvas
+        ioctl(0, 0x4B3A, 1);
         draw_all();
         let mut ev = [0u8; 24];
         loop {
-            if KFD >= 0 {
-                let mut pf = [PollFd { fd: KFD as i32, events: 1, revents: 0 }];
-                let pr = poll(pf.as_mut_ptr(), 1, 500);
-                if pr > 0 && pf[0].revents & 1 != 0 {
-                    loop {
-                        let n = read(KFD, ev.as_mut_ptr(), 24);
-                        if n < 24 {
-                            break;
-                        }
-                        let etype = u16::from_le_bytes([ev[16], ev[17]]);
-                        let code = u16::from_le_bytes([ev[18], ev[19]]);
-                        let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
-                        if etype == 1 && value == 1 {
-                            let mut dirty = true;
-                            match code {
-                                1 | 16 => break,        // Esc or Q -> quit
-                                15 => FOCUS = (FOCUS + 1) % 3, // Tab
-                                103 => { // up: move the focused window up
-                                    if WINS[FOCUS].y >= 20 { WINS[FOCUS].y -= 20; }
-                                }
-                                108 => { // down
-                                    if WINS[FOCUS].y + WINS[FOCUS].h + 20 < FB_H { WINS[FOCUS].y += 20; }
-                                }
-                                105 => { // left
-                                    if WINS[FOCUS].x >= 80 { WINS[FOCUS].x -= 20; }
-                                }
-                                106 => { // right
-                                    if WINS[FOCUS].x + WINS[FOCUS].w + 20 < FB_W { WINS[FOCUS].x += 20; }
-                                }
-                                _ => dirty = false,
+            // poll both keyboard and mouse
+            let mut pf = [
+                PollFd { fd: KFD as i32, events: 1, revents: 0 },
+                PollFd { fd: MFD as i32, events: 1, revents: 0 },
+            ];
+            let nfd = if MFD >= 0 { 2 } else { 1 };
+            if KFD < 0 && MFD < 0 {
+                break;
+            }
+            if KFD < 0 {
+                pf[0] = PollFd { fd: MFD as i32, events: 1, revents: 0 };
+                pf[1].fd = -1;
+            }
+            let pr = poll(pf.as_mut_ptr(), nfd, 400);
+            if pr <= 0 {
+                continue;
+            }
+            // ---- keyboard ----
+            if KFD >= 0 && pf[0].revents & 1 != 0 {
+                loop {
+                    let n = read(KFD, ev.as_mut_ptr(), 24);
+                    if n < 24 {
+                        break;
+                    }
+                    let etype = u16::from_le_bytes([ev[16], ev[17]]);
+                    let code = u16::from_le_bytes([ev[18], ev[19]]);
+                    let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
+                    if etype != 1 || value != 1 {
+                        continue;
+                    }
+                    let focused_term = WINS[FOCUS].title == "zik-sh — terminal";
+                    match code {
+                        1 | 16 => {
+                            // Esc or Q: quit (only when the terminal window is not focused)
+                            if !focused_term {
+                                ioctl(0, 0x4B3A, 0);
+                                return;
                             }
-                            if dirty {
-                                draw_all();
+                        }
+                        15 => FOCUS = (FOCUS + 1) % 3,
+                        103 => {
+                            if WINS[FOCUS].y >= 20 {
+                                WINS[FOCUS].y -= 20;
+                            }
+                        }
+                        108 => {
+                            if WINS[FOCUS].y + WINS[FOCUS].h + 20 < FB_H {
+                                WINS[FOCUS].y += 20;
+                            }
+                        }
+                        105 => {
+                            if WINS[FOCUS].x >= 80 {
+                                WINS[FOCUS].x -= 20;
+                            }
+                        }
+                        106 => {
+                            if WINS[FOCUS].x + WINS[FOCUS].w + 20 < FB_W {
+                                WINS[FOCUS].x += 20;
+                            }
+                        }
+                        28 => {
+                            if focused_term {
+                                term_run();
+                            }
+                        }
+                        14 => {
+                            if focused_term && TERM_INLEN > 0 {
+                                TERM_INLEN -= 1;
+                            }
+                        }
+                        _ => {
+                            if focused_term {
+                                if let Some(c) = key_char(code) {
+                                    if TERM_INLEN < 76 {
+                                        TERM_IN[TERM_INLEN] = c;
+                                        TERM_INLEN += 1;
+                                    }
+                                }
                             }
                         }
                     }
+                    draw_all();
                 }
-            } else {
-                // no input device: just show the desktop for a moment
-                break;
             }
-            // handle quit request
+            // ---- mouse ----
+            if MFD >= 0 && ((nfd == 2 && pf[1].revents & 1 != 0) || (KFD < 0 && pf[0].revents & 1 != 0)) {
+                loop {
+                    let n = read(MFD, ev.as_mut_ptr(), 24);
+                    if n < 24 {
+                        break;
+                    }
+                    let etype = u16::from_le_bytes([ev[16], ev[17]]);
+                    let code = u16::from_le_bytes([ev[18], ev[19]]);
+                    let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
+                    if etype == 2 {
+                        // EV_REL: 0 = X, 1 = Y
+                        if code == 0 {
+                            let nx = CUR_X as i32 + value;
+                            CUR_X = if nx < 0 { 0 } else if nx as u32 >= FB_W { FB_W - 1 } else { nx as u32 };
+                        } else if code == 1 {
+                            let ny = CUR_Y as i32 + value;
+                            CUR_Y = if ny < 0 { 0 } else if ny as u32 >= FB_H { FB_H - 1 } else { ny as u32 };
+                        }
+                        if DRAG >= 0 {
+                            let nx = CUR_X as i32 - DRAG_DX;
+                            let ny = CUR_Y as i32 - DRAG_DY;
+                            let w = &mut WINS[DRAG as usize];
+                            w.x = if nx < 62 { 62 } else if nx + w.w as i32 > FB_W as i32 { FB_W - w.w } else { nx as u32 };
+                            w.y = if ny < 0 { 0 } else if ny + w.h as i32 > FB_H as i32 { FB_H - w.h } else { ny as u32 };
+                        }
+                        draw_all();
+                    } else if etype == 1 && code == 272 {
+                        if value == 1 {
+                            // press: focus the window under the cursor; start drag on its title bar
+                            let mut hit: i32 = -1;
+                            let mut i = 0usize;
+                            while i < 3 {
+                                let w = &WINS[i];
+                                if CUR_X >= w.x && CUR_X < w.x + w.w && CUR_Y >= w.y && CUR_Y < w.y + w.h {
+                                    hit = i as i32;
+                                }
+                                i += 1;
+                            }
+                            if hit >= 0 {
+                                FOCUS = hit as usize;
+                                let w = &WINS[hit as usize];
+                                if CUR_Y >= w.y && CUR_Y < w.y + 30 {
+                                    DRAG = hit;
+                                    DRAG_DX = CUR_X as i32 - w.x as i32;
+                                    DRAG_DY = CUR_Y as i32 - w.y as i32;
+                                }
+                            }
+                            draw_all();
+                        } else if value == 0 {
+                            DRAG = -1;
+                        }
+                    }
+                }
+            }
             if quit_requested() {
                 break;
             }
         }
+        ioctl(0, 0x4B3A, 0);
     }
 }
 

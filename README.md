@@ -9,7 +9,7 @@ A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** ker
 - **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
 
 ```
-  ZikriyonOS 4.1.0  —  Kernel: ZIKOS
+  ZikriyonOS 4.2.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
   PID 1: zik-init (Rust, static, no BusyBox)
 ```
@@ -84,6 +84,10 @@ docs/
   release-notes-v4.1.0.md      # v4.1.0: ZikD, ZikWM, Noor design
   zikd-noor-v4.1.0-focus1.png  # ZikD desktop, focus on zik-sh
   zikd-noor-v4.1.0-focus2.png  # ZikD desktop, focus on zos
+  qemu-boot-test-v4.2.0.txt    # v4.2.0: terminal window + mouse drag test
+  release-notes-v4.2.0.md      # v4.2.0: terminal window, mouse
+  zikd-terminal-v4.2.0.png     # terminal window me uname ka output
+  zikd-drag-v4.2.0.png         # mouse se window drag
   release-notes-v2.0.0.md      # v2.0.0 Terminal Edition release notes
   hardware-test-checklist.md   # HP EliteBook / VirtualBox (BIOS + UEFI) checklist
   release-notes-v1.24.0.md     # 1.x series summary + v2.0.0 plan
@@ -167,6 +171,10 @@ Other new built-ins read `/proc` and the kernel ring buffer directly:
 Runbook: [`docs/virtualbox-guide.md`](docs/virtualbox-guide.md) — VM settings
 (4 vCPU, 2048–4096 MB RAM, VMSVGA/VBoxSVGA, Enable EFI toggle), BIOS vs UEFI test,
 serial log capture and troubleshooting.
+
+**v4.2.0 — ZikD terminal window + mouse:** live terminal window (type a command, Enter,
+output window me), evdev mouse (cursor, click focus, title-bar drag), KD_GRAPHICS se fbcon
+overdraw band.
 
 **v4.1.0 — ZikD display server + ZikWM (Noor design):** `gui` builtin — apna display server
 (fbdev + evdev), angular windows (cut corner), left rail with Z emblem, floating clock pill,
@@ -365,7 +373,7 @@ Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.3.txt`](docs/qemu-boot-tes
 ```
 zik-init: _start reached (PID 1)                    <- asm _start, raw write(2)
 zik-init: PID 1 entered, mounting /proc /sys /dev   <- early_diag(), stdout+stderr+console+ttyS0
-  ZikriyonOS 4.1.0  —  Kernel: ZIKOS
+  ZikriyonOS 4.2.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
 zikriyon@ZIKOS:~$
 ```

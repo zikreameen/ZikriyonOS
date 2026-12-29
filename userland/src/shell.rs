@@ -3916,7 +3916,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 4.1.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 4.2.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -5882,6 +5882,26 @@ fn cmd_source(arg: Option<&str>) {
         }
         run(l);
     }
+}
+
+
+/// Run a command line with its output redirected into PATH (used by the ZikD terminal
+/// window to show the result of a command).
+pub fn run_capture(line: &str, path: &str) -> isize {
+    let p = resolve(path);
+    let fd = unsafe { openat(p.as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644) };
+    if fd < 0 {
+        return -1;
+    }
+    unsafe {
+        REDIR_FD = fd;
+    }
+    run(line);
+    unsafe {
+        REDIR_FD = -1;
+        close(fd);
+    }
+    0
 }
 
 pub fn run(line: &str) {
