@@ -28,16 +28,25 @@ struct Win {
     body: &'static str,
 }
 
-static mut WINS: [Win; 5] = [
+static mut WINS: [Win; 7] = [
     Win { x: 150, y: 150, w: 470, h: 250, title: "zik-sh — terminal", body: "" },
     Win { x: 620, y: 210, w: 400, h: 200, title: "zos", body: "hello    1.0  installed\nsysinfo  1.0  installed\nmotd     1.0  -\nzikcalc  1.0  -" },
     Win { x: 400, y: 470, w: 380, h: 170, title: "system", body: "kernel  7.3.11-ZIKOS\nshell   zik-sh\nserver  ZikD\nwm      ZikWM (Noor)" },
     Win { x: 880, y: 470, w: 320, h: 190, title: "files — /etc", body: "" },
     Win { x: 200, y: 430, w: 300, h: 150, title: "settings", body: "" },
+    Win { x: 980, y: 120, w: 280, h: 220, title: "notes", body: "" },
+    Win { x: 640, y: 560, w: 260, h: 150, title: "calc", body: "" },
 ];
 static mut SET_BODY: [u8; 256] = [0; 256];
 static mut SET_LEN: usize = 0;
 static mut SET_SEL: usize = 0;
+static mut NOTE: [u8; 600] = [0; 600];
+static mut NOTE_LEN: usize = 0;
+static mut NOTE_SAVED: bool = true;
+static mut CALC_IN: [u8; 48] = [0; 48];
+static mut CALC_LEN: usize = 0;
+static mut CALC_RES: [u8; 40] = [0; 40];
+static mut CALC_RLEN: usize = 0;
 static mut WP: usize = 0;
 const WP_NAMES: [&str; 3] = ["Noor", "Qamar", "Sahar"];
 const WP_TOP: [(u8, u8, u8); 3] = [(14, 12, 28), (6, 26, 32), (40, 20, 24)];
@@ -48,9 +57,9 @@ static mut KFD: isize = -1;
 static mut MFD: isize = -1;
 static mut CUR_X: u32 = 640;
 static mut CUR_Y: u32 = 400;
-static mut ORDER: [usize; 5] = [1, 2, 3, 4, 0];
-static mut MAXED: [bool; 5] = [false; 5];
-static mut SAVE_RECT: [(u32, u32, u32, u32); 5] = [(0, 0, 0, 0); 5];
+static mut ORDER: [usize; 7] = [1, 2, 3, 4, 5, 6, 0];
+static mut MAXED: [bool; 7] = [false; 7];
+static mut SAVE_RECT: [(u32, u32, u32, u32); 7] = [(0, 0, 0, 0); 7];
 static mut RESIZE: i32 = -1;
 static mut RESIZE_DX: i32 = 0;
 static mut RESIZE_DY: i32 = 0;
@@ -74,9 +83,9 @@ static mut CTX_X: u32 = 0;
 static mut CTX_Y: u32 = 0;
 static mut CTX_SEL: usize = 0;
 const CTX_ITEMS: [&str; 3] = ["Terminal", "Files", "Close menu"];
-static mut CLOSED: [bool; 5] = [false; 5];
-static mut MINI: [bool; 5] = [false; 5];
-static mut HSAVE: [u32; 5] = [0; 5];
+static mut CLOSED: [bool; 7] = [false; 7];
+static mut MINI: [bool; 7] = [false; 7];
+static mut HSAVE: [u32; 7] = [0; 7];
 static mut FILE_SEL: usize = 0;
 static mut FILE_PATH: [u8; 64] = [0; 64];
 static mut FILE_PATH_LEN: usize = 0;
@@ -86,7 +95,7 @@ static mut LAUNCH_SEL: usize = 0;
 static mut FILE_LINES: [[u8; 58]; 8] = [[0; 58]; 8];
 static mut FILE_LEN: [usize; 8] = [0; 8];
 static mut FILE_N: usize = 0;
-const LAUNCH_ITEMS: [&str; 6] = ["Terminal", "zos", "Files", "System", "Settings", "Quit"];
+const LAUNCH_ITEMS: [&str; 8] = ["Terminal", "zos", "Files", "System", "Settings", "Editor", "Calc", "Quit"];
 
 /// Read a directory and keep the first 8 names for the files window.
 unsafe fn files_load(dir: &str) {
@@ -336,7 +345,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 5.2.0", &mut n);
+    push("version: ZikriyonOS 5.3.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -394,6 +403,190 @@ unsafe fn settings_toggle() {
     settings_build();
 }
 
+/// Editor window: the note text (wrapped at 30 chars per line).
+unsafe fn draw_notes_body(w: &Win) {
+    let mut ly = w.y + 42;
+    let mut col = 0usize;
+    let mut line_start = 0usize;
+    let mut i = 0usize;
+    while i < NOTE_LEN {
+        let c = NOTE[i];
+        if c == b'\n' || col >= 30 {
+            if let Ok(t) = core::str::from_utf8(&NOTE[line_start..i]) {
+                fb_text(w.x + 12, ly, t, 1, TEXT.0, TEXT.1, TEXT.2);
+            }
+            ly += 14;
+            line_start = i;
+            col = 0;
+            if c == b'\n' {
+                line_start = i + 1;
+                i += 1;
+                continue;
+            }
+        }
+        col += 1;
+        i += 1;
+    }
+    if line_start < NOTE_LEN {
+        if let Ok(t) = core::str::from_utf8(&NOTE[line_start..NOTE_LEN]) {
+            fb_text(w.x + 12, ly, t, 1, TEXT.0, TEXT.1, TEXT.2);
+        }
+    }
+    fb_rect(w.x + 12 + col as u32 * 8, ly, 7, 8, AMBER.0, AMBER.1, AMBER.2);
+    fb_text(w.x + 12, w.y + w.h - 18, if NOTE_SAVED { "F2: save   (saved)" } else { "F2: save   (unsaved)" }, 1, DIM.0, DIM.1, DIM.2);
+}
+
+/// Editor: save the note to /root/notes.txt
+unsafe fn notes_save() {
+    let p = PathBuf::from("/root/notes.txt");
+    let fd = openat(p.as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644);
+    if fd >= 0 {
+        write(fd, NOTE.as_ptr(), NOTE_LEN);
+        close(fd);
+        NOTE_SAVED = true;
+    }
+}
+
+/// Calc: evaluate a simple expression with + - * / and precedence (integers).
+fn calc_eval(s: &str) -> Option<i64> {
+    let b = s.as_bytes();
+    let mut pos = 0usize;
+
+    fn skip(b: &[u8], pos: &mut usize) {
+        while *pos < b.len() && b[*pos] == b' ' {
+            *pos += 1;
+        }
+    }
+    fn num(b: &[u8], pos: &mut usize) -> Option<i64> {
+        skip(b, pos);
+        let start = *pos;
+        while *pos < b.len() && b[*pos] >= b'0' && b[*pos] <= b'9' {
+            *pos += 1;
+        }
+        if *pos == start {
+            return None;
+        }
+        let mut v = 0i64;
+        let mut i = start;
+        while i < *pos {
+            v = v * 10 + (b[i] - b'0') as i64;
+            i += 1;
+        }
+        Some(v)
+    }
+    fn factor(b: &[u8], pos: &mut usize) -> Option<i64> {
+        skip(b, pos);
+        if *pos < b.len() && b[*pos] == b'-' {
+            *pos += 1;
+            return factor(b, pos).map(|v| -v);
+        }
+        num(b, pos)
+    }
+    fn term(b: &[u8], pos: &mut usize) -> Option<i64> {
+        let mut v = factor(b, pos)?;
+        loop {
+            skip(b, pos);
+            if *pos < b.len() && (b[*pos] == b'*' || b[*pos] == b'/') {
+                let op = b[*pos];
+                *pos += 1;
+                let r = factor(b, pos)?;
+                if op == b'*' {
+                    v *= r;
+                } else {
+                    if r == 0 {
+                        return None;
+                    }
+                    v /= r;
+                }
+            } else {
+                return Some(v);
+            }
+        }
+    }
+    fn expr(b: &[u8], pos: &mut usize) -> Option<i64> {
+        let mut v = term(b, pos)?;
+        loop {
+            skip(b, pos);
+            if *pos < b.len() && (b[*pos] == b'+' || b[*pos] == b'-') {
+                let op = b[*pos];
+                *pos += 1;
+                let r = term(b, pos)?;
+                if op == b'+' {
+                    v += r;
+                } else {
+                    v -= r;
+                }
+            } else {
+                return Some(v);
+            }
+        }
+    }
+    let v = expr(b, &mut pos)?;
+    skip(b, &mut pos);
+    if pos == b.len() {
+        Some(v)
+    } else {
+        None
+    }
+}
+
+/// Calc window: the input line and the result.
+unsafe fn draw_calc_body(w: &Win) {
+    fb_text(w.x + 12, w.y + 44, ">", 1, AMBER.0, AMBER.1, AMBER.2);
+    if let Ok(t) = core::str::from_utf8(&CALC_IN[..CALC_LEN]) {
+        fb_text(w.x + 26, w.y + 44, t, 1, TEXT.0, TEXT.1, TEXT.2);
+    }
+    if let Ok(t) = core::str::from_utf8(&CALC_RES[..CALC_RLEN]) {
+        fb_text(w.x + 12, w.y + 70, t, 2, AMBER.0, AMBER.1, AMBER.2);
+    }
+    fb_text(w.x + 12, w.y + w.h - 18, "0-9 + - * /   Enter =   Esc: clear", 1, DIM.0, DIM.1, DIM.2);
+}
+
+/// Calc: evaluate the input line and show the result.
+unsafe fn calc_run() {
+    let s = core::str::from_utf8(&CALC_IN[..CALC_LEN]).unwrap_or("");
+    let mut out = [0u8; 40];
+    let mut n = 0usize;
+    match calc_eval(s) {
+        Some(v) => {
+            let mut tmp = [0u8; 24];
+            let mut k = 0usize;
+            let neg = v < 0;
+            let mut u = if neg { -v } else { v } as u64;
+            if u == 0 {
+                tmp[0] = b'0';
+                k = 1;
+            } else {
+                while u > 0 {
+                    tmp[k] = b'0' + (u % 10) as u8;
+                    u /= 10;
+                    k += 1;
+                }
+            }
+            if neg {
+                out[n] = b'-';
+                n += 1;
+            }
+            let mut i = 0usize;
+            while i < k {
+                out[n] = tmp[k - 1 - i];
+                n += 1;
+                i += 1;
+            }
+            out[n] = b'=';
+            n += 1;
+        }
+        None => {
+            for &c in b"err" {
+                out[n] = c;
+                n += 1;
+            }
+        }
+    }
+    CALC_RES[..n].copy_from_slice(&out[..n]);
+    CALC_RLEN = n;
+}
+
 /// Settings window body with the 3 toggle rows highlighted.
 unsafe fn draw_settings_body(w: &Win) {
     let mut ly = w.y + 42;
@@ -419,13 +612,13 @@ unsafe fn draw_launcher() {
     let px = 72u32;
     let py = 90u32;
     let pw = 240u32;
-    let ph = 6 * 30 + 18;
+    let ph = 8 * 30 + 18;
     fb_rect(px + 5, py + 6, pw, ph, 4, 4, 10);
     fb_rect(px, py, pw, ph, 22, 20, 46);
     fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
     fb_text(px + 10, py + 8, "ZikriyonOS — apps", 1, AMBER.0, AMBER.1, AMBER.2);
     let mut i = 0usize;
-    while i < 6 {
+    while i < 8 {
         let iy = py + 26 + i as u32 * 30;
         if i == LAUNCH_SEL {
             fb_rect(px + 6, iy - 4, pw - 12, 26, 44, 38, 88);
@@ -463,6 +656,16 @@ unsafe fn launch_choose() {
             CLOSED[4] = false;
             MINI[4] = false;
             FOCUS = 4;
+        }
+        5 => {
+            CLOSED[5] = false;
+            MINI[5] = false;
+            FOCUS = 5;
+        }
+        6 => {
+            CLOSED[6] = false;
+            MINI[6] = false;
+            FOCUS = 6;
         }
         _ => {
             QUIT = true;
@@ -586,9 +789,9 @@ unsafe fn draw_desktop() {
     fb_rect(4, 10, 54, 54, 28, 24, 60);
     fb_text(14, 24, "Z", 4, AMBER.0, AMBER.1, AMBER.2);
     // rail items: one per window
-    let items = [">", "#", "*", "~", "+"];
+    let items = [">", "#", "*", "~", "+", "=", "7"];
     let mut i = 0usize;
-    while i < 5 {
+    while i < 7 {
         let iy = 90 + i as u32 * 62;
         let active = i == FOCUS;
         if active {
@@ -691,6 +894,18 @@ unsafe fn draw_window(idx: usize, focused: bool) {
         fb_put(w.x + w.w - cut + k, w.y + k, bcol.0, bcol.1, bcol.2);
         k += 1;
     }
+    // editor window
+    if w.title == "notes" {
+        draw_notes_body(w);
+        fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
+        return;
+    }
+    // calculator window
+    if w.title == "calc" {
+        draw_calc_body(w);
+        fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
+        return;
+    }
     // settings window: interactive rows
     if w.title == "settings" {
         draw_settings_body(w);
@@ -730,17 +945,17 @@ unsafe fn draw_window(idx: usize, focused: bool) {
 
 /// Move window IDX to the top of the z-order and focus it.
 unsafe fn raise_window(idx: usize) {
-    let mut out = [0usize; 5];
+    let mut out = [0usize; 7];
     let mut k = 0usize;
     let mut i = 0usize;
-    while i < 5 {
+    while i < 7 {
         if ORDER[i] != idx {
             out[k] = ORDER[i];
             k += 1;
         }
         i += 1;
     }
-    out[4] = idx;
+    out[6] = idx;
     ORDER = out;
     FOCUS = idx;
 }
@@ -779,7 +994,7 @@ unsafe fn draw_all() {
     draw_desktop();
     // windows in z-order (bottom -> top); the focused one last
     let mut i = 0usize;
-    while i < 5 {
+    while i < 7 {
         let idx = ORDER[i];
         if !CLOSED[idx] {
             draw_window(idx, idx == FOCUS);
@@ -906,7 +1121,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 5.2.0 — ZikD terminal");
+        term_push("ZikriyonOS 5.3.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -964,8 +1179,8 @@ pub fn gui_run() {
                     }
                     if LAUNCHER {
                         match code {
-                            103 => LAUNCH_SEL = (LAUNCH_SEL + 5) % 6,
-                            108 => LAUNCH_SEL = (LAUNCH_SEL + 1) % 6,
+                            103 => LAUNCH_SEL = (LAUNCH_SEL + 7) % 8,
+                            108 => LAUNCH_SEL = (LAUNCH_SEL + 1) % 8,
                             28 => launch_choose(),
                             1 => LAUNCHER = false,
                             _ => {}
@@ -994,7 +1209,7 @@ pub fn gui_run() {
                         let mut nf = FOCUS;
                         let mut k = 0;
                         loop {
-                            nf = (nf + 1) % 5;
+                            nf = (nf + 1) % 7;
                             k += 1;
                             if !CLOSED[nf] || k > 4 {
                                 break;
@@ -1007,6 +1222,78 @@ pub fn gui_run() {
                     let focused_term = WINS[FOCUS].title == "zik-sh — terminal";
                     let focused_files = WINS[FOCUS].title.starts_with("files");
                     let focused_settings = WINS[FOCUS].title == "settings";
+                    let focused_notes = WINS[FOCUS].title == "notes";
+                    let focused_calc = WINS[FOCUS].title == "calc";
+                    // editor window: type text, Backspace, Enter = newline, F2 = save
+                    if focused_notes {
+                        if code == 60 {
+                            notes_save();
+                            draw_all();
+                            continue;
+                        }
+                        if code == 14 {
+                            if NOTE_LEN > 0 {
+                                NOTE_LEN -= 1;
+                                NOTE_SAVED = false;
+                            }
+                            draw_all();
+                            continue;
+                        }
+                        if code == 28 {
+                            if NOTE_LEN < 599 {
+                                NOTE[NOTE_LEN] = b'\n';
+                                NOTE_LEN += 1;
+                                NOTE_SAVED = false;
+                            }
+                            draw_all();
+                            continue;
+                        }
+                        if let Some(c) = key_char(code) {
+                            if NOTE_LEN < 599 {
+                                NOTE[NOTE_LEN] = c;
+                                NOTE_LEN += 1;
+                                NOTE_SAVED = false;
+                            }
+                            draw_all();
+                            continue;
+                        }
+                    }
+                    // calculator window: digits and operators, Enter = evaluate, Esc = clear
+                    if focused_calc {
+                        if code == 28 {
+                            calc_run();
+                            draw_all();
+                            continue;
+                        }
+                        if code == 1 {
+                            CALC_LEN = 0;
+                            CALC_RLEN = 0;
+                            draw_all();
+                            continue;
+                        }
+                        if code == 14 {
+                            if CALC_LEN > 0 {
+                                CALC_LEN -= 1;
+                            }
+                            draw_all();
+                            continue;
+                        }
+                        let cc: Option<u8> = match code {
+                            13 => Some(b'+'),
+                            12 => Some(b'-'),
+                            55 => Some(b'*'),
+                            53 => Some(b'/'),
+                            _ => key_char(code).filter(|c| (*c >= b'0' && *c <= b'9') || *c == b' '),
+                        };
+                        if let Some(c) = cc {
+                            if CALC_LEN < 46 {
+                                CALC_IN[CALC_LEN] = c;
+                                CALC_LEN += 1;
+                            }
+                            draw_all();
+                            continue;
+                        }
+                    }
                     if focused_settings {
                         match code {
                             103 => {
@@ -1065,7 +1352,7 @@ pub fn gui_run() {
                             let mut nf = FOCUS;
                             let mut k = 0;
                             loop {
-                                nf = (nf + 1) % 5;
+                                nf = (nf + 1) % 7;
                                 k += 1;
                                 if !CLOSED[nf] || k > 4 {
                                     break;
@@ -1182,9 +1469,9 @@ pub fn gui_run() {
                             draw_all();
                             continue;
                         }
-                        if value == 1 && LAUNCHER && CUR_X >= 72 && CUR_X < 312 && CUR_Y >= 116 && CUR_Y < 116 + 180 {
+                        if value == 1 && LAUNCHER && CUR_X >= 72 && CUR_X < 312 && CUR_Y >= 116 && CUR_Y < 116 + 240 {
                             let sel = ((CUR_Y - 116) / 30) as usize;
-                            if sel < 6 {
+                            if sel < 8 {
                                 LAUNCH_SEL = sel;
                                 launch_choose();
                             }
@@ -1195,7 +1482,7 @@ pub fn gui_run() {
                             // press: focus the window under the cursor; start drag on its title bar
                             let mut hit: i32 = -1;
                             let mut i = 0usize;
-                            while i < 5 {
+                            while i < 7 {
                                 if !CLOSED[i] {
                                     let w = &WINS[i];
                                     let hh = if MINI[i] { 30 } else { w.h };
@@ -1225,7 +1512,7 @@ pub fn gui_run() {
                                         let mut nf = hi;
                                         let mut k = 0;
                                         loop {
-                                            nf = (nf + 1) % 5;
+                                            nf = (nf + 1) % 7;
                                             k += 1;
                                             if !CLOSED[nf] || k > 4 {
                                                 break;

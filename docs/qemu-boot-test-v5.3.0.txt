@@ -1,0 +1,7 @@
+# ZikriyonOS v5.3.0 — new GUI apps: notes (editor) + calc (QEMU -vga std 1280x800)
+# gui -> f1 -> down x5 -> ret (Editor) -> type 'hello world' -> f2 (save) -> screendump
+#     -> f1 -> down x6 -> ret (Calc) -> 12 + 30 -> Enter -> '42 =' -> screendump
+#     -> tab, esc -> cat /root/notes.txt -> poweroff
+# screenshots: docs/zikd-editor-v5.3.0.png, docs/zikd-calc-v5.3.0.png
+
+
