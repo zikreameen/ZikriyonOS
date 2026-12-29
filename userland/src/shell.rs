@@ -860,6 +860,8 @@ fn cmd_help() {
     out!("  true | false      set the exit status to 0 / 1\n");
     out!("  a; b; c           run several commands on one line\n");
     out!("  source FILE       run a script file\n");
+    out!("  whoami | id | users   current user, uid/gid, /etc/passwd users\n");
+    out!("  login [USER] | su USER | passwd   log in / switch user / change password\n");
     out!("  zikfetch          show ZikriyonOS system info\n");
     out!("  ls -R [dir]       recursive directory listing\n");
     out!("  find PATTERN [DIR]  find files by name (glob * and ?)\n");
@@ -3659,7 +3661,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 1.19.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 1.20.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -4227,6 +4229,358 @@ fn cmd_alias_line(rest: &str) {
 
 /// Run one line: handles pipes (`cmd1 | cmd2 ...`, up to 4 stages) by writing each
 /// stage's output to a temp file and giving that path to the next stage.
+// ---------- v1.20.0: users — /etc/passwd, login, su, passwd, whoami, id ----------
+
+static mut CURRENT_USER: [u8; 32] = [0; 32];
+static mut CURRENT_USER_LEN: usize = 0;
+
+fn cur_user() -> &'static str {
+    unsafe {
+        if CURRENT_USER_LEN == 0 {
+            return "zikriyon";
+        }
+        core::str::from_utf8(&CURRENT_USER[..CURRENT_USER_LEN]).unwrap_or("zikriyon")
+    }
+}
+
+fn set_cur_user(name: &str) {
+    unsafe {
+        let b = name.as_bytes();
+        let n = if b.len() > 31 { 31 } else { b.len() };
+        CURRENT_USER[..n].copy_from_slice(&b[..n]);
+        CURRENT_USER_LEN = n;
+    }
+}
+
+/// FNV-1a 64-bit — simple password hash (not a secure KDF; a real crypt comes later).
+fn fnv1a(s: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in s {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+fn hash_pw(pw: &str) -> u64 {
+    fnv1a(pw.as_bytes())
+}
+
+/// Read a password from the console without echoing it.
+fn read_pw(buf: &mut [u8]) -> usize {
+    let mut n = 0usize;
+    loop {
+        let infd = unsafe { wait_input() };
+        let mut c = [0u8; 1];
+        let r = unsafe { read(infd, c.as_mut_ptr(), 1) };
+        if r <= 0 {
+            break;
+        }
+        if c[0] == b'\n' || c[0] == b'\r' {
+            break;
+        }
+        if c[0] == 0x7f || c[0] == 0x08 {
+            if n > 0 {
+                n -= 1;
+            }
+            continue;
+        }
+        if n + 1 < buf.len() {
+            buf[n] = c[0];
+            n += 1;
+        }
+    }
+    put("\n");
+    n
+}
+
+/// Look up a user in /etc/passwd; returns (hash, uid, gid, home) or None.
+fn passwd_lookup(name: &str) -> Option<(u64, u32, u32, [u8; 32], usize)> {
+    let mut buf = [0u8; 2048];
+    let n = read_file("/etc/passwd", &mut buf);
+    if n <= 0 {
+        return None;
+    }
+    let text = core::str::from_utf8(&buf[..n as usize]).unwrap_or("");
+    for line in text.lines() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        let mut it = l.split(':');
+        let u = it.next().unwrap_or("");
+        if u != name {
+            continue;
+        }
+        let hash_s = it.next().unwrap_or("0");
+        let uid: u32 = it.next().unwrap_or("1000").parse().unwrap_or(1000);
+        let gid: u32 = it.next().unwrap_or("1000").parse().unwrap_or(1000);
+        let home = it.next().unwrap_or("/root");
+        let hash = u64::from_str_radix(hash_s, 16).unwrap_or(0);
+        let mut hb = [0u8; 32];
+        let hbn = if home.len() > 31 { 31 } else { home.len() };
+        hb[..hbn].copy_from_slice(&home.as_bytes()[..hbn]);
+        return Some((hash, uid, gid, hb, hbn));
+    }
+    None
+}
+
+fn cmd_whoami() {
+    out!("{}\n", cur_user());
+}
+
+fn cmd_id() {
+    let u = cur_user();
+    let (uid, gid) = match passwd_lookup(u) {
+        Some((_, uid, gid, _, _)) => (uid, gid),
+        None => (1000, 1000),
+    };
+    out!("uid={}({}) gid={}({})\n", uid, u, gid, u);
+}
+
+fn cmd_users() {
+    let mut buf = [0u8; 2048];
+    let n = read_file("/etc/passwd", &mut buf);
+    if n <= 0 {
+        out!("users: cannot read /etc/passwd: error {}\n", -n);
+        return;
+    }
+    let text = core::str::from_utf8(&buf[..n as usize]).unwrap_or("");
+    for line in text.lines() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        if let Some(u) = l.split(':').next() {
+            out!("{}\n", u);
+        }
+    }
+}
+
+/// `login [USER]` — ask for the user name (if not given) and the password.
+fn cmd_login(arg: Option<&str>) {
+    let mut name_buf = [0u8; 32];
+    let name: &str;
+    if let Some(a) = arg {
+        name = a;
+    } else {
+        put("login: ");
+        let mut lb = [0u8; 64];
+        let k = match read_line(&mut lb) {
+            Some(k) => k,
+            None => return,
+        };
+        let t = core::str::from_utf8(&lb[..k]).unwrap_or("").trim();
+        let nb = t.as_bytes();
+        let m = if nb.len() > 31 { 31 } else { nb.len() };
+        name_buf[..m].copy_from_slice(&nb[..m]);
+        name = core::str::from_utf8(&name_buf[..m]).unwrap_or("");
+    }
+    if name.is_empty() {
+        return;
+    }
+    let entry = match passwd_lookup(name) {
+        Some(e) => e,
+        None => {
+            out!("login: unknown user {}\n", name);
+            set_status(1);
+            return;
+        }
+    };
+    put("Password: ");
+    let mut pb = [0u8; 64];
+    let pn = read_pw(&mut pb);
+    let pw = core::str::from_utf8(&pb[..pn]).unwrap_or("");
+    if hash_pw(pw) != entry.0 {
+        out!("login: incorrect password\n");
+        set_status(1);
+        return;
+    }
+    set_cur_user(name);
+    out!("Welcome, {} — ZikriyonOS\n", name);
+}
+
+/// `su USER` — switch user after checking that user's password.
+fn cmd_su(arg: Option<&str>) {
+    let name = match arg {
+        Some(a) => a,
+        None => "root",
+    };
+    let entry = match passwd_lookup(name) {
+        Some(e) => e,
+        None => {
+            out!("su: unknown user {}\n", name);
+            set_status(1);
+            return;
+        }
+    };
+    put("Password: ");
+    let mut pb = [0u8; 64];
+    let pn = read_pw(&mut pb);
+    let pw = core::str::from_utf8(&pb[..pn]).unwrap_or("");
+    if hash_pw(pw) != entry.0 {
+        out!("su: incorrect password\n");
+        set_status(1);
+        return;
+    }
+    set_cur_user(name);
+    out!("now user: {}\n", name);
+}
+
+fn push_u32(tmp: &mut [u8], k: &mut usize, v: u32) {
+    let mut d = [0u8; 10];
+    let mut n = 0usize;
+    let mut x = v;
+    if x == 0 {
+        d[0] = b'0';
+        n = 1;
+    } else {
+        while x > 0 {
+            d[n] = b'0' + (x % 10) as u8;
+            x /= 10;
+            n += 1;
+        }
+    }
+    let mut i = 0;
+    while i < n {
+        if *k < tmp.len() - 1 {
+            tmp[*k] = d[n - 1 - i];
+            *k += 1;
+        }
+        i += 1;
+    }
+}
+
+/// `passwd` — change the current user's password (rewrites /etc/passwd).
+fn cmd_passwd() {
+    let me = cur_user();
+    let entry = match passwd_lookup(me) {
+        Some(e) => e,
+        None => {
+            out!("passwd: {} not in /etc/passwd\n", me);
+            set_status(1);
+            return;
+        }
+    };
+    put("Current password: ");
+    let mut pb = [0u8; 64];
+    let pn = read_pw(&mut pb);
+    let pw = core::str::from_utf8(&pb[..pn]).unwrap_or("");
+    if hash_pw(pw) != entry.0 {
+        out!("passwd: incorrect password\n");
+        set_status(1);
+        return;
+    }
+    put("New password: ");
+    let mut nb = [0u8; 64];
+    let nn = read_pw(&mut nb);
+    if nn == 0 {
+        out!("passwd: empty password not allowed\n");
+        set_status(1);
+        return;
+    }
+    put("Retype new password: ");
+    let mut rb = [0u8; 64];
+    let rn = read_pw(&mut rb);
+    if rb[..rn] != nb[..nn] {
+        out!("passwd: passwords do not match\n");
+        set_status(1);
+        return;
+    }
+    let newpw = core::str::from_utf8(&nb[..nn]).unwrap_or("");
+    // rewrite the matching line in /etc/passwd
+    let mut buf = [0u8; 2048];
+    let n = read_file("/etc/passwd", &mut buf);
+    if n <= 0 {
+        out!("passwd: cannot read /etc/passwd\n");
+        set_status(1);
+        return;
+    }
+    let text = core::str::from_utf8(&buf[..n as usize]).unwrap_or("");
+    let mut outb = [0u8; 2048];
+    let mut on = 0usize;
+    for line in text.lines() {
+        let mut newline = [0u8; 160];
+        let mut nl_len = 0usize;
+        let mut matched = false;
+        {
+            let mut it = line.split(':');
+            if it.next().unwrap_or("") == me {
+                matched = true;
+            }
+        }
+        let s = if matched {
+            // name:hash:uid:gid:home
+            let mut tmp = [0u8; 160];
+            let mut k = 0usize;
+            let hx = hash_pw(newpw);
+            let pre = me.as_bytes();
+            let mut i = 0;
+            while i < pre.len() && k < 60 {
+                tmp[k] = pre[i];
+                k += 1;
+                i += 1;
+            }
+            tmp[k] = b':';
+            k += 1;
+            // hex hash, 16 chars
+            let hex = b"0123456789abcdef";
+            let mut sh = 60i32;
+            while sh >= 0 {
+                tmp[k] = hex[((hx >> sh) & 0xf) as usize];
+                k += 1;
+                sh -= 4;
+            }
+            tmp[k] = b':';
+            k += 1;
+            push_u32(&mut tmp, &mut k, entry.1);
+            tmp[k] = b':';
+            k += 1;
+            push_u32(&mut tmp, &mut k, entry.2);
+            tmp[k] = b':';
+            k += 1;
+            for &c in &entry.3[..entry.4] {
+                if k < 150 {
+                    tmp[k] = c;
+                    k += 1;
+                }
+            }
+            nl_len = k;
+            newline[..k].copy_from_slice(&tmp[..k]);
+            core::str::from_utf8(&newline[..k]).unwrap_or(line)
+        } else {
+            line
+        };
+        for &c in s.as_bytes() {
+            if on + 1 < outb.len() {
+                outb[on] = c;
+                on += 1;
+            }
+        }
+        if on + 1 < outb.len() {
+            outb[on] = b'\n';
+            on += 1;
+        }
+    }
+    let p = PathBuf::from("/etc/passwd");
+    let fd = unsafe { openat(p.as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644) };
+    if fd < 0 {
+        out!("passwd: cannot write /etc/passwd: error {}\n", -fd);
+        set_status(1);
+        return;
+    }
+    let mut off = 0usize;
+    while off < on {
+        let w = unsafe { write(fd, outb.as_ptr().add(off), on - off) };
+        if w <= 0 {
+            break;
+        }
+        off += w as usize;
+    }
+    unsafe { close(fd) };
+    out!("passwd: password updated for {}\n", me);
+}
+
 // ---------- v1.19.0: shell control flow — for / if / ; / $? / source ----------
 
 static mut LAST_STATUS: i32 = 0;
@@ -4615,6 +4969,12 @@ fn run_simple(line: &str) {
         "true" => set_status(0),
         "false" => set_status(1),
         "source" => cmd_source(arg),
+        "whoami" => cmd_whoami(),
+        "id" => cmd_id(),
+        "users" => cmd_users(),
+        "login" => cmd_login(arg),
+        "su" => cmd_su(arg),
+        "passwd" => cmd_passwd(),
         "zikfetch" => cmd_zikfetch(),
         "find" => cmd_find(arg, arg2),
         "edit" => cmd_edit(arg),

@@ -27,6 +27,9 @@ chmod 644 "$STAGE/etc/zikrc"
 # DNS server for nslookup (QEMU user-net / VirtualBox NAT: 10.0.2.3)
 cp "$ROOT/initramfs/resolv.conf" "$STAGE/etc/resolv.conf"
 chmod 644 "$STAGE/etc/resolv.conf"
+# users for login / su / passwd
+cp "$ROOT/initramfs/passwd" "$STAGE/etc/passwd"
+chmod 644 "$STAGE/etc/passwd"
 
 # Write ONE cpio newc archive: every file in the staging tree plus the two device
 # nodes /dev/console (char 5:1) and /dev/null (char 1:3). mknod needs root, so the

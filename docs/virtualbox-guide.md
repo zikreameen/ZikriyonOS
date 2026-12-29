@@ -465,6 +465,21 @@ Exit status: `$?` is 0 on success and 1 on failure (grep with no match, ping wit
 reply, wget error, cat/touch/mkdir/rm/cp errors). `true` / `false` set it directly.
 Note: no quoting yet — a `;` always splits commands.
 
+## 5.19 v1.20.0 — users and login
+
+```
+whoami                 # current user (default: zikriyon)
+id                     # uid=1000(zikriyon) gid=1000(zikriyon)
+users                  # names from /etc/passwd
+login zikriyon         # asks for the password (zikos by default)
+su root                # switch user (password: root)
+passwd                 # change your password (asks current, new, retype)
+cat /etc/passwd        # name:hash:uid:gid:home
+```
+
+Passwords are stored as an FNV-1a 64-bit hash (hex) in `/etc/passwd` — enough for a
+terminal OS milestone, not a secure KDF. The password prompt does not echo.
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |
