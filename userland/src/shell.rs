@@ -468,9 +468,40 @@ fn cmd_keymap(a1: Option<&str>, a2: Option<&str>) {
     }
 }
 
+/// Redraw the line after an edit: move from OLD_CUR to the line start, print the new
+/// line, erase leftover characters, then put the cursor back at CUR.
+fn redraw_line(buf: &[u8], len: usize, cur: usize, old_len: usize, old_cur: usize) {
+    let mut i = 0usize;
+    while i < old_cur {
+        put("\x08");
+        i += 1;
+    }
+    if let Ok(t) = core::str::from_utf8(&buf[..len]) {
+        put(t);
+    }
+    if old_len > len {
+        let mut i = 0;
+        while i < old_len - len {
+            put(" ");
+            i += 1;
+        }
+        let mut i = 0;
+        while i < old_len - len {
+            put("\x08");
+            i += 1;
+        }
+    }
+    let mut i = cur;
+    while i < len {
+        put("\x08");
+        i += 1;
+    }
+}
+
 pub fn read_line(buf: &mut [u8]) -> Option<usize> {
     enable_raw_mode();
     let mut len = 0usize;
+    let mut cur = 0usize; // cursor position inside the line (0..=len)
     let mut c = [0u8; 1];
     let mut read_errors = 0u32;
     let mut pending: i32 = -1; // a byte already read (after a space decision)
@@ -516,11 +547,19 @@ pub fn read_line(buf: &mut [u8]) -> Option<usize> {
             let hold = unsafe { SPACE_HOLD_MS };
             if unsafe { wait_input_timeout(hold as i32) }.is_some() {
                 // next key came before the threshold: a plain space, then that key
+                let old_len = len;
+                let old_cur = cur;
                 if len + 1 < buf.len() {
-                    buf[len] = b' ';
+                    let mut i = len;
+                    while i > cur {
+                        buf[i] = buf[i - 1];
+                        i -= 1;
+                    }
+                    buf[cur] = b' ';
                     len += 1;
+                    cur += 1;
                 }
-                put(" ");
+                redraw_line(buf, len, cur, old_len, old_cur);
                 let mut nb = [0u8; 1];
                 let nn = unsafe { read(infd, nb.as_mut_ptr(), 1) };
                 if nn == 1 {
@@ -537,7 +576,6 @@ pub fn read_line(buf: &mut [u8]) -> Option<usize> {
             let k = nb[0] | 0x20;
             let (cc, cx, cv) = unsafe { (CHORD_COPY, CHORD_CUT, CHORD_PASTE) };
             if k == cc {
-                // Copy: put the current line into the clipboard
                 let n = len;
                 clip_set(&buf[..n]);
                 out!("\n[clipboard: copied {} chars]\n", n);
@@ -545,41 +583,59 @@ pub fn read_line(buf: &mut [u8]) -> Option<usize> {
                 if let Ok(t) = core::str::from_utf8(&buf[..len]) {
                     put(t);
                 }
+                let mut i = cur;
+                while i < len {
+                    put("\x08");
+                    i += 1;
+                }
                 continue;
             }
             if k == cx {
-                // Cut: copy the line, then clear it
                 let n = len;
                 clip_set(&buf[..n]);
                 while len > 0 {
                     len -= 1;
                     put("\x08 \x08");
                 }
+                cur = 0;
                 out!("\n[clipboard: cut {} chars]\n", n);
                 print_prompt();
                 continue;
             }
             if k == cv {
-                // Paste: append the clipboard to the line
                 let mut tmp = [0u8; 512];
                 let m = clip_get(&mut tmp);
+                let old_len = len;
+                let old_cur = cur;
                 let mut i = 0;
                 while i < m && len + 1 < buf.len() {
-                    buf[len] = tmp[i];
+                    let mut j = len;
+                    while j > cur {
+                        buf[j] = buf[j - 1];
+                        j -= 1;
+                    }
+                    buf[cur] = tmp[i];
                     len += 1;
+                    cur += 1;
                     i += 1;
                 }
-                if let Ok(t) = core::str::from_utf8(&tmp[..m]) {
-                    put(t);
-                }
+                redraw_line(buf, len, cur, old_len, old_cur);
                 continue;
             }
             // not a chord key: emit the space and handle the key normally
+            let old_len = len;
+            let old_cur = cur;
             if len + 1 < buf.len() {
-                buf[len] = b' ';
+                let mut i = len;
+                while i > cur {
+                    buf[i] = buf[i - 1];
+                    i -= 1;
+                }
+                buf[cur] = b' ';
                 len += 1;
+                cur += 1;
             }
-            put(" ");
+            redraw_line(buf, len, cur, old_len, old_cur);
             pending = nb[0] as i32;
             continue;
         }
@@ -589,23 +645,35 @@ pub fn read_line(buf: &mut [u8]) -> Option<usize> {
             return Some(len);
         }
         if b == 0x7f || b == 0x08 {
-            if len > 0 {
+            // backspace at the cursor
+            if cur > 0 {
+                let old_len = len;
+                let old_cur = cur;
+                let mut i = cur - 1;
+                while i + 1 < len {
+                    buf[i] = buf[i + 1];
+                    i += 1;
+                }
                 len -= 1;
-                put("\x08 \x08");
+                cur -= 1;
+                redraw_line(buf, len, cur, old_len, old_cur);
             }
             continue;
         }
         if b == 0x03 {
-            // Ctrl+C: cancel the line
             put("^C\n");
             return Some(0);
         }
         if b == 0x0c {
-            // Ctrl+L: clear screen and redraw
             put("\x1b[2J\x1b[H");
             print_prompt();
             if let Ok(t) = core::str::from_utf8(&buf[..len]) {
                 put(t);
+            }
+            let mut i = cur;
+            while i < len {
+                put("\x08");
+                i += 1;
             }
             continue;
         }
@@ -615,15 +683,69 @@ pub fn read_line(buf: &mut [u8]) -> Option<usize> {
                 len -= 1;
                 put("\x08 \x08");
             }
+            cur = 0;
+            continue;
+        }
+        if b == 0x01 {
+            // Ctrl+A: home
+            while cur > 0 {
+                put("\x08");
+                cur -= 1;
+            }
+            continue;
+        }
+        if b == 0x05 {
+            // Ctrl+E: end
+            while cur < len {
+                if let Ok(t) = core::str::from_utf8(&buf[cur..cur + 1]) {
+                    put(t);
+                }
+                cur += 1;
+            }
+            continue;
+        }
+        if b == 0x0b {
+            // Ctrl+K: kill to end of line
+            if cur < len {
+                let old_len = len;
+                let old_cur = cur;
+                len = cur;
+                redraw_line(buf, len, cur, old_len, old_cur);
+            }
+            continue;
+        }
+        if b == 0x17 {
+            // Ctrl+W: delete the word before the cursor
+            if cur > 0 {
+                let old_len = len;
+                let old_cur = cur;
+                let mut start = cur;
+                while start > 0 && buf[start - 1] == b' ' {
+                    start -= 1;
+                }
+                while start > 0 && buf[start - 1] != b' ' {
+                    start -= 1;
+                }
+                let del = cur - start;
+                let mut i = cur;
+                while i < len {
+                    buf[i - del] = buf[i];
+                    i += 1;
+                }
+                len -= del;
+                cur = start;
+                redraw_line(buf, len, cur, old_len, old_cur);
+            }
             continue;
         }
         if b == b'\t' {
             complete_word(buf, &mut len);
+            cur = len;
             continue;
         }
         if b == 0x1b {
-            // escape sequence: ESC [ A/B (history), C/D ignored
-            let mut seq = [0u8; 2];
+            // escape sequence: ESC [ X  (A up, B down, C right, D left, H home, F end, 3~ delete)
+            let mut seq = [0u8; 4];
             let mut got = 0usize;
             while got < 2 {
                 let nn = unsafe { read(infd, seq.as_mut_ptr().add(got), 1) };
@@ -636,44 +758,111 @@ pub fn read_line(buf: &mut [u8]) -> Option<usize> {
                 }
             }
             if got == 2 && seq[0] == b'[' {
-                unsafe {
-                    if seq[1] == b'A' && HIST_POS < HIST_COUNT {
-                        HIST_POS += 1;
-                        let idx = HIST_COUNT - HIST_POS;
-                        let e = hist_entry(idx);
-                        let mut copy = [0u8; HIST_LINE];
-                        let m = if e.len() < buf.len() { e.len() } else { buf.len() };
-                        copy[..m].copy_from_slice(&e[..m]);
-                        replace_line(len, &copy[..m]);
-                        buf[..m].copy_from_slice(&copy[..m]);
-                        len = m;
-                    } else if seq[1] == b'B' && HIST_POS > 0 {
-                        HIST_POS -= 1;
-                        if HIST_POS == 0 {
-                            replace_line(len, b"");
-                            len = 0;
-                        } else {
+                let k = seq[1];
+                if k == b'3' {
+                    // ESC [ 3 ~  (delete)
+                    let mut tilde = [0u8; 1];
+                    let nn = unsafe { read(infd, tilde.as_mut_ptr(), 1) };
+                    if nn == 1 && tilde[0] == b'~' && cur < len {
+                        let old_len = len;
+                        let old_cur = cur;
+                        let mut i = cur;
+                        while i + 1 < len {
+                            buf[i] = buf[i + 1];
+                            i += 1;
+                        }
+                        len -= 1;
+                        redraw_line(buf, len, cur, old_len, old_cur);
+                    }
+                    continue;
+                }
+                if k == b'C' {
+                    // right arrow
+                    if cur < len {
+                        if let Ok(t) = core::str::from_utf8(&buf[cur..cur + 1]) {
+                            put(t);
+                        }
+                        cur += 1;
+                    }
+                    continue;
+                }
+                if k == b'D' {
+                    // left arrow
+                    if cur > 0 {
+                        put("\x08");
+                        cur -= 1;
+                    }
+                    continue;
+                }
+                if k == b'H' {
+                    while cur > 0 {
+                        put("\x08");
+                        cur -= 1;
+                    }
+                    continue;
+                }
+                if k == b'F' {
+                    while cur < len {
+                        if let Ok(t) = core::str::from_utf8(&buf[cur..cur + 1]) {
+                            put(t);
+                        }
+                        cur += 1;
+                    }
+                    continue;
+                }
+                if k == b'A' || k == b'B' {
+                    unsafe {
+                        if k == b'A' && HIST_POS < HIST_COUNT {
+                            HIST_POS += 1;
                             let idx = HIST_COUNT - HIST_POS;
                             let e = hist_entry(idx);
                             let mut copy = [0u8; HIST_LINE];
                             let m = if e.len() < buf.len() { e.len() } else { buf.len() };
                             copy[..m].copy_from_slice(&e[..m]);
-                            replace_line(len, &copy[..m]);
+                            let old_len = len;
+                            let old_cur = cur;
                             buf[..m].copy_from_slice(&copy[..m]);
                             len = m;
+                            cur = m;
+                            redraw_line(buf, len, cur, old_len, old_cur);
+                        } else if k == b'B' && HIST_POS > 0 {
+                            HIST_POS -= 1;
+                            let old_len = len;
+                            let old_cur = cur;
+                            if HIST_POS == 0 {
+                                len = 0;
+                                cur = 0;
+                                redraw_line(buf, len, cur, old_len, old_cur);
+                            } else {
+                                let idx = HIST_COUNT - HIST_POS;
+                                let e = hist_entry(idx);
+                                let mut copy = [0u8; HIST_LINE];
+                                let m = if e.len() < buf.len() { e.len() } else { buf.len() };
+                                copy[..m].copy_from_slice(&e[..m]);
+                                buf[..m].copy_from_slice(&copy[..m]);
+                                len = m;
+                                cur = m;
+                                redraw_line(buf, len, cur, old_len, old_cur);
+                            }
                         }
                     }
                 }
             }
             continue;
         }
+        // normal character: insert at the cursor
         if len + 1 < buf.len() {
-            buf[len] = b;
-            len += 1;
-            let sb = [b];
-            if let Ok(t) = core::str::from_utf8(&sb) {
-                put(t);
+            let old_len = len;
+            let old_cur = cur;
+            let mut i = len;
+            while i > cur {
+                buf[i] = buf[i - 1];
+                i -= 1;
             }
+            buf[cur] = b;
+            len += 1;
+            cur += 1;
+            redraw_line(buf, len, cur, old_len, old_cur);
         }
     }
 }
@@ -854,7 +1043,7 @@ fn cmd_help() {
     out!("  ping IP [COUNT]   ICMP echo (raw socket; kernel does ARP/routing)\n");
     out!("  dhcp [DEV]        DHCP client: get IPv4 automatically (DISCOVER/OFFER/REQUEST/ACK)\n");
     out!("  nslookup NAME     DNS A lookup over UDP (/etc/resolv.conf nameserver)\n");
-    out!("  wget URL [FILE]   download over HTTP/1.0 (TCP socket, DNS from /etc/resolv.conf)\n");
+    out!("  wget URL [FILE]   download over http:// (HTTP/1.0) or https:// (TLS 1.3), DNS se host\n");
     out!("  for V in a b c; do CMD; done      loop over words\n");
     out!("  if CMD; then CMD; else CMD; fi    conditional on the exit status ($?)\n");
     out!("  true | false      set the exit status to 0 / 1\n");
@@ -866,6 +1055,7 @@ fn cmd_help() {
     out!("  restore           copy /mnt/etc back into /etc now\n");
     out!("  log [MESSAGE]     append to /var/log/zikos.log (no args: show it)\n");
     out!("  man COMMAND       one-line description of a builtin\n");
+    out!("  ziktest           run the built-in self test suite (PASS/FAIL summary)\n");
     out!("  zikfetch          show ZikriyonOS system info\n");
     out!("  ls -R [dir]       recursive directory listing\n");
     out!("  find PATTERN [DIR]  find files by name (glob * and ?)\n");
@@ -1170,6 +1360,7 @@ unsafe fn pwrite_all(fd: isize, buf: *const u8, len: usize, off: u64) -> isize {
 
 /// Write a FAT16 filesystem on block device `a`. Returns 0 on success or a negative errno.
 fn format_fat16(a: &str) -> isize {
+    let a = a.trim_end_matches('/');
     let name = a.rsplit('/').next().unwrap_or(a);
     let mut p = PathBuf::from("/sys/block/");
     p.push(name);
@@ -1258,6 +1449,7 @@ fn format_fat16(a: &str) -> isize {
 /// on block device `a`. Layout: block 0 boot, block 1 superblock, block 2 group
 /// descriptors, then per group: block bitmap, inode bitmap, 128-block inode table.
 fn format_ext2(a: &str) -> isize {
+    let a = a.trim_end_matches('/');
     let name = a.rsplit('/').next().unwrap_or(a);
     let mut p = PathBuf::from("/sys/block/");
     p.push(name);
@@ -2999,24 +3191,26 @@ fn cmd_wget(arg: Option<&str>, arg2: Option<&str>) {
     let url = match arg {
         Some(u) => u,
         None => {
-            out!("usage: wget http://HOST[:PORT]/PATH [OUTFILE]\n");
+            out!("usage: wget http://HOST[:PORT]/PATH [OUTFILE]   (https:// bhi chalta hai)\n");
             return;
         }
     };
-    let rest = match url.strip_prefix("http://") {
-        Some(r) => r,
-        None => {
-            out!("wget: only http:// URLs are supported\n");
-            return;
-        }
+    let (tls, rest) = if let Some(r) = url.strip_prefix("http://") {
+        (false, r)
+    } else if let Some(r) = url.strip_prefix("https://") {
+        (true, r)
+    } else {
+        out!("wget: URL http:// ya https:// se shuru hona chahiye\n");
+        return;
     };
     let (hostport, path) = match rest.find('/') {
         Some(i) => (&rest[..i], &rest[i..]),
         None => (rest, "/"),
     };
+    let default_port: u16 = if tls { 443 } else { 80 };
     let (host, port) = match hostport.find(':') {
-        Some(i) => (&hostport[..i], hostport[i + 1..].parse::<u16>().unwrap_or(80)),
-        None => (hostport, 80u16),
+        Some(i) => (&hostport[..i], hostport[i + 1..].parse::<u16>().unwrap_or(default_port)),
+        None => (hostport, default_port),
     };
     if host.is_empty() {
         out!("wget: bad URL\n");
@@ -3028,6 +3222,9 @@ fn cmd_wget(arg: Option<&str>, arg2: Option<&str>) {
             Some(v) => v,
             None => {
                 out!("wget: cannot resolve {}\n", host);
+                if !net_configured() {
+                    out!("wget: no IPv4 address on any interface — run: dhcp eth0  (or ifconfig eth0 10.0.2.15 255.255.255.0)\n");
+                }
                 set_status(1);
                 return;
             }
@@ -3050,6 +3247,15 @@ fn cmd_wget(arg: Option<&str>, arg2: Option<&str>) {
         unsafe { close(fd) };
         return;
     }
+    if tls {
+        if !crate::tls::tls_connect(fd, host) {
+            out!("wget: TLS handshake failed ({})\n", host);
+            set_status(1);
+            unsafe { close(fd) };
+            return;
+        }
+        out!("wget: TLS 1.3 handshake ok (ChaCha20-Poly1305)\n");
+    }
     // build the request
     let mut req = [0u8; 512];
     let mut n = 0usize;
@@ -3066,15 +3272,24 @@ fn cmd_wget(arg: Option<&str>, arg2: Option<&str>) {
     push(" HTTP/1.0\r\nHost: ", &mut n);
     push(host, &mut n);
     push("\r\nUser-Agent: zik-sh/1.18 (ZikriyonOS)\r\nConnection: close\r\n\r\n", &mut n);
-    let mut off = 0usize;
-    while off < n {
-        let w = unsafe { write(fd, req.as_ptr().add(off), n - off) };
-        if w <= 0 {
-            out!("wget: send failed: error {}\n", -w);
+    if tls {
+        if unsafe { crate::tls::tls_write(fd, &req[..n]) } < 0 {
+            out!("wget: TLS send failed\n");
+            set_status(1);
             unsafe { close(fd) };
             return;
         }
-        off += w as usize;
+    } else {
+        let mut off = 0usize;
+        while off < n {
+            let w = unsafe { write(fd, req.as_ptr().add(off), n - off) };
+            if w <= 0 {
+                out!("wget: send failed: error {}\n", -w);
+                unsafe { close(fd) };
+                return;
+            }
+            off += w as usize;
+        }
     }
     // read the response
     let mut buf = [0u8; 4096];
@@ -3087,7 +3302,11 @@ fn cmd_wget(arg: Option<&str>, arg2: Option<&str>) {
     let mut written = 0usize;
     let mut first = true;
     loop {
-        let rn = unsafe { read(fd, buf.as_mut_ptr(), buf.len()) };
+        let rn = if tls {
+            unsafe { crate::tls::tls_read(fd, &mut buf) }
+        } else {
+            unsafe { read(fd, buf.as_mut_ptr(), buf.len()) }
+        };
         if rn <= 0 {
             break;
         }
@@ -3525,6 +3744,27 @@ fn dns_server() -> [u8; 4] {
     [10, 0, 2, 3]
 }
 
+/// True if some interface has an IPv4 address (SIOCGIFADDR on eth0/eth1/enp0s3).
+fn net_configured() -> bool {
+    let fd = unsafe { socket(2, 2, 0) };
+    if fd < 0 {
+        return false;
+    }
+    for dev in ["eth0", "eth1", "enp0s3", "enp0s8"] {
+        let mut r = ifreq_make(dev, None);
+        if unsafe { ioctl(fd, 0x8915, r.as_mut_ptr() as usize) } == 0 {
+            // ifr_addr is a sockaddr_in at offset 16: family at 16, addr at 20
+            let ip = [r[20], r[21], r[22], r[23]];
+            if ip != [0, 0, 0, 0] {
+                unsafe { close(fd) };
+                return true;
+            }
+        }
+    }
+    unsafe { close(fd) };
+    false
+}
+
 /// `nslookup NAME [SERVER]` — DNS A-record lookup over a UDP socket.
 fn cmd_nslookup(arg: Option<&str>, arg2: Option<&str>) {
     let name = match arg {
@@ -3585,7 +3825,10 @@ fn cmd_nslookup(arg: Option<&str>, arg2: Option<&str>) {
     let mut pf = [PollFd { fd: fd as i32, events: 1, revents: 0 }];
     let pr = unsafe { poll(pf.as_mut_ptr(), 1, 3000) };
     if pr <= 0 || pf[0].revents & 1 == 0 {
-        out!("nslookup: no reply from {} (is the network configured?)\n", ip_str(&server));
+        out!("nslookup: no reply from {}\n", ip_str(&server));
+        if !net_configured() {
+            out!("nslookup: no IPv4 address — run: dhcp eth0\n");
+        }
         unsafe { close(fd) };
         return;
     }
@@ -3670,7 +3913,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 2.0.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 2.1.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -4238,6 +4481,130 @@ fn cmd_alias_line(rest: &str) {
 
 /// Run one line: handles pipes (`cmd1 | cmd2 ...`, up to 4 stages) by writing each
 /// stage's output to a temp file and giving that path to the next stage.
+// ---------- v2.1.0: ziktest — built-in self test (one command, all checks) ----------
+
+fn zt_read(path: &str, out: &mut [u8]) -> usize {
+    let n = read_file(path, out);
+    if n < 0 {
+        0
+    } else {
+        n as usize
+    }
+}
+
+fn zt_contains(path: &str, needle: &str) -> bool {
+    let mut b = [0u8; 2048];
+    let n = zt_read(path, &mut b);
+    core::str::from_utf8(&b[..n]).unwrap_or("").contains(needle)
+}
+
+fn zt_exists(path: &str) -> bool {
+    let p = PathBuf::from(path);
+    let fd = unsafe { openat(p.as_ptr(), O_RDONLY, 0) };
+    if fd >= 0 {
+        unsafe { close(fd) };
+        true
+    } else {
+        false
+    }
+}
+
+fn zt_check(name: &str, ok: bool, pass: &mut u32, fail: &mut u32) {
+    if ok {
+        *pass += 1;
+        out!("PASS  {}\n", name);
+    } else {
+        *fail += 1;
+        out!("FAIL  {}\n", name);
+    }
+}
+
+/// `ziktest` — runs the built-in self test suite (files, pipes, control flow, users,
+/// text tools, system info) and prints PASS/FAIL + a summary.
+fn cmd_ziktest() {
+    let mut pass = 0u32;
+    let mut fail = 0u32;
+    out!("ZikriyonOS self test\n");
+    run("mkdir -p /tmp/zt");
+
+    run("uname > /tmp/zt/uname.txt");
+    zt_check("uname (7.3.11-ZIKOS)", zt_contains("/tmp/zt/uname.txt", "ZIKOS"), &mut pass, &mut fail);
+    zt_check("os-release (ZikriyonOS)", zt_contains("/etc/os-release", "ZikriyonOS"), &mut pass, &mut fail);
+    zt_check("whoami", cur_user() == "zikriyon", &mut pass, &mut fail);
+
+    run("echo hello > /tmp/zt/a.txt");
+    zt_check("echo > file", zt_contains("/tmp/zt/a.txt", "hello"), &mut pass, &mut fail);
+    run("cp /tmp/zt/a.txt /tmp/zt/b.txt");
+    zt_check("cp", zt_exists("/tmp/zt/b.txt"), &mut pass, &mut fail);
+    run("mv /tmp/zt/b.txt /tmp/zt/c.txt");
+    zt_check("mv", zt_exists("/tmp/zt/c.txt") && !zt_exists("/tmp/zt/b.txt"), &mut pass, &mut fail);
+    run("rm /tmp/zt/c.txt");
+    zt_check("rm", !zt_exists("/tmp/zt/c.txt"), &mut pass, &mut fail);
+
+    run("mkdir -p /tmp/zt/d/e");
+    zt_check("mkdir -p", zt_exists("/tmp/zt/d/e"), &mut pass, &mut fail);
+    run("ls /tmp/zt/*.txt > /tmp/zt/ls.txt");
+    zt_check("ls glob", zt_contains("/tmp/zt/ls.txt", "a.txt"), &mut pass, &mut fail);
+    run("find *.txt /tmp/zt > /tmp/zt/find.txt");
+    zt_check("find", zt_contains("/tmp/zt/find.txt", "a.txt"), &mut pass, &mut fail);
+    run("ls -l /tmp/zt > /tmp/zt/lsl.txt");
+    zt_check("ls -l", zt_contains("/tmp/zt/lsl.txt", "-rw"), &mut pass, &mut fail);
+    run("ls -R /etc > /tmp/zt/lsr.txt");
+    zt_check("ls -R", zt_contains("/tmp/zt/lsr.txt", "os-release"), &mut pass, &mut fail);
+
+    run("grep ZikriyonOS /etc/os-release > /tmp/zt/g.txt");
+    zt_check("grep", zt_contains("/tmp/zt/g.txt", "ZikriyonOS"), &mut pass, &mut fail);
+    run("wc /tmp/zt/a.txt > /tmp/zt/w.txt");
+    zt_check("wc", zt_contains("/tmp/zt/w.txt", "1 1 6"), &mut pass, &mut fail);
+    run("head -n 1 /etc/os-release > /tmp/zt/h.txt");
+    zt_check("head", zt_contains("/tmp/zt/h.txt", "NAME="), &mut pass, &mut fail);
+    run("tail -n 1 /etc/os-release > /tmp/zt/t.txt");
+    zt_check("tail", zt_contains("/tmp/zt/t.txt", "KERNEL_NAME"), &mut pass, &mut fail);
+
+    run("cat /etc/os-release | grep NAME > /tmp/zt/p.txt");
+    zt_check("pipe (|)", zt_contains("/tmp/zt/p.txt", "PRETTY_NAME"), &mut pass, &mut fail);
+    run("for x in a b; do echo it $x; done > /tmp/zt/for.txt");
+    zt_check("for loop", zt_contains("/tmp/zt/for.txt", "it b"), &mut pass, &mut fail);
+    run("if true; then echo yes > /tmp/zt/if.txt; fi");
+    zt_check("if true", zt_contains("/tmp/zt/if.txt", "yes"), &mut pass, &mut fail);
+    run("if false; then echo no > /tmp/zt/if2.txt; else echo ok > /tmp/zt/if2.txt; fi");
+    zt_check("if false / else", zt_contains("/tmp/zt/if2.txt", "ok"), &mut pass, &mut fail);
+    run("set ZT hello");
+    run("echo $ZT > /tmp/zt/v.txt");
+    zt_check("shell variable $ZT", zt_contains("/tmp/zt/v.txt", "hello"), &mut pass, &mut fail);
+    run("alias zhi=echo hello");
+    run("zhi > /tmp/zt/al.txt");
+    zt_check("alias", zt_contains("/tmp/zt/al.txt", "hello"), &mut pass, &mut fail);
+    run("unset ZT");
+    run("unalias zhi");
+
+    run("date -u > /tmp/zt/date.txt");
+    zt_check("date -u", zt_contains("/tmp/zt/date.txt", "UTC"), &mut pass, &mut fail);
+    run("man ls > /tmp/zt/man.txt");
+    zt_check("man ls", zt_contains("/tmp/zt/man.txt", "list directory"), &mut pass, &mut fail);
+    run("zikfetch > /tmp/zt/zf.txt");
+    zt_check("zikfetch", zt_contains("/tmp/zt/zf.txt", "ZikriyonOS"), &mut pass, &mut fail);
+    run("stat /etc/os-release > /tmp/zt/st.txt");
+    zt_check("stat", zt_contains("/tmp/zt/st.txt", "Mode:"), &mut pass, &mut fail);
+    run("chmod 600 /tmp/zt/a.txt");
+    run("stat /tmp/zt/a.txt > /tmp/zt/st2.txt");
+    zt_check("chmod 600", zt_contains("/tmp/zt/st2.txt", "rw-------"), &mut pass, &mut fail);
+    run("free > /tmp/zt/free.txt");
+    zt_check("free", zt_contains("/tmp/zt/free.txt", "Mem:"), &mut pass, &mut fail);
+    run("df > /tmp/zt/df.txt");
+    zt_check("df", zt_contains("/tmp/zt/df.txt", "/"), &mut pass, &mut fail);
+    run("log ziktest ok");
+    zt_check("log", zt_contains("/var/log/zikos.log", "ziktest ok"), &mut pass, &mut fail);
+    run("echo hello | grep hello > /tmp/zt/pp.txt");
+    zt_check("echo | grep", zt_contains("/tmp/zt/pp.txt", "hello"), &mut pass, &mut fail);
+    run("rm -r /tmp/zt");
+
+    out!("ziktest: {} passed, {} failed\n", pass, fail);
+    if fail > 0 {
+        set_status(1);
+    }
+}
+
 // ---------- v1.22.0: polish — timezone, log, clean shutdown, man ----------
 
 /// Read the UTC offset from /etc/timezone ("+05:30" / "-03:00") -> seconds (default 0).
@@ -5137,12 +5504,34 @@ pub fn run(line: &str) {
         return;
     }
     // control flow first (their bodies may contain ';' and pipes)
-    if line.starts_with("for ") {
-        run_for(line);
-        return;
-    }
-    if line.starts_with("if ") {
-        run_if(line);
+    if line.starts_with("for ") || line.starts_with("if ") {
+        // a trailing "> FILE" after done/fi redirects the whole block
+        if let Some(pos) = line.rfind('>') {
+            let before = line[..pos].trim();
+            let target = line[pos + 1..].trim();
+            if !target.is_empty() && (before.ends_with("done") || before.ends_with("fi")) {
+                let p = resolve(target);
+                let fd = unsafe { openat(p.as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644) };
+                if fd < 0 {
+                    out!("zik-sh: cannot create {}: error {}\n", target, -fd);
+                    return;
+                }
+                unsafe {
+                    REDIR_FD = fd;
+                }
+                run(before);
+                unsafe {
+                    REDIR_FD = -1;
+                    close(fd);
+                }
+                return;
+            }
+        }
+        if line.starts_with("for ") {
+            run_for(line);
+        } else {
+            run_if(line);
+        }
         return;
     }
     // `a; b; c` — run the commands one after another
@@ -5233,22 +5622,53 @@ fn run_pipe(line: &str) {
             out!("zik-sh: syntax error near '|'\n");
             break;
         }
-        // command = segment + (input temp path from the previous stage)
+        // command = segment + (input temp path from the previous stage).
+        // If the segment has a "> FILE" redirect, the input path goes before the '>'.
         let mut cmd = [0u8; 512];
         let mut n = 0usize;
-        for &c in seg.as_bytes() {
-            if n < 500 {
-                cmd[n] = c;
-                n += 1;
+        let mut redir_at = 0usize; // where the '>' starts (0 = none)
+        if prev >= 0 {
+            if let Some(gpos) = seg.find('>') {
+                redir_at = gpos;
             }
         }
-        if prev >= 0 {
+        if prev >= 0 && redir_at > 0 {
+            let left = seg[..redir_at].trim_end();
+            for &c in left.as_bytes() {
+                if n < 450 {
+                    cmd[n] = c;
+                    n += 1;
+                }
+            }
             cmd[n] = b' ';
             n += 1;
             for &c in names[prev as usize].as_bytes() {
+                if n < 470 {
+                    cmd[n] = c;
+                    n += 1;
+                }
+            }
+            for &c in seg[redir_at..].as_bytes() {
                 if n < 510 {
                     cmd[n] = c;
                     n += 1;
+                }
+            }
+        } else {
+            for &c in seg.as_bytes() {
+                if n < 500 {
+                    cmd[n] = c;
+                    n += 1;
+                }
+            }
+            if prev >= 0 {
+                cmd[n] = b' ';
+                n += 1;
+                for &c in names[prev as usize].as_bytes() {
+                    if n < 510 {
+                        cmd[n] = c;
+                        n += 1;
+                    }
                 }
             }
         }
@@ -5392,6 +5812,7 @@ fn run_simple(line: &str) {
         "restore" => cmd_restore(),
         "log" => cmd_log(arg, line),
         "man" => cmd_man(arg),
+        "ziktest" => cmd_ziktest(),
         "zikfetch" => cmd_zikfetch(),
         "find" => cmd_find(arg, arg2),
         "edit" => cmd_edit(arg),
