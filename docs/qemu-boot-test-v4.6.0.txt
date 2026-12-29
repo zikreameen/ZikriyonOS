@@ -1,0 +1,21 @@
+# ZikriyonOS v4.6.0 — desktop autostart through persistence (two boots, 64 MB virtio disk)
+# BOOT 1: gui on -> mkfs /dev/vda ext2 -> mount /dev/vda /mnt ext4 -> persist (5 files) -> poweroff
+# BOOT 2: zik-init mounts /dev/vda at /mnt, restores /etc/passwd, /etc/autogui, /etc/timezone
+#         -> runs 'gui' at boot -> the Noor desktop opens by itself (screendump zikd-boot-autostart-v4.6.0.png)
+#         -> tab + esc quits the desktop -> poweroff
+
+persistent disk /dev/vda mounted at /mnt
+zik-init: restored /etc/passwd from disk (219 bytes)
+zik-init: restored /etc/autogui from disk (0 bytes)
+zik-init: restored /etc/timezone from disk (7 bytes)
+ZikriyonOS 4.6.0 — ZIKOS kernel ready. Type 'help' for the built-in commands.
+keymap: spacehold = 180 ms
+keymap: space + c = copy
+keymap: space + x = cut
+keymap: space + v = paste
+zik-init: ran /mnt/etc/zikrc from disk
+ZikD: display server starting (ZikWM / Noor) — Tab focus, arrows move, q/Esc quit
+ZikD: display server stopped
+zikriyon@ZIKOS:~$ 
+help clear uname hostname ls cat echo pwd cd mkdir rm touch cp mv mkfs install mount umount chmod stat df sync free dmesg ps lsblk uptime date hwclock sleep head tail wc grep reboot poweroff exit 
+zikriyon@ZIKOS:~$ 

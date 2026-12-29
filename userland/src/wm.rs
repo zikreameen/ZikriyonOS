@@ -469,11 +469,24 @@ unsafe fn draw_desktop() {
     cb[3] = b'0' + (mm / 10) as u8;
     cb[4] = b'0' + (mm % 10) as u8;
     let clock = core::str::from_utf8(&cb[..5]).unwrap_or("--:--");
-    let pw = 92u32;
+    // date next to the clock: "29 Dec"
+    let (yy, mo, dd) = crate::shell::civil_from_days(t.div_euclid(86400));
+    let _ = yy;
+    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let mname = months[if mo >= 1 && mo <= 12 { (mo - 1) as usize } else { 0 }];
+    let mut db = [0u8; 16];
+    db[0] = b'0' + (dd / 10) as u8;
+    db[1] = b'0' + (dd % 10) as u8;
+    db[2] = b' ';
+    let mb = mname.as_bytes();
+    db[3..6].copy_from_slice(&mb[..3]);
+    let date = core::str::from_utf8(&db[..6]).unwrap_or("-- ---");
+    let pw = 150u32;
     let px = (FB_W - pw) / 2;
     fb_rect(px, 10, pw, 28, 22, 20, 46);
     fb_rect(px, 37, pw, 1, AMBER.0, AMBER.1, AMBER.2);
     fb_text(px + 16, 20, clock, 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 70, 20, date, 1, DIM.0, DIM.1, DIM.2);
 }
 
 /// Angular window frame: cut top-right corner, amber title tab, focus border.
@@ -692,7 +705,7 @@ pub fn gui_run() {
         FOCUS = 0;
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
-        term_push("ZikriyonOS 4.5.0 — ZikD terminal");
+        term_push("ZikriyonOS 4.6.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);

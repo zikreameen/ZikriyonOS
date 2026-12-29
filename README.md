@@ -9,7 +9,7 @@ A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** ker
 - **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
 
 ```
-  ZikriyonOS 4.5.0  —  Kernel: ZIKOS
+  ZikriyonOS 4.6.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
   PID 1: zik-init (Rust, static, no BusyBox)
 ```
@@ -100,6 +100,9 @@ docs/
   release-notes-v4.5.0.md      # v4.5.0: .., viewer, right-click menu
   zikd-dotdot-v4.5.0.png       # files window with '..' entry
   zikd-viewer-v4.5.0.png       # file viewer overlay (zikrc)
+  qemu-boot-test-v4.6.0.txt    # v4.6.0: desktop autostart via persist (2 boots)
+  release-notes-v4.6.0.md      # v4.6.0: autostart persist, date pill
+  zikd-boot-autostart-v4.6.0.png # boot pe desktop (date pill ke saath)
   release-notes-v2.0.0.md      # v2.0.0 Terminal Edition release notes
   hardware-test-checklist.md   # HP EliteBook / VirtualBox (BIOS + UEFI) checklist
   release-notes-v1.24.0.md     # 1.x series summary + v2.0.0 plan
@@ -183,6 +186,10 @@ Other new built-ins read `/proc` and the kernel ring buffer directly:
 Runbook: [`docs/virtualbox-guide.md`](docs/virtualbox-guide.md) — VM settings
 (4 vCPU, 2048–4096 MB RAM, VMSVGA/VBoxSVGA, Enable EFI toggle), BIOS vs UEFI test,
 serial log capture and troubleshooting.
+
+**v4.6.0 — boot pe desktop + date pill:** `persist` ab `/etc/autogui` aur `/etc/timezone` bhi
+saves karta hai; boot pe zik-init autogui restore karke `gui` chalata hai → seedha Noor
+desktop. Top pill me clock + date (`22:48  29 Dec`).
 
 **v4.5.0 — files `..` + file viewer + right-click menu:** files window me `..` (up), file par
 Enter se viewer overlay (content), desktop pe right-click menu (Terminal, Files, Close menu).
@@ -396,7 +403,7 @@ Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.3.txt`](docs/qemu-boot-tes
 ```
 zik-init: _start reached (PID 1)                    <- asm _start, raw write(2)
 zik-init: PID 1 entered, mounting /proc /sys /dev   <- early_diag(), stdout+stderr+console+ttyS0
-  ZikriyonOS 4.5.0  —  Kernel: ZIKOS
+  ZikriyonOS 4.6.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
 zikriyon@ZIKOS:~$
 ```

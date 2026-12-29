@@ -1977,7 +1977,7 @@ fn cmd_uptime() {
 }
 
 /// Days since 1970-01-01 -> (year, month, day); Howard Hinnant's civil_from_days.
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
+pub fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719468;
     let era = if z >= 0 { z } else { z - 146096 } / 146097;
     let doe = (z - era * 146097) as u64;
@@ -3916,7 +3916,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 4.5.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 4.6.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -5333,6 +5333,22 @@ pub fn boot_persist() {
         unsafe { close(f) };
         restore_etc_file("passwd");
     }
+    {
+        let mut ap = PathBuf::from("/mnt/etc/autogui");
+        let afd = unsafe { openat(ap.as_ptr(), O_RDONLY, 0) };
+        if afd >= 0 {
+            unsafe { close(afd) };
+            restore_etc_file("autogui");
+        }
+    }
+    {
+        let mut tp = PathBuf::from("/mnt/etc/timezone");
+        let tfd = unsafe { openat(tp.as_ptr(), O_RDONLY, 0) };
+        if tfd >= 0 {
+            unsafe { close(tfd) };
+            restore_etc_file("timezone");
+        }
+    }
     let _ = &mut b;
     // run the disk's zikrc (if present) after the initramfs one
     let mut z = PathBuf::from("/mnt/etc/zikrc");
@@ -5362,7 +5378,7 @@ fn cmd_persist() {
     unsafe {
         mkdir(e.as_ptr(), 0o755);
     }
-    let files = ["passwd", "zikrc", "resolv.conf"];
+    let files = ["passwd", "zikrc", "resolv.conf", "timezone", "autogui"];
     let mut ok = 0;
     for f in files {
         let mut src = PathBuf::from("/etc/");
@@ -5390,7 +5406,7 @@ fn cmd_restore() {
         set_status(1);
         return;
     }
-    for f in ["passwd", "zikrc", "resolv.conf"] {
+    for f in ["passwd", "zikrc", "resolv.conf", "timezone", "autogui"] {
         restore_etc_file(f);
     }
 }
