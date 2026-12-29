@@ -9,7 +9,7 @@ A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** ker
 - **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
 
 ```
-  ZikriyonOS 1.2.4  —  Kernel: ZIKOS
+  ZikriyonOS 1.2.5  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
   PID 1: zik-init (Rust, static, no BusyBox)
 ```
@@ -44,6 +44,7 @@ docs/
   qemu-boot-test-v1.2.2.txt    # v1.2.2 ISO boot (single-archive initramfs with /dev nodes)
   qemu-boot-test-v1.2.3.txt    # v1.2.3 ISO boot (early _start marker + early_diag line)
   qemu-boot-test-v1.2.4-uefi.txt  # v1.2.4 ISO boot in QEMU UEFI (OVMF)
+  qemu-boot-test-v1.2.5.txt    # v1.2.5 ISO boot (console order + dual console tee)
   virtualbox-guide.md          # VirtualBox runbook (BIOS + UEFI, VMSVGA/VBoxSVGA)
 README.md
 .gitignore
@@ -125,6 +126,12 @@ Runbook: [`docs/virtualbox-guide.md`](docs/virtualbox-guide.md) — VM settings
 (4 vCPU, 2048–4096 MB RAM, VMSVGA/VBoxSVGA, Enable EFI toggle), BIOS vs UEFI test,
 serial log capture and troubleshooting.
 
+**v1.2.5 — console= order + dual console:** GRUB now passes
+`console=ttyS0,115200 console=tty0` so tty0 (screen + keyboard) is `/dev/console`;
+zik-init tees output to `/dev/tty0` and `/dev/ttyS0` (via
+`/sys/class/tty/console/active`) and polls both for input. Fixes the v1.2.4 blank screen
+after `Run /init as init process` (output was going to ttyS0 / the serial log only).
+
 **v1.2.4 — UEFI boot fixed:** the El Torito EFI entry now points at `efi.img` (a FAT
 image with `/EFI/BOOT/BOOTX64.EFI`) instead of the raw binary, `grub.cfg` starts with
 `search --no-floppy --set=root --file /boot/bzImage`, and loads `all_video` +
@@ -203,7 +210,7 @@ Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.3.txt`](docs/qemu-boot-tes
 ```
 zik-init: _start reached (PID 1)                    <- asm _start, raw write(2)
 zik-init: PID 1 entered, mounting /proc /sys /dev   <- early_diag(), stdout+stderr+console+ttyS0
-  ZikriyonOS 1.2.4  —  Kernel: ZIKOS
+  ZikriyonOS 1.2.5  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
 zikriyon@ZIKOS:~$
 ```

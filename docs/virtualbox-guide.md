@@ -1,4 +1,4 @@
-# ZikriyonOS in Oracle VirtualBox — runbook (v1.2.4)
+# ZikriyonOS in Oracle VirtualBox — runbook (v1.2.5)
 
 Test ZikriyonOS on an HP EliteBook (Intel Core i7, 16 GB RAM, 475 GB, Windows 11 Pro)
 with Oracle VirtualBox, in both **BIOS** and **UEFI** modes, from the
@@ -266,6 +266,28 @@ Turning Hyper-V off in Windows Features is not enough by itself:
 Then **Start** → GRUB menu (10 s) → pick **"ZikriyonOS 1.2.4 (Safe Console / nomodeset)"**
 → banner + `zikriyon@ZIKOS:~$`.
 
+## 5.6 v1.2.5 — blank screen after "Run /init as init process" (console= order)
+
+v1.2.4 stopped right after `Run /init as init process` with a blinking cursor and no
+prompt on the VirtualBox screen. The kernel was fine: with
+`console=tty0 console=ttyS0,115200` the **last** `console=` becomes `/dev/console`, so
+zik-init's banner, prompt and command output all went to **ttyS0** — which is the
+`C:\zikos-serial.log` file when COM1 is enabled — and nothing reached the screen.
+
+v1.2.5 fixes it:
+
+- GRUB entries now pass `console=ttyS0,115200 console=tty0` — **tty0 (screen + keyboard)
+  is `/dev/console`**, the serial console still gets every kernel message;
+- zik-init reads `/sys/class/tty/console/active` to see which console is preferred and
+  **tees its output to the other one** (`/dev/tty0` and `/dev/ttyS0`), so the banner,
+  prompt and command output appear on the screen AND in the serial log — printed once
+  per console, no duplicates;
+- input is **polled on both** `/dev/console` (keyboard) and `/dev/ttyS0`, so typing
+  works on the screen keyboard and over the serial line.
+
+So: if your serial log has the banner but the screen only shows the kernel log, that was
+v1.2.4 and older — use v1.2.5.
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |
@@ -284,6 +306,7 @@ Then **Start** → GRUB menu (10 s) → pick **"ZikriyonOS 1.2.4 (Safe Console /
 | `zik-init: cannot open /dev/console (tried console, tty0, ttyS0): <code>` | no usable console device: enable COM1 or use the Safe Console entry |
 | No `zik-init: _start reached (PID 1)` line after `Run /init as init process` | the kernel could not exec `/init` — check the initramfs (`init` is a static ELF, mode 0755) |
 | `zik-init: _start reached` appears, nothing else | zik-init died before mounting — re-check the binary / initramfs |
+| Kernel log ends at `Run /init as init process`, screen blank, but `C:\zikos-serial.log` has the banner | v1.2.4 and older: `console=` order made ttyS0 the `/dev/console` — use v1.2.5 |
 | Machine sits idle after a `zik-init:` line | v1.2.4 hold loop: the reason is on screen and in the COM1 log (no `reboot: System halted`) |
 | No network | expected: the userland has no network stack yet |
 

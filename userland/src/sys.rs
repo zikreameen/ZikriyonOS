@@ -70,6 +70,7 @@ pub const SYS_NANOSLEEP: usize = 35;
 pub const SYS_MKNODAT: usize = 259;
 pub const SYS_DUP2: usize = 33;
 pub const SYS_FSTAT: usize = 5;
+pub const SYS_POLL: usize = 7;
 pub const SYS_EXIT_GROUP: usize = 231;
 pub const SYS_SYNC: usize = 162;
 pub const SYS_GETPID: usize = 39;
@@ -172,6 +173,18 @@ pub unsafe fn fd_rdev(fd: isize) -> u64 {
         return 0;
     }
     u64::from_le_bytes([st[40], st[41], st[42], st[43], st[44], st[45], st[46], st[47]])
+}
+
+#[repr(C)]
+pub struct PollFd {
+    pub fd: i32,
+    pub events: i16,
+    pub revents: i16,
+}
+
+/// poll(2); timeout -1 = wait forever. events 1 = POLLIN.
+pub unsafe fn poll(fds: *mut PollFd, nfds: usize, timeout: i32) -> isize {
+    syscall3(SYS_POLL, fds as usize, nfds, timeout as isize as usize)
 }
 
 pub unsafe fn dup2(oldfd: isize, newfd: isize) -> isize {

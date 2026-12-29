@@ -43,17 +43,51 @@ pub fn print_prompt() {
 
 pub struct Out;
 
+/// Output file descriptors: fd 1 plus extra consoles added by zik-init
+/// (/dev/tty0 and /dev/ttyS0), so everything the shell prints is visible on the
+/// screen AND in the serial log, whichever console the kernel made /dev/console.
+static mut OUT_FDS: [isize; 4] = [1, -1, -1, -1];
+
+pub fn add_out_fd(fd: isize) {
+    unsafe {
+        let mut i = 0;
+        while i < 4 {
+            if OUT_FDS[i] == fd {
+                return;
+            }
+            if OUT_FDS[i] < 0 {
+                OUT_FDS[i] = fd;
+                return;
+            }
+            i += 1;
+        }
+    }
+}
+
+/// Write to fd 1 and to every extra console registered with add_out_fd().
+pub fn write_out(b: &[u8]) {
+    unsafe {
+        let mut i = 0;
+        while i < 4 {
+            let fd = OUT_FDS[i];
+            if fd >= 0 {
+                let mut off = 0usize;
+                while off < b.len() {
+                    let n = write(fd, b.as_ptr().add(off), b.len() - off);
+                    if n <= 0 {
+                        break;
+                    }
+                    off += n as usize;
+                }
+            }
+            i += 1;
+        }
+    }
+}
+
 impl Write for Out {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        let b = s.as_bytes();
-        let mut off = 0;
-        while off < b.len() {
-            let n = unsafe { write(1, b.as_ptr().add(off), b.len() - off) };
-            if n <= 0 {
-                break;
-            }
-            off += n as usize;
-        }
+        write_out(s.as_bytes());
         Ok(())
     }
 }
@@ -71,6 +105,41 @@ pub fn put(s: &str) {
 
 // ---------- line reading ----------
 
+/// Input fds: fd 0 plus an optional second console (the serial tty), so typing works
+/// on the screen keyboard and on the serial console.
+static mut IN_FDS: [isize; 2] = [0, -1];
+
+pub fn add_in_fd(fd: isize) {
+    unsafe {
+        if IN_FDS[1] < 0 && fd != IN_FDS[0] {
+            IN_FDS[1] = fd;
+        }
+    }
+}
+
+/// Wait until one of the input fds has a byte; returns the ready fd.
+unsafe fn wait_input() -> isize {
+    if IN_FDS[1] < 0 {
+        return IN_FDS[0];
+    }
+    loop {
+        let mut fds = [
+            PollFd { fd: IN_FDS[0] as i32, events: 1, revents: 0 },
+            PollFd { fd: IN_FDS[1] as i32, events: 1, revents: 0 },
+        ];
+        let r = poll(fds.as_mut_ptr(), 2, -1);
+        if r < 0 {
+            return IN_FDS[0];
+        }
+        if fds[0].revents & 1 != 0 {
+            return IN_FDS[0];
+        }
+        if fds[1].revents & 1 != 0 {
+            return IN_FDS[1];
+        }
+    }
+}
+
 /// Last result of read(0): 0 = EOF, negative = errno. Read by zik-init for diagnostics.
 pub static mut LAST_READ_ERR: isize = 0;
 
@@ -85,7 +154,8 @@ pub fn read_line(buf: &mut [u8]) -> Option<usize> {
     let mut c = [0u8; 1];
     let mut read_errors = 0u32;
     loop {
-        let n = unsafe { read(0, c.as_mut_ptr(), 1) };
+        let infd = unsafe { wait_input() };
+        let n = unsafe { read(infd, c.as_mut_ptr(), 1) };
         if n == 0 {
             unsafe {
                 LAST_READ_ERR = 0;
@@ -218,14 +288,7 @@ fn read_file(path: &str, buf: &mut [u8]) -> isize {
 
 /// Print a byte slice to stdout.
 fn write_all(b: &[u8]) {
-    let mut off = 0usize;
-    while off < b.len() {
-        let w = unsafe { write(1, b.as_ptr().add(off), b.len() - off) };
-        if w <= 0 {
-            break;
-        }
-        off += w as usize;
-    }
+    write_out(b);
 }
 
 // ---------- /proc helpers ----------

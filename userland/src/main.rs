@@ -174,7 +174,7 @@ fn banner() {
     put(" /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     put("                        |__/                  \n");
     put("\n");
-    out!("  ZikriyonOS 1.2.4  —  Kernel: ZIKOS\n");
+    out!("  ZikriyonOS 1.2.5  —  Kernel: ZIKOS\n");
     out!("  Linux {} {} {}\n", cstr(&u.release), cstr(&u.machine), cstr(&u.sysname));
     out!("  PID 1: zik-init (Rust, static, no BusyBox)\n");
     put("  Type 'help' for the built-in commands.\n\n");
@@ -230,6 +230,81 @@ fn early_diag() {
     }
 }
 
+/// Register /dev/tty0 (screen) and /dev/ttyS0 (serial) as extra output fds, so the
+/// banner, prompt and command output appear on BOTH, whichever console the kernel
+/// picked for /dev/console (console= order decides that).
+/// Read /sys/class/tty/console/active: console names in registration order; the LAST
+/// token is the preferred console = what /dev/console is attached to.
+fn preferred_console() -> [u8; 16] {
+    let mut out = [0u8; 16];
+    let mut buf = [0u8; 256];
+    let fd = unsafe { openat(b"/sys/class/tty/console/active\0".as_ptr(), O_RDONLY, 0) };
+    if fd < 0 {
+        return out;
+    }
+    let n = unsafe { read(fd, buf.as_mut_ptr(), buf.len()) };
+    unsafe {
+        close(fd);
+    }
+    if n <= 0 {
+        return out;
+    }
+    let s = match core::str::from_utf8(&buf[..n as usize]) {
+        Ok(s) => s,
+        Err(_) => return out,
+    };
+    let last = s.split_whitespace().last().unwrap_or("");
+    let b = last.as_bytes();
+    let m = if b.len() > 15 { 15 } else { b.len() };
+    let mut i = 0;
+    while i < m {
+        out[i] = b[i];
+        i += 1;
+    }
+    out
+}
+
+/// Make the shell reach BOTH the screen (tty0) and the serial console (ttyS0):
+/// /dev/console is already the preferred console (console= order decides which),
+/// so add the other one as an extra output fd and, if it is the serial tty, as a
+/// second input fd (poll-based) so typing works on keyboard and on serial.
+fn setup_extra_consoles() {
+    let pref = preferred_console();
+    let pref_s = core::str::from_utf8(&pref).unwrap_or("");
+    let pref_s = pref_s.trim_end_matches('\0');
+    for name in ["tty0", "ttyS0"] {
+        if name == pref_s {
+            continue;
+        }
+        let mut path = [0u8; 32];
+        let pre = b"/dev/";
+        let mut n = 0;
+        while n < pre.len() {
+            path[n] = pre[n];
+            n += 1;
+        }
+        for &c in name.as_bytes() {
+            if n < 30 {
+                path[n] = c;
+                n += 1;
+            }
+        }
+        path[n] = 0;
+        unsafe {
+            let fd = openat(path.as_ptr(), O_WRONLY, 0);
+            if fd >= 0 {
+                add_out_fd(fd);
+            }
+            if name == "ttyS0" {
+                let ifd = openat(path.as_ptr(), O_RDONLY, 0);
+                if ifd >= 0 {
+                    add_in_fd(ifd);
+                }
+            }
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn zik_start() -> ! {
     early_diag();
@@ -239,6 +314,7 @@ pub extern "C" fn zik_start() -> ! {
     if cfd < 0 {
         diag_code("zik-init: cannot open /dev/console (tried console, tty0, ttyS0): ", cfd);
     }
+    setup_extra_consoles();
 
     set_default_hostname();
     banner();

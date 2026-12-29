@@ -49,26 +49,29 @@ set gfxpayload=text
 
 # Default: DRM graphics (i915 / amdgpu / simpledrm / bochs / vboxvideo / vmwgfx).
 menuentry "ZikriyonOS ${VERSION} (ZIKOS kernel 7.3.11)" {
-    linux /boot/bzImage console=tty0 console=ttyS0,115200 quiet
+    linux /boot/bzImage console=ttyS0,115200 console=tty0 quiet
     initrd /boot/initramfs.cpio.gz
 }
 
+# console= order matters: the LAST console= is /dev/console (stdin/stdout of zik-init),
+# so tty0 (the screen + keyboard) comes last and ttyS0 (serial log) first.
+#
 # Safe console: no DRM driver binds (nomodeset) -> plain VGA/EFI text console.
 # Use this in VirtualBox if the default entry stops at
 #   drm:vmwgfx unsupported hypervisor  /  drm:vbox_hw_init vbva_enable failed
 #   reboot: System halted
 menuentry "ZikriyonOS ${VERSION} (Safe Console / nomodeset)" {
-    linux /boot/bzImage console=tty0 console=ttyS0,115200 nomodeset quiet
+    linux /boot/bzImage console=ttyS0,115200 console=tty0 nomodeset quiet
     initrd /boot/initramfs.cpio.gz
 }
 
 menuentry "ZikriyonOS ${VERSION} (verbose console)" {
-    linux /boot/bzImage console=tty0 console=ttyS0,115200
+    linux /boot/bzImage console=ttyS0,115200 console=tty0
     initrd /boot/initramfs.cpio.gz
 }
 
 menuentry "ZikriyonOS ${VERSION} (Safe Console / nomodeset, verbose)" {
-    linux /boot/bzImage console=tty0 console=ttyS0,115200 nomodeset
+    linux /boot/bzImage console=ttyS0,115200 console=tty0 nomodeset
     initrd /boot/initramfs.cpio.gz
 }
 EOF
