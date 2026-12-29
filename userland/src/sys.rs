@@ -203,6 +203,13 @@ pub unsafe fn realtime_secs() -> i64 {
     ts.tv_sec
 }
 
+/// clock_gettime(CLOCK_MONOTONIC = 1) in milliseconds (for key hold timing).
+pub unsafe fn mono_ms() -> u64 {
+    let mut ts = Timespec { tv_sec: 0, tv_nsec: 0 };
+    syscall2(SYS_CLOCK_GETTIME, 1, &mut ts as *mut Timespec as usize);
+    (ts.tv_sec as u64) * 1000 + (ts.tv_nsec as u64) / 1_000_000
+}
+
 /// clock_settime(CLOCK_REALTIME = 0, secs); needs CAP_SYS_TIME (PID 1 has it).
 pub unsafe fn set_realtime_secs(secs: i64) -> isize {
     let ts = Timespec { tv_sec: secs, tv_nsec: 0 };

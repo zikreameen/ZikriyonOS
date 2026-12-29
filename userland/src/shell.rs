@@ -374,41 +374,215 @@ fn complete_word(buf: &mut [u8], len: &mut usize) {
     }
 }
 
+// ---------- v1.11.0: spacebar dual-role keymap (tap = space, hold + chord = copy/cut/paste) ----------
+
+static mut SPACE_HOLD_MS: u64 = 180;
+static mut CHORD_COPY: u8 = b'c';
+static mut CHORD_CUT: u8 = b'x';
+static mut CHORD_PASTE: u8 = b'v';
+static mut CLIP: [u8; 512] = [0; 512];
+static mut CLIP_LEN: usize = 0;
+
+/// Wait up to `ms` for input on any console fd; returns the ready fd or None on timeout.
+unsafe fn wait_input_timeout(ms: i32) -> Option<isize> {
+    let mut f = [
+        PollFd { fd: IN_FDS[0] as i32, events: 1, revents: 0 },
+        PollFd { fd: IN_FDS[1] as i32, events: 1, revents: 0 },
+    ];
+    let n = if IN_FDS[1] < 0 { 1 } else { 2 };
+    let r = poll(f.as_mut_ptr(), n, ms);
+    if r > 0 {
+        if f[0].revents & 1 != 0 {
+            return Some(IN_FDS[0]);
+        }
+        if n == 2 && f[1].revents & 1 != 0 {
+            return Some(IN_FDS[1]);
+        }
+    }
+    None
+}
+
+fn clip_set(data: &[u8]) {
+    unsafe {
+        let n = if data.len() > CLIP.len() { CLIP.len() } else { data.len() };
+        CLIP[..n].copy_from_slice(&data[..n]);
+        CLIP_LEN = n;
+    }
+}
+
+fn clip_len() -> usize {
+    unsafe { CLIP_LEN }
+}
+
+fn clip_get(out: &mut [u8]) -> usize {
+    unsafe {
+        let n = if CLIP_LEN > out.len() { out.len() } else { CLIP_LEN };
+        out[..n].copy_from_slice(&CLIP[..n]);
+        n
+    }
+}
+
+/// `keymap` builtin — set the spacebar dual-role keymap from /etc/zikrc:
+///   keymap spacehold 180      (threshold in ms)
+///   keymap copy c             (chord key while space is held)
+///   keymap cut x
+///   keymap paste v
+fn cmd_keymap(a1: Option<&str>, a2: Option<&str>) {
+    unsafe {
+        match a1 {
+            Some("spacehold") => {
+                let v: u64 = a2.unwrap_or("180").parse().unwrap_or(180);
+                if v < 50 {
+                    out!("keymap: spacehold must be >= 50 ms\n");
+                    return;
+                }
+                SPACE_HOLD_MS = v;
+                out!("keymap: spacehold = {} ms\n", v);
+            }
+            Some("copy") => {
+                if let Some(k) = a2.and_then(|x| x.as_bytes().first().copied()) {
+                    CHORD_COPY = k | 0x20;
+                    out!("keymap: space + {} = copy\n", CHORD_COPY as char);
+                }
+            }
+            Some("cut") => {
+                if let Some(k) = a2.and_then(|x| x.as_bytes().first().copied()) {
+                    CHORD_CUT = k | 0x20;
+                    out!("keymap: space + {} = cut\n", CHORD_CUT as char);
+                }
+            }
+            Some("paste") => {
+                if let Some(k) = a2.and_then(|x| x.as_bytes().first().copied()) {
+                    CHORD_PASTE = k | 0x20;
+                    out!("keymap: space + {} = paste\n", CHORD_PASTE as char);
+                }
+            }
+            Some("show") | None => {
+                out!("keymap: spacehold = {} ms\n", SPACE_HOLD_MS);
+                out!("keymap: space + {} = copy\n", CHORD_COPY as char);
+                out!("keymap: space + {} = cut\n", CHORD_CUT as char);
+                out!("keymap: space + {} = paste\n", CHORD_PASTE as char);
+            }
+            _ => out!("usage: keymap [spacehold MS | copy KEY | cut KEY | paste KEY | show]\n"),
+        }
+    }
+}
+
 pub fn read_line(buf: &mut [u8]) -> Option<usize> {
     enable_raw_mode();
     let mut len = 0usize;
     let mut c = [0u8; 1];
     let mut read_errors = 0u32;
+    let mut pending: i32 = -1; // a byte already read (after a space decision)
+    let mut infd: isize = 0;
     unsafe {
         HIST_POS = 0;
     }
     loop {
-        let infd = unsafe { wait_input() };
-        let n = unsafe { read(infd, c.as_mut_ptr(), 1) };
-        if n == 0 {
-            unsafe {
-                LAST_READ_ERR = 0;
+        let b: u8;
+        if pending >= 0 {
+            b = pending as u8;
+            pending = -1;
+        } else {
+            infd = unsafe { wait_input() };
+            let n = unsafe { read(infd, c.as_mut_ptr(), 1) };
+            if n == 0 {
+                unsafe {
+                    LAST_READ_ERR = 0;
+                }
+                if len == 0 {
+                    return None;
+                }
+                return Some(len);
             }
-            if len == 0 {
-                return None;
+            if n < 0 {
+                unsafe {
+                    LAST_READ_ERR = n;
+                }
+                read_errors += 1;
+                if read_errors > 5 {
+                    return None;
+                }
+                unsafe {
+                    sleep_ms(100);
+                }
+                continue;
             }
-            return Some(len);
+            read_errors = 0;
+            b = c[0];
         }
-        if n < 0 {
-            unsafe {
-                LAST_READ_ERR = n;
+        // ---- spacebar dual-role: tap = space, hold >= threshold + chord = copy/cut/paste ----
+        if b == b' ' {
+            let hold = unsafe { SPACE_HOLD_MS };
+            if unsafe { wait_input_timeout(hold as i32) }.is_some() {
+                // next key came before the threshold: a plain space, then that key
+                if len + 1 < buf.len() {
+                    buf[len] = b' ';
+                    len += 1;
+                }
+                put(" ");
+                let mut nb = [0u8; 1];
+                let nn = unsafe { read(infd, nb.as_mut_ptr(), 1) };
+                if nn == 1 {
+                    pending = nb[0] as i32;
+                }
+                continue;
             }
-            read_errors += 1;
-            if read_errors > 5 {
-                return None;
+            // still held: wait for the chord key
+            let mut nb = [0u8; 1];
+            let nn = unsafe { read(infd, nb.as_mut_ptr(), 1) };
+            if nn != 1 {
+                continue;
             }
-            unsafe {
-                sleep_ms(100);
+            let k = nb[0] | 0x20;
+            let (cc, cx, cv) = unsafe { (CHORD_COPY, CHORD_CUT, CHORD_PASTE) };
+            if k == cc {
+                // Copy: put the current line into the clipboard
+                let n = len;
+                clip_set(&buf[..n]);
+                out!("\n[clipboard: copied {} chars]\n", n);
+                print_prompt();
+                if let Ok(t) = core::str::from_utf8(&buf[..len]) {
+                    put(t);
+                }
+                continue;
             }
+            if k == cx {
+                // Cut: copy the line, then clear it
+                let n = len;
+                clip_set(&buf[..n]);
+                while len > 0 {
+                    len -= 1;
+                    put("\x08 \x08");
+                }
+                out!("\n[clipboard: cut {} chars]\n", n);
+                print_prompt();
+                continue;
+            }
+            if k == cv {
+                // Paste: append the clipboard to the line
+                let mut tmp = [0u8; 512];
+                let m = clip_get(&mut tmp);
+                let mut i = 0;
+                while i < m && len + 1 < buf.len() {
+                    buf[len] = tmp[i];
+                    len += 1;
+                    i += 1;
+                }
+                if let Ok(t) = core::str::from_utf8(&tmp[..m]) {
+                    put(t);
+                }
+                continue;
+            }
+            // not a chord key: emit the space and handle the key normally
+            if len + 1 < buf.len() {
+                buf[len] = b' ';
+                len += 1;
+            }
+            put(" ");
+            pending = nb[0] as i32;
             continue;
         }
-        read_errors = 0;
-        let b = c[0];
         if b == b'\n' || b == b'\r' {
             put("\n");
             hist_push(&buf[..len]);
@@ -673,6 +847,7 @@ fn cmd_help() {
     out!("  grep PATTERN FILE print the lines that contain PATTERN\n");
     out!("  sleep SECONDS     pause for a number of seconds\n");
     out!("  Keys: Tab completes, Up/Down history, Ctrl+C cancel, Ctrl+L clear, Ctrl+U erase line\n");
+    out!("  Keymap: tap Space = space; hold Space (>= 180 ms) + C/X/V = copy/cut/paste (keymap ...)\n");
     out!("  reboot            reboot the machine\n");
     out!("  poweroff          power off the machine\n");
     out!("  exit              stop zik-sh (halts the machine)\n");
@@ -2518,6 +2693,7 @@ pub fn run(line: &str) {
         "wc" => cmd_wc(arg),
         "grep" => cmd_grep(arg, arg2),
         "sleep" => cmd_sleep(arg),
+        "keymap" => cmd_keymap(arg, arg2),
         "reboot" => cmd_reboot(),
         "poweroff" => cmd_poweroff(),
         "exit" => {

@@ -344,6 +344,23 @@ echo hello > /mnt/a.txt ; cat /mnt/a.txt ; ls -l /mnt ; stat /mnt/a.txt ; df ; u
 
 `mkfs DEVICE` (no second word) still writes FAT16 as before.
 
+## 5.10 v1.11.0 — spacebar dual-role keymap
+
+Tap Space -> a normal space. Hold Space (>= 180 ms) then C / X / V -> copy / cut / paste
+of the current line (line clipboard). Ctrl+C is unchanged (cancel the line).
+
+Tune it in `/etc/zikrc`:
+
+```
+keymap spacehold 180
+keymap copy c
+keymap cut x
+keymap paste v
+```
+
+`keymap show` prints the current mapping. Fast typing keeps working: if the next key
+arrives before the threshold, it is a plain space plus that key.
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |
