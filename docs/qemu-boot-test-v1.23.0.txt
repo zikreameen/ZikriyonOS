@@ -1,0 +1,36 @@
+PASS  uname                                    
+PASS  echo hello smoke                         
+PASS  ls /etc                                  
+PASS  cat /etc/os-release                      
+PASS  whoami                                   
+PASS  id                                       
+PASS  users                                    
+PASS  man ls                                   
+PASS  date -u                                  
+PASS  df                                       
+PASS  lsblk                                    
+PASS  mkdir -p /tmp/t/a                        
+PASS  echo abc > /tmp/t/a/f.txt                
+PASS  cat /tmp/t/a/f.txt                       
+PASS  cp /tmp/t/a/f.txt /tmp/t/a/g.txt         
+PASS  mv /tmp/t/a/g.txt /tmp/t/a/h.txt         
+PASS  ls /tmp/t/a/*.txt                        
+PASS  grep abc /tmp/t/a/f.txt                  
+PASS  wc /tmp/t/a/f.txt                        
+PASS  find *.txt /tmp/t/a                      
+PASS  cat /etc/os-release | grep NAME          
+PASS  rm -r /tmp/t                             
+PASS  for x in a b; do echo it $x; done        
+PASS  if true; then echo yes; fi               
+PASS  set NAME zik                             
+PASS  echo $NAME                               
+PASS  alias hi=echo hello                      
+PASS  hi there                                 
+PASS  zikfetch                                 
+PASS  free                                     
+PASS  uptime                                   
+PASS  log smoke ok                             
+PASS  log                                      
+PASS  stat /etc/os-release                     
+PASS  chmod 600 /tmp/t/a/f.txt                 
+smoke: 35/35 passed

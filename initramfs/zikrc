@@ -1,6 +1,6 @@
 # ZikriyonOS rc file — run by zik-init (PID 1) before zik-sh starts.
 # One zik-sh builtin per line; lines starting with '#' are comments.
-echo ZikriyonOS 1.22.0 — ZIKOS kernel ready. Type 'help' for the built-in commands.
+echo ZikriyonOS 1.23.0 — ZIKOS kernel ready. Type 'help' for the built-in commands.
 
 # Spacebar dual-role keymap: tap Space = space; hold Space >= 180 ms + chord key:
 keymap spacehold 180
@@ -10,5 +10,5 @@ keymap paste v
 
 # Shell variables and an alias (v1.13.0)
 set OS ZikriyonOS
-set VERSION 1.22.0
+set VERSION 1.23.0
 alias ll=ls -l

@@ -9,7 +9,7 @@ A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** ker
 - **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
 
 ```
-  ZikriyonOS 1.22.0  —  Kernel: ZIKOS
+  ZikriyonOS 1.23.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
   PID 1: zik-init (Rust, static, no BusyBox)
 ```
@@ -69,6 +69,7 @@ docs/
   qemu-boot-test-v1.20.0.txt   # v1.20.0: users, login, su, passwd
   qemu-boot-test-v1.21.0.txt   # v1.21.0: persistence (persist, boot-time /etc restore)
   qemu-boot-test-v1.22.0.txt   # v1.22.0: timezone, log, man, clean shutdown
+  qemu-boot-test-v1.23.0.txt   # v1.23.0: smoke test run (35/35)
   virtualbox-guide.md          # VirtualBox runbook (BIOS + UEFI, VMSVGA/VBoxSVGA)
 README.md
 .gitignore
@@ -149,6 +150,10 @@ Other new built-ins read `/proc` and the kernel ring buffer directly:
 Runbook: [`docs/virtualbox-guide.md`](docs/virtualbox-guide.md) — VM settings
 (4 vCPU, 2048–4096 MB RAM, VMSVGA/VBoxSVGA, Enable EFI toggle), BIOS vs UEFI test,
 serial log capture and troubleshooting.
+
+**v1.23.0 — automated smoke tests:** `tests/smoke.py` boots the ISO in QEMU (serial) and
+checks 35 commands (files, pipes, control flow, users, man, log, stat, chmod ...); the CI
+job `qemu-smoke` downloads the latest release ISO and runs it. Local: `tests/run.sh`.
 
 **v1.22.0 — polish:** `date` local time from `/etc/timezone` (`date -u` = UTC), `log
 MESSAGE` appends to `/var/log/zikos.log` (`log` shows it), `man COMMAND` one-line help for
@@ -317,7 +322,7 @@ Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.3.txt`](docs/qemu-boot-tes
 ```
 zik-init: _start reached (PID 1)                    <- asm _start, raw write(2)
 zik-init: PID 1 entered, mounting /proc /sys /dev   <- early_diag(), stdout+stderr+console+ttyS0
-  ZikriyonOS 1.22.0  —  Kernel: ZIKOS
+  ZikriyonOS 1.23.0  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
 zikriyon@ZIKOS:~$
 ```

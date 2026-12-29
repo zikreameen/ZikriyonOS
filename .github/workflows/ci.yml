@@ -79,3 +79,25 @@ jobs:
             grep -qx "$opt" kernel/zikos_defconfig || { echo "missing $opt"; exit 1; }
           done
           echo "OK: kernel/zikos_defconfig has the ZIKOS branding + required options"
+
+  qemu-smoke:
+    name: QEMU smoke tests (latest release ISO)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install qemu-system-x86
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86
+
+      - name: Download the latest release ISO
+        run: |
+          URL=$(curl -sL "https://api.github.com/repos/${{ github.repository }}/releases/latest" \
+            | python3 -c "import sys,json; d=json.load(sys.stdin); print([a['browser_download_url'] for a in d.get('assets',[]) if a['name'].endswith('.iso')][0])")
+          echo "ISO: $URL"
+          curl -sL -o zikos.iso "$URL"
+          ls -l zikos.iso
+
+      - name: Run the smoke tests
+        run: python3 tests/smoke.py zikos.iso
