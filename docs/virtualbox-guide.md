@@ -373,6 +373,22 @@ cat /etc/os-release | head -n 3
 ls /etc | cat | wc
 ```
 
+## 5.12 v1.13.0 — shell variables and aliases
+
+```
+set NAME zikriyon         # set a variable
+echo hello $NAME          # hello zikriyon
+set                       # list variables
+unset NAME
+alias ll=ls -l            # alias
+alias greet=echo welcome to
+greet ZikriyonOS          # welcome to ZikriyonOS
+alias                     # list aliases
+unalias greet
+```
+
+Defaults come from `/etc/zikrc`: `set OS ZikriyonOS`, `set VERSION 1.13.0`, `alias ll=ls -l`.
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |

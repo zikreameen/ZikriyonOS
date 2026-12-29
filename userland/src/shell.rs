@@ -846,6 +846,8 @@ fn cmd_help() {
     out!("  sync              flush buffered filesystem data to disk\n");
     out!("  grep PATTERN FILE print the lines that contain PATTERN\n");
     out!("  cmd1 | cmd2       pipe: feed the output to grep/head/tail/wc/cat (up to 4 stages)\n");
+    out!("  set NAME VALUE    set a shell variable; use $NAME in commands (set = list)\n");
+    out!("  alias NAME=CMD    define an alias (alias = list, unalias NAME)\n");
     out!("  sleep SECONDS     pause for a number of seconds\n");
     out!("  Keys: Tab completes, Up/Down history, Ctrl+C cancel, Ctrl+L clear, Ctrl+U erase line\n");
     out!("  Keymap: tap Space = space; hold Space (>= 180 ms) + C/X/V = copy/cut/paste (keymap ...)\n");
@@ -2609,6 +2611,252 @@ fn halt() -> ! {
 
 // ---------- dispatcher ----------
 
+// ---------- v1.13.0: shell variables ($NAME) and aliases ----------
+
+const VAR_MAX: usize = 16;
+const VAR_NAME_MAX: usize = 24;
+const VAR_VAL_MAX: usize = 96;
+
+static mut VAR_N: [[u8; VAR_NAME_MAX]; VAR_MAX] = [[0; VAR_NAME_MAX]; VAR_MAX];
+static mut VAR_NL: [usize; VAR_MAX] = [0; VAR_MAX];
+static mut VAR_V: [[u8; VAR_VAL_MAX]; VAR_MAX] = [[0; VAR_VAL_MAX]; VAR_MAX];
+static mut VAR_VL: [usize; VAR_MAX] = [0; VAR_MAX];
+static mut VAR_COUNT: usize = 0;
+
+static mut AL_N: [[u8; VAR_NAME_MAX]; VAR_MAX] = [[0; VAR_NAME_MAX]; VAR_MAX];
+static mut AL_NL: [usize; VAR_MAX] = [0; VAR_MAX];
+static mut AL_V: [[u8; VAR_VAL_MAX]; VAR_MAX] = [[0; VAR_VAL_MAX]; VAR_MAX];
+static mut AL_VL: [usize; VAR_MAX] = [0; VAR_MAX];
+static mut AL_COUNT: usize = 0;
+static mut ALIAS_DEPTH: usize = 0;
+
+fn var_find(name: &str) -> Option<usize> {
+    unsafe {
+        let nb = name.as_bytes();
+        let mut i = 0;
+        while i < VAR_COUNT {
+            if VAR_NL[i] == nb.len() && &VAR_N[i][..VAR_NL[i]] == nb {
+                return Some(i);
+            }
+            i += 1;
+        }
+    }
+    None
+}
+
+fn var_set(name: &str, val: &str) {
+    unsafe {
+        let nb = name.as_bytes();
+        if nb.is_empty() || nb.len() >= VAR_NAME_MAX {
+            return;
+        }
+        let idx = match var_find(name) {
+            Some(i) => i,
+            None => {
+                if VAR_COUNT >= VAR_MAX {
+                    out!("set: variable table is full\n");
+                    return;
+                }
+                let i = VAR_COUNT;
+                VAR_COUNT += 1;
+                VAR_NL[i] = nb.len();
+                VAR_N[i][..nb.len()].copy_from_slice(nb);
+                i
+            }
+        };
+        let vb = val.as_bytes();
+        let n = if vb.len() > VAR_VAL_MAX { VAR_VAL_MAX } else { vb.len() };
+        VAR_V[idx][..n].copy_from_slice(&vb[..n]);
+        VAR_VL[idx] = n;
+    }
+}
+
+fn var_get(name: &str) -> Option<&'static str> {
+    match var_find(name) {
+        Some(i) => unsafe { core::str::from_utf8(&VAR_V[i][..VAR_VL[i]]).ok() },
+        None => None,
+    }
+}
+
+fn var_unset(name: &str) {
+    if let Some(i) = var_find(name) {
+        unsafe {
+            // shift down
+            let mut j = i;
+            while j + 1 < VAR_COUNT {
+                VAR_N[j] = VAR_N[j + 1];
+                VAR_NL[j] = VAR_NL[j + 1];
+                VAR_V[j] = VAR_V[j + 1];
+                VAR_VL[j] = VAR_VL[j + 1];
+                j += 1;
+            }
+            VAR_COUNT -= 1;
+        }
+    }
+}
+
+/// Expand $NAME in a line into OUT; unknown names stay literal.
+fn expand_vars(line: &str, out: &mut [u8]) -> usize {
+    let b = line.as_bytes();
+    let mut i = 0usize;
+    let mut n = 0usize;
+    while i < b.len() {
+        if b[i] == b'$' && i + 1 < b.len() {
+            let start = i + 1;
+            let mut j = start;
+            while j < b.len() && (b[j].is_ascii_alphanumeric() || b[j] == b'_') {
+                j += 1;
+            }
+            if j > start {
+                if let Ok(name) = core::str::from_utf8(&b[start..j]) {
+                    if let Some(v) = var_get(name) {
+                        for &c in v.as_bytes() {
+                            if n + 1 < out.len() {
+                                out[n] = c;
+                                n += 1;
+                            }
+                        }
+                        i = j;
+                        continue;
+                    }
+                }
+            }
+        }
+        if n + 1 < out.len() {
+            out[n] = b[i];
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+}
+
+fn alias_find(name: &str) -> Option<usize> {
+    unsafe {
+        let nb = name.as_bytes();
+        let mut i = 0;
+        while i < AL_COUNT {
+            if AL_NL[i] == nb.len() && &AL_N[i][..AL_NL[i]] == nb {
+                return Some(i);
+            }
+            i += 1;
+        }
+    }
+    None
+}
+
+fn alias_set(name: &str, val: &str) {
+    unsafe {
+        let nb = name.as_bytes();
+        if nb.is_empty() || nb.len() >= VAR_NAME_MAX {
+            return;
+        }
+        let idx = match alias_find(name) {
+            Some(i) => i,
+            None => {
+                if AL_COUNT >= VAR_MAX {
+                    out!("alias: table is full\n");
+                    return;
+                }
+                let i = AL_COUNT;
+                AL_COUNT += 1;
+                AL_NL[i] = nb.len();
+                AL_N[i][..nb.len()].copy_from_slice(nb);
+                i
+            }
+        };
+        let vb = val.as_bytes();
+        let n = if vb.len() > VAR_VAL_MAX { VAR_VAL_MAX } else { vb.len() };
+        AL_V[idx][..n].copy_from_slice(&vb[..n]);
+        AL_VL[idx] = n;
+    }
+}
+
+fn alias_get(name: &str) -> Option<&'static str> {
+    match alias_find(name) {
+        Some(i) => unsafe { core::str::from_utf8(&AL_V[i][..AL_VL[i]]).ok() },
+        None => None,
+    }
+}
+
+fn alias_unset(name: &str) {
+    if let Some(i) = alias_find(name) {
+        unsafe {
+            let mut j = i;
+            while j + 1 < AL_COUNT {
+                AL_N[j] = AL_N[j + 1];
+                AL_NL[j] = AL_NL[j + 1];
+                AL_V[j] = AL_V[j + 1];
+                AL_VL[j] = AL_VL[j + 1];
+                j += 1;
+            }
+            AL_COUNT -= 1;
+        }
+    }
+}
+
+fn cmd_set_line(rest: &str) {
+    let rest = rest.trim();
+    if rest.is_empty() {
+        unsafe {
+            if VAR_COUNT == 0 {
+                out!("set: no variables\n");
+            }
+            let mut i = 0;
+            while i < VAR_COUNT {
+                out!(
+                    "{}={}\n",
+                    core::str::from_utf8(&VAR_N[i][..VAR_NL[i]]).unwrap_or(""),
+                    core::str::from_utf8(&VAR_V[i][..VAR_VL[i]]).unwrap_or("")
+                );
+                i += 1;
+            }
+        }
+        return;
+    }
+    let mut it = rest.splitn(2, ' ');
+    let name = it.next().unwrap_or("");
+    let val = it.next().unwrap_or("").trim();
+    if name.is_empty() || val.is_empty() {
+        out!("usage: set NAME VALUE   (use $NAME in commands)\n");
+        return;
+    }
+    var_set(name, val);
+}
+
+fn cmd_alias_line(rest: &str) {
+    let rest = rest.trim();
+    if rest.is_empty() {
+        unsafe {
+            if AL_COUNT == 0 {
+                out!("alias: no aliases\n");
+            }
+            let mut i = 0;
+            while i < AL_COUNT {
+                out!(
+                    "{}={}\n",
+                    core::str::from_utf8(&AL_N[i][..AL_NL[i]]).unwrap_or(""),
+                    core::str::from_utf8(&AL_V[i][..AL_VL[i]]).unwrap_or("")
+                );
+                i += 1;
+            }
+        }
+        return;
+    }
+    match rest.find('=') {
+        Some(eq) => {
+            let name = rest[..eq].trim();
+            let val = rest[eq + 1..].trim();
+            if name.is_empty() || val.is_empty() {
+                out!("usage: alias NAME=COMMAND\n");
+            } else {
+                alias_set(name, val);
+            }
+        }
+        None => out!("usage: alias NAME=COMMAND\n"),
+    }
+}
+
 /// Run one line: handles pipes (`cmd1 | cmd2 ...`, up to 4 stages) by writing each
 /// stage's output to a temp file and giving that path to the next stage.
 pub fn run(line: &str) {
@@ -2616,11 +2864,54 @@ pub fn run(line: &str) {
     if line.is_empty() {
         return;
     }
-    if line.contains('|') {
-        run_pipe(line);
+    // 1) expand $NAME variables
+    let mut eb = [0u8; 1024];
+    let en = expand_vars(line, &mut eb);
+    let expanded = core::str::from_utf8(&eb[..en]).unwrap_or(line);
+    // 2) alias on the first word
+    let mut it = expanded.splitn(2, ' ');
+    let first = it.next().unwrap_or("");
+    let rest = it.next().unwrap_or("").trim();
+    if let Some(val) = alias_get(first) {
+        unsafe {
+            if ALIAS_DEPTH > 4 {
+                out!("zik-sh: alias loop for '{}'\n", first);
+                return;
+            }
+            ALIAS_DEPTH += 1;
+        }
+        let mut ab = [0u8; 1024];
+        let mut n = 0usize;
+        for &c in val.as_bytes() {
+            if n < 900 {
+                ab[n] = c;
+                n += 1;
+            }
+        }
+        if !rest.is_empty() {
+            if n < 900 {
+                ab[n] = b' ';
+                n += 1;
+            }
+            for &c in rest.as_bytes() {
+                if n < 1020 {
+                    ab[n] = c;
+                    n += 1;
+                }
+            }
+        }
+        let nl = core::str::from_utf8(&ab[..n]).unwrap_or("");
+        run(nl);
+        unsafe {
+            ALIAS_DEPTH -= 1;
+        }
         return;
     }
-    run_simple(line);
+    if expanded.contains('|') {
+        run_pipe(expanded);
+        return;
+    }
+    run_simple(expanded);
 }
 
 fn run_pipe(line: &str) {
@@ -2793,6 +3084,24 @@ fn run_simple(line: &str) {
         "grep" => cmd_grep(arg, arg2),
         "sleep" => cmd_sleep(arg),
         "keymap" => cmd_keymap(arg, arg2),
+        "set" => {
+            let rest = line.strip_prefix("set").unwrap_or("").trim();
+            cmd_set_line(rest)
+        }
+        "alias" => {
+            let rest = line.strip_prefix("alias").unwrap_or("").trim();
+            cmd_alias_line(rest)
+        }
+        "unset" => {
+            if let Some(n) = arg {
+                var_unset(n);
+            }
+        }
+        "unalias" => {
+            if let Some(n) = arg {
+                alias_unset(n);
+            }
+        }
         "reboot" => cmd_reboot(),
         "poweroff" => cmd_poweroff(),
         "exit" => {
