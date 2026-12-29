@@ -401,6 +401,17 @@ VirtualBox NAT and QEMU user-mode network both use 10.0.2.0/24 with gateway 10.0
 `ifconfig eth0 10.0.2.15 255.255.255.0` works in both. The NIC must exist in the VM
 (Settings → Network → Adapter 1, NAT; in QEMU: `-nic user,model=virtio-net-pci`).
 
+## 5.14 v1.15.0 — DNS (nslookup) and zikfetch
+
+```
+ifconfig eth0 10.0.2.15 255.255.255.0   # first, bring the NIC up
+nslookup example.com                    # DNS A lookup via UDP, server from /etc/resolv.conf
+nslookup google.com 10.0.2.3            # or name a server explicitly
+zikfetch                                # ZikriyonOS system info with the ZIKOS wordmark
+```
+
+`/etc/resolv.conf` ships with `nameserver 10.0.2.3` (QEMU user-net and VirtualBox NAT).
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |

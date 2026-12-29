@@ -851,6 +851,8 @@ fn cmd_help() {
     out!("  netinfo           list network interfaces (/sys/class/net)\n");
     out!("  ifconfig DEV IP [MASK]  configure IPv4 on an interface and bring it up\n");
     out!("  ping IP [COUNT]   ICMP echo (raw socket; kernel does ARP/routing)\n");
+    out!("  nslookup NAME     DNS A lookup over UDP (/etc/resolv.conf nameserver)\n");
+    out!("  zikfetch          show ZikriyonOS system info\n");
     out!("  sleep SECONDS     pause for a number of seconds\n");
     out!("  Keys: Tab completes, Up/Down history, Ctrl+C cancel, Ctrl+L clear, Ctrl+U erase line\n");
     out!("  Keymap: tap Space = space; hold Space (>= 180 ms) + C/X/V = copy/cut/paste (keymap ...)\n");
@@ -2614,6 +2616,194 @@ fn halt() -> ! {
 
 // ---------- dispatcher ----------
 
+// ---------- v1.15.0: DNS lookup (nslookup via UDP socket) + zikfetch ----------
+
+/// Read the DNS server from /etc/resolv.conf ("nameserver X.Y.Z.W"); default 10.0.2.3.
+fn dns_server() -> [u8; 4] {
+    let mut buf = [0u8; 256];
+    let n = read_file("/etc/resolv.conf", &mut buf);
+    if n > 0 {
+        let text = core::str::from_utf8(&buf[..n as usize]).unwrap_or("");
+        for line in text.lines() {
+            let l = line.trim();
+            if let Some(rest) = l.strip_prefix("nameserver") {
+                if let Some(ip) = parse_ip(rest.trim()) {
+                    return ip;
+                }
+            }
+        }
+    }
+    [10, 0, 2, 3]
+}
+
+/// `nslookup NAME [SERVER]` — DNS A-record lookup over a UDP socket.
+fn cmd_nslookup(arg: Option<&str>, arg2: Option<&str>) {
+    let name = match arg {
+        Some(n) => n,
+        None => {
+            out!("usage: nslookup NAME [SERVER]   (e.g. nslookup example.com)\n");
+            return;
+        }
+    };
+    let server = match arg2.and_then(parse_ip) {
+        Some(v) => v,
+        None => dns_server(),
+    };
+    let fd = unsafe { socket(2, 2, 0) }; // AF_INET, SOCK_DGRAM
+    if fd < 0 {
+        out!("nslookup: socket failed: error {}\n", -fd);
+        return;
+    }
+    // build the DNS query
+    let mut q = [0u8; 512];
+    q[0] = 0x12;
+    q[1] = 0x34; // id
+    q[2] = 0x01; // flags: RD
+    q[3] = 0x00;
+    q[5] = 1; // qdcount = 1
+    let mut n = 12usize;
+    for label in name.split('.') {
+        let lb = label.as_bytes();
+        if lb.is_empty() || lb.len() > 63 || n + lb.len() + 2 >= q.len() {
+            out!("nslookup: bad name '{}'\n", name);
+            unsafe { close(fd) };
+            return;
+        }
+        q[n] = lb.len() as u8;
+        n += 1;
+        q[n..n + lb.len()].copy_from_slice(lb);
+        n += lb.len();
+    }
+    q[n] = 0;
+    n += 1;
+    q[n] = 0;
+    q[n + 1] = 1; // qtype A
+    q[n + 2] = 0;
+    q[n + 3] = 1; // qclass IN
+    n += 4;
+
+    let mut sa = [0u8; 16];
+    sa[0] = 2;
+    sa[2] = 0;
+    sa[3] = 53; // port 53, big-endian
+    sa[4..8].copy_from_slice(&server);
+    let r = unsafe { sendto(fd, q.as_ptr(), n, 0, sa.as_ptr(), 16) };
+    if r < 0 {
+        out!("nslookup: sendto failed: error {}\n", -r);
+        unsafe { close(fd) };
+        return;
+    }
+    let mut pf = [PollFd { fd: fd as i32, events: 1, revents: 0 }];
+    let pr = unsafe { poll(pf.as_mut_ptr(), 1, 3000) };
+    if pr <= 0 || pf[0].revents & 1 == 0 {
+        out!("nslookup: no reply from {} (is the network configured?)\n", ip_str(&server));
+        unsafe { close(fd) };
+        return;
+    }
+    let mut resp = [0u8; 512];
+    let mut from = [0u8; 16];
+    let mut flen = 16usize;
+    let rn = unsafe { recvfrom(fd, resp.as_mut_ptr(), resp.len(), 0, from.as_mut_ptr(), &mut flen) };
+    unsafe { close(fd) };
+    if rn < 12 {
+        out!("nslookup: short reply\n");
+        return;
+    }
+    let rn = rn as usize;
+    let rcode = resp[3] & 0x0f;
+    if rcode != 0 {
+        out!("nslookup: server returned rcode {}\n", rcode);
+        return;
+    }
+    let ancount = ((resp[6] as usize) << 8) | resp[7] as usize;
+    let qdcount = ((resp[4] as usize) << 8) | resp[5] as usize;
+    // skip the question section
+    let mut p = 12usize;
+    let mut k = 0;
+    while k < qdcount && p < rn {
+        while p < rn {
+            if resp[p] == 0 {
+                p += 1;
+                break;
+            }
+            if resp[p] & 0xc0 == 0xc0 {
+                p += 2;
+                break;
+            }
+            p += resp[p] as usize + 1;
+        }
+        p += 4;
+        k += 1;
+    }
+    let mut found = 0;
+    let mut i = 0;
+    while i < ancount && p + 12 <= rn {
+        // skip the answer name
+        while p < rn {
+            if resp[p] == 0 {
+                p += 1;
+                break;
+            }
+            if resp[p] & 0xc0 == 0xc0 {
+                p += 2;
+                break;
+            }
+            p += resp[p] as usize + 1;
+        }
+        if p + 10 > rn {
+            break;
+        }
+        let rtype = ((resp[p] as usize) << 8) | resp[p + 1] as usize;
+        let rdlen = ((resp[p + 8] as usize) << 8) | resp[p + 9] as usize;
+        p += 10;
+        if rtype == 1 && rdlen == 4 && p + 4 <= rn {
+            let mut ip = [0u8; 4];
+            ip.copy_from_slice(&resp[p..p + 4]);
+            out!("Name: {}\nAddress: {}\n", name, ip_str(&ip));
+            found += 1;
+        }
+        p += rdlen;
+        i += 1;
+    }
+    if found == 0 {
+        out!("nslookup: no A record for {}\n", name);
+    }
+}
+
+/// `zikfetch` — ZikriyonOS system info with the ZIKOS wordmark.
+fn cmd_zikfetch() {
+    let mut u = uname();
+    out!("\n");
+    out!("   ______ _ _    _          ____   ___  ____  \n");
+    out!("  |__  /_(_) | _(_)_ __ _  _/ __ \\ / _ \\/ ___| \n");
+    out!("    / /| | | |/ / | '__| || \\ | | | | | \\___ \\ \n");
+    out!("   / /_| | |   <| | |  | || | |_| | |_| |___) |\n");
+    out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
+    out!("                         |__/                  \n");
+    out!("\n");
+    out!("  OS:      ZikriyonOS 1.15.0 (ZIKOS kernel)\n");
+    out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
+    out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
+    let mut b = [0u8; 128];
+    let n = read_file("/proc/uptime", &mut b);
+    if n > 0 {
+        let t = core::str::from_utf8(&b[..n as usize]).unwrap_or("0");
+        let secs: u64 = t.split_whitespace().next().unwrap_or("0").parse().unwrap_or(0);
+        out!("  Uptime: {}h {}m {}s\n", secs / 3600, (secs % 3600) / 60, secs % 60);
+    }
+    let mut m = [0u8; 1024];
+    let mn = read_file("/proc/meminfo", &mut m);
+    if mn > 0 {
+        for line in core::str::from_utf8(&m[..mn as usize]).unwrap_or("").lines() {
+            if line.starts_with("MemTotal:") || line.starts_with("MemAvailable:") {
+                out!("  {}\n", line.trim());
+            }
+        }
+    }
+    out!("  Host:    {}\n", prompt_host());
+    out!("\n");
+}
+
 // ---------- v1.14.0: networking — netinfo, ifconfig, ping ----------
 
 /// Parse "a.b.c.d" into 4 bytes.
@@ -3371,6 +3561,8 @@ fn run_simple(line: &str) {
         "netinfo" => cmd_netinfo(),
         "ifconfig" => cmd_ifconfig(arg, arg2, arg3),
         "ping" => cmd_ping(arg, arg2),
+        "nslookup" => cmd_nslookup(arg, arg2),
+        "zikfetch" => cmd_zikfetch(),
         "set" => {
             let rest = line.strip_prefix("set").unwrap_or("").trim();
             cmd_set_line(rest)

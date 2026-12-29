@@ -1,0 +1,68 @@
+# ZikriyonOS v1.15.0 — ISO boot in QEMU (BIOS) with virtio-net + user-mode network
+# qemu-system-x86_64 -cdrom ZikriyonOS-v1.15.0.iso -boot d -m 512M -nographic -nic user,model=virtio-net-pci
+# Tests: cat /etc/resolv.conf, ifconfig eth0 10.0.2.15 255.255.255.0, nslookup example.com,
+#        nslookup google.com 10.0.2.3, zikfetch
+
+Booting `ZikriyonOS 1.15.0 (ZIKOS kernel 7.3.11)'
+
+
+ ______ _         _                    ___  ____
+|__  (_) | ___ __(_)_   _  ___  _ __  / _ \/ ___|
+  / /| | |/ / '__| | | | |/ _ \| '_ \| | | \___ \
+ / /_| |   <| |  | | |_| | (_) | | | | |_| |___) |
+/____|_|_|\_\_|  |_|\__, |\___/|_| |_|\___/|____/
+                    |___/
+
+  ZikriyonOS 1.15.0  —  Kernel: ZIKOS
+  Linux 7.3.11-ZIKOS x86_64 Linux
+  PID 1: zik-init (Rust, static, no BusyBox)
+  Type 'help' for the built-in commands.
+
+ZikriyonOS 1.15.0 — ZIKOS kernel ready. Type 'help' for the built-in commands.
+keymap: spacehold = 180 ms
+keymap: space + c = copy
+keymap: space + x = cut
+keymap: space + v = paste
+zikriyon@ZIKOS:~$ cat /etc/resolv.conf
+# ZikriyonOS DNS config — QEMU user-mode network and VirtualBox NAT both use 10.0.2.3
+nameserver 10.0.2.3
+zikriyon@ZIKOS:~$ ifconfig eth0 10.0.2.15 255.255.255.0
+ifconfig: eth0 = 10.0.2.15 (up)
+zikriyon@ZIKOS:~$ nslookup example.com
+Name: example.com
+Address: 104.20.23.154
+Name: example.com
+Address: 172.66.147.243
+zikriyon@ZIKOS:~$ nslookup google.com 10.0.2.3
+Name: google.com
+Address: 192.178.211.102
+Name: google.com
+Address: 192.178.211.138
+Name: google.com
+Address: 192.178.211.101
+Name: google.com
+Address: 192.178.211.139
+Name: google.com
+Address: 192.178.211.100
+Name: google.com
+Address: 192.178.211.113
+zikriyon@ZIKOS:~$ zikfetch
+
+   ______ _ _    _          ____   ___  ____  
+  |__  /_(_) | _(_)_ __ _  _/ __ \ / _ \/ ___| 
+    / /| | | |/ / | '__| || \ | | | | | \___ \ 
+   / /_| | |   <| | |  | || | |_| | |_| |___) |
+  /____|_|_|_|\_\_|_|   \_, |\___/ \___/|____/ 
+                         |__/                  
+
+  OS:      ZikriyonOS 1.15.0 (ZIKOS kernel)
+  Kernel:  7.3.11-ZIKOS x86_64
+  Shell:   zik-sh (Rust, no_std, static, no BusyBox)
+  Uptime: 0h 0m 0s
+  MemTotal:         460264 kB
+  MemAvailable:     436588 kB
+  Host:    ZIKOS
+
+zikriyon@ZIKOS:~$ poweroff
+ZikriyonOS: powering off...
+[   16.910511] reboot: Power down
