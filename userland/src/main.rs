@@ -199,7 +199,7 @@ fn banner() {
     put("\n");
     put(BANNER_ART);
     put("\n");
-    out!("  ZikriyonOS 4.2.0  —  Kernel: ZIKOS\n");
+    out!("  ZikriyonOS 4.3.0  —  Kernel: ZIKOS\n");
     out!("  Linux {} {} {}\n", cstr(&u.release), cstr(&u.machine), cstr(&u.sysname));
     out!("  PID 1: zik-init (Rust, static, no BusyBox)\n");
     put("  Type 'help' for the built-in commands.\n\n");
@@ -345,6 +345,14 @@ pub extern "C" fn zik_start() -> ! {
     banner();
     run_rc();
     shell::boot_persist();
+    // optional GUI autostart: `gui on` writes /etc/autogui
+    {
+        let fd = unsafe { openat(b"/etc/autogui\0".as_ptr(), O_RDONLY, 0) };
+        if fd >= 0 {
+            unsafe { close(fd) };
+            shell::run("gui");
+        }
+    }
 
     let mut line = [0u8; 1024];
     let mut eof_count = 0u32;

@@ -1,0 +1,6 @@
+# ZikriyonOS v4.3.0 — launcher + files window test (QEMU -vga std 1280x800)
+# gui -> sendkey f1 (launcher) -> screendump -> sendkey down down -> sendkey ret (Files)
+#     -> screendump (files window focused, listing of /etc) -> sendkey esc -> poweroff
+# screenshots: docs/zikd-launcher-v4.3.0.png, docs/zikd-files-v4.3.0.png
+
+ 

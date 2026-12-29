@@ -28,10 +28,11 @@ struct Win {
     body: &'static str,
 }
 
-static mut WINS: [Win; 3] = [
+static mut WINS: [Win; 4] = [
     Win { x: 150, y: 150, w: 470, h: 250, title: "zik-sh — terminal", body: "" },
     Win { x: 620, y: 210, w: 400, h: 200, title: "zos", body: "hello    1.0  installed\nsysinfo  1.0  installed\nmotd     1.0  -\nzikcalc  1.0  -" },
     Win { x: 400, y: 470, w: 380, h: 170, title: "system", body: "kernel  7.3.11-ZIKOS\nshell   zik-sh\nserver  ZikD\nwm      ZikWM (Noor)" },
+    Win { x: 880, y: 470, w: 320, h: 190, title: "files — /etc", body: "" },
 ];
 static mut FOCUS: usize = 0;
 static mut KFD: isize = -1;
@@ -46,6 +47,97 @@ static mut TERM_INLEN: usize = 0;
 static mut TERM_LINES: [[u8; 58]; 8] = [[0; 58]; 8];
 static mut TERM_LEN: [usize; 8] = [0; 8];
 static mut TERM_N: usize = 0;
+static mut LAUNCHER: bool = false;
+static mut LAUNCH_SEL: usize = 0;
+static mut FILE_LINES: [[u8; 58]; 8] = [[0; 58]; 8];
+static mut FILE_LEN: [usize; 8] = [0; 8];
+static mut FILE_N: usize = 0;
+const LAUNCH_ITEMS: [&str; 5] = ["Terminal", "zos", "Files", "System", "Quit"];
+
+/// Read a directory and keep the first 8 names for the files window.
+unsafe fn files_load(dir: &str) {
+    let mut pb = PathBuf::from(dir);
+    let fd = openat(pb.as_ptr(), O_RDONLY | O_DIRECTORY, 0);
+    if fd < 0 {
+        return;
+    }
+    let mut buf = [0u8; 4096];
+    FILE_N = 0;
+    loop {
+        let n = getdents64(fd, buf.as_mut_ptr(), buf.len());
+        if n <= 0 {
+            break;
+        }
+        let mut off = 0usize;
+        while off < n as usize && FILE_N < 8 {
+            let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
+            let name_ptr = &buf[off + 19..off + reclen];
+            let mut nl = 0;
+            while nl < name_ptr.len() && name_ptr[nl] != 0 {
+                nl += 1;
+            }
+            if let Ok(name) = core::str::from_utf8(&name_ptr[..nl]) {
+                if name != "." && name != ".." {
+                    let m = if name.len() > 57 { 57 } else { name.len() };
+                    FILE_LINES[FILE_N][..m].copy_from_slice(&name.as_bytes()[..m]);
+                    FILE_LEN[FILE_N] = m;
+                    FILE_N += 1;
+                }
+            }
+            off += reclen;
+        }
+    }
+    close(fd);
+}
+
+unsafe fn draw_files_body(w: &Win) {
+    let mut ly = w.y + 42;
+    let mut i = 0usize;
+    while i < FILE_N {
+        if let Ok(t) = core::str::from_utf8(&FILE_LINES[i][..FILE_LEN[i]]) {
+            fb_text(w.x + 12, ly, t, 1, TEXT.0, TEXT.1, TEXT.2);
+        }
+        ly += 14;
+        i += 1;
+    }
+}
+
+/// The launcher overlay (opens from the Z emblem or F1).
+unsafe fn draw_launcher() {
+    let px = 72u32;
+    let py = 90u32;
+    let pw = 240u32;
+    let ph = 5 * 30 + 18;
+    fb_rect(px + 5, py + 6, pw, ph, 4, 4, 10);
+    fb_rect(px, py, pw, ph, 22, 20, 46);
+    fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
+    fb_text(px + 10, py + 8, "ZikriyonOS — apps", 1, AMBER.0, AMBER.1, AMBER.2);
+    let mut i = 0usize;
+    while i < 5 {
+        let iy = py + 26 + i as u32 * 30;
+        if i == LAUNCH_SEL {
+            fb_rect(px + 6, iy - 4, pw - 12, 26, 44, 38, 88);
+        }
+        fb_text(px + 16, iy + 4, LAUNCH_ITEMS[i], 1, TEXT.0, TEXT.1, TEXT.2);
+        i += 1;
+    }
+}
+
+unsafe fn launch_choose() {
+    match LAUNCH_SEL {
+        0 => FOCUS = 0,
+        1 => FOCUS = 1,
+        2 => {
+            files_load("/etc");
+            FOCUS = 3;
+        }
+        3 => FOCUS = 2,
+        _ => {
+            QUIT = true;
+        }
+    }
+    LAUNCHER = false;
+}
 
 /// evdev keycode -> character (US layout, lowercase + digits + common punctuation)
 fn key_char(code: u16) -> Option<u8> {
@@ -160,9 +252,9 @@ unsafe fn draw_desktop() {
     fb_rect(4, 10, 54, 54, 28, 24, 60);
     fb_text(14, 24, "Z", 4, AMBER.0, AMBER.1, AMBER.2);
     // rail items: one per window
-    let items = [">", "#", "*"];
+    let items = [">", "#", "*", "~"];
     let mut i = 0usize;
-    while i < 3 {
+    while i < 4 {
         let iy = 90 + i as u32 * 62;
         let active = i == FOCUS;
         if active {
@@ -220,6 +312,12 @@ unsafe fn draw_window(w: &Win, focused: bool) {
         fb_put(w.x + w.w - cut + k, w.y + k, bcol.0, bcol.1, bcol.2);
         k += 1;
     }
+    // files window: directory listing
+    if w.title.starts_with("files") {
+        draw_files_body(w);
+        fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
+        return;
+    }
     // terminal window draws its own live content
     if w.title == "zik-sh — terminal" {
         draw_term_body(w);
@@ -248,7 +346,7 @@ unsafe fn draw_window(w: &Win, focused: bool) {
 unsafe fn draw_all() {
     draw_desktop();
     let mut i = 0usize;
-    while i < 3 {
+    while i < 4 {
         if i != FOCUS {
             let w = &WINS[i];
             draw_window(w, false);
@@ -259,6 +357,9 @@ unsafe fn draw_all() {
     draw_window(w, true);
     // status line (bottom-left)
     fb_text(72, FB_H - 18, "ZikD  ZikWM (Noor)   Tab: focus   arrows: move   mouse: drag   type in terminal   q/Esc: quit", 1, DIM.0, DIM.1, DIM.2);
+    if LAUNCHER {
+        draw_launcher();
+    }
     // mouse cursor: small amber arrow (7x11)
     let cx = CUR_X;
     let cy = CUR_Y;
@@ -361,7 +462,7 @@ pub fn gui_run() {
         FOCUS = 0;
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
-        term_push("ZikriyonOS 4.2.0 — ZikD terminal");
+        term_push("ZikriyonOS 4.3.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -398,6 +499,24 @@ pub fn gui_run() {
                     if etype != 1 || value != 1 {
                         continue;
                     }
+                    if LAUNCHER {
+                        match code {
+                            103 => LAUNCH_SEL = (LAUNCH_SEL + 4) % 5,
+                            108 => LAUNCH_SEL = (LAUNCH_SEL + 1) % 5,
+                            28 => launch_choose(),
+                            1 => LAUNCHER = false,
+                            _ => {}
+                        }
+                        draw_all();
+                        continue;
+                    }
+                    if code == 59 {
+                        // F1: toggle the launcher
+                        LAUNCHER = true;
+                        LAUNCH_SEL = 0;
+                        draw_all();
+                        continue;
+                    }
                     let focused_term = WINS[FOCUS].title == "zik-sh — terminal";
                     match code {
                         1 | 16 => {
@@ -407,7 +526,7 @@ pub fn gui_run() {
                                 return;
                             }
                         }
-                        15 => FOCUS = (FOCUS + 1) % 3,
+                        15 => FOCUS = (FOCUS + 1) % 4,
                         103 => {
                             if WINS[FOCUS].y >= 20 {
                                 WINS[FOCUS].y -= 20;
@@ -480,11 +599,27 @@ pub fn gui_run() {
                         }
                         draw_all();
                     } else if etype == 1 && code == 272 {
+                        if value == 1 && CUR_X < 62 && CUR_Y < 64 {
+                            // the Z emblem: toggle the launcher
+                            LAUNCHER = !LAUNCHER;
+                            LAUNCH_SEL = 0;
+                            draw_all();
+                            continue;
+                        }
+                        if value == 1 && LAUNCHER && CUR_X >= 72 && CUR_X < 312 && CUR_Y >= 116 && CUR_Y < 116 + 150 {
+                            let sel = ((CUR_Y - 116) / 30) as usize;
+                            if sel < 5 {
+                                LAUNCH_SEL = sel;
+                                launch_choose();
+                            }
+                            draw_all();
+                            continue;
+                        }
                         if value == 1 {
                             // press: focus the window under the cursor; start drag on its title bar
                             let mut hit: i32 = -1;
                             let mut i = 0usize;
-                            while i < 3 {
+                            while i < 4 {
                                 let w = &WINS[i];
                                 if CUR_X >= w.x && CUR_X < w.x + w.w && CUR_Y >= w.y && CUR_Y < w.y + w.h {
                                     hit = i as i32;

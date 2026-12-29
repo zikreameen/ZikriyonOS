@@ -1058,7 +1058,7 @@ fn cmd_help() {
     out!("  ziktest           run the built-in self test suite (PASS/FAIL summary)\n");
     out!("  zos list|search|info|install|installed|remove   package manager (/zos/repo)\n");
     out!("  fb info|clear|rect|text|logo|gui   framebuffer graphics (/dev/fb0)\n");
-    out!("  gui               start the ZikD display server (ZikWM, Noor design)\n");
+    out!("  gui [on|off]      start the ZikD display server (ZikWM, Noor); on = autostart at boot\n");
     out!("  zikfetch          show ZikriyonOS system info\n");
     out!("  ls -R [dir]       recursive directory listing\n");
     out!("  find PATTERN [DIR]  find files by name (glob * and ?)\n");
@@ -3916,7 +3916,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 4.2.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 4.3.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -6227,9 +6227,23 @@ fn run_simple(line: &str) {
         "zos" => cmd_zos(arg, arg2),
         "fb" => cmd_fb(arg, arg2, arg3, arg4, arg5, arg6, arg7, arg8, line),
         "gui" => {
-            out!("ZikD: display server starting (ZikWM / Noor) — Tab focus, arrows move, q/Esc quit\n");
-            crate::wm::gui_run();
-            out!("ZikD: display server stopped\n");
+            if arg == Some("on") {
+                let fd = unsafe { openat(b"/etc/autogui\0".as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644) };
+                if fd >= 0 {
+                    unsafe { close(fd) };
+                    out!("gui: autostart ON — ZikD starts at boot (/etc/autogui)\n");
+                } else {
+                    out!("gui: cannot write /etc/autogui\n");
+                    set_status(1);
+                }
+            } else if arg == Some("off") {
+                unsafe { unlink(b"/etc/autogui\0".as_ptr()) };
+                out!("gui: autostart OFF\n");
+            } else {
+                out!("ZikD: display server starting (ZikWM / Noor) — Tab focus, arrows move, q/Esc quit\n");
+                crate::wm::gui_run();
+                out!("ZikD: display server stopped\n");
+            }
         }
         "zikfetch" => cmd_zikfetch(),
         "find" => cmd_find(arg, arg2),
