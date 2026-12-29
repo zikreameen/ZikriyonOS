@@ -389,6 +389,18 @@ unalias greet
 
 Defaults come from `/etc/zikrc`: `set OS ZikriyonOS`, `set VERSION 1.13.0`, `alias ll=ls -l`.
 
+## 5.13 v1.14.0 — networking (netinfo, ifconfig, ping)
+
+```
+netinfo                                # interfaces: state, mtu, mac (/sys/class/net)
+ifconfig eth0 10.0.2.15 255.255.255.0  # set IPv4 + netmask, bring the link up
+ping 10.0.2.2 3                        # ICMP echo (raw socket; kernel does ARP/routing)
+```
+
+VirtualBox NAT and QEMU user-mode network both use 10.0.2.0/24 with gateway 10.0.2.2, so
+`ifconfig eth0 10.0.2.15 255.255.255.0` works in both. The NIC must exist in the VM
+(Settings → Network → Adapter 1, NAT; in QEMU: `-nic user,model=virtio-net-pci`).
+
 ## 6. Troubleshooting
 
 | Symptom | Fix |

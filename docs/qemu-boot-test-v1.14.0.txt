@@ -1,0 +1,46 @@
+# ZikriyonOS v1.14.0 — ISO boot in QEMU (BIOS) with a virtio-net NIC
+# qemu-system-x86_64 -cdrom ZikriyonOS-v1.14.0.iso -boot d -m 512M -nographic -nic user,model=virtio-net-pci
+# Tests: netinfo, ifconfig, ifconfig eth0 10.0.2.15 255.255.255.0, ping 10.0.2.2, ping 10.0.2.3
+
+Booting `ZikriyonOS 1.14.0 (ZIKOS kernel 7.3.11)'
+
+
+ ______ _         _                    ___  ____
+|__  (_) | ___ __(_)_   _  ___  _ __  / _ \/ ___|
+  / /| | |/ / '__| | | | |/ _ \| '_ \| | | \___ \
+ / /_| |   <| |  | | |_| | (_) | | | | |_| |___) |
+/____|_|_|\_\_|  |_|\__, |\___/|_| |_|\___/|____/
+                    |___/
+
+  ZikriyonOS 1.14.0  —  Kernel: ZIKOS
+  Linux 7.3.11-ZIKOS x86_64 Linux
+  PID 1: zik-init (Rust, static, no BusyBox)
+  Type 'help' for the built-in commands.
+
+ZikriyonOS 1.14.0 — ZIKOS kernel ready. Type 'help' for the built-in commands.
+keymap: spacehold = 180 ms
+keymap: space + c = copy
+keymap: space + x = cut
+keymap: space + v = paste
+zikriyon@ZIKOS:~$ netinfo
+eth0     state down     mtu 1500  mac 52:54:00:12:34:56
+lo       state down     mtu 65536 mac 00:00:00:00:00:00
+zikriyon@ZIKOS:~$ ifconfig
+eth0     state down     mtu 1500  mac 52:54:00:12:34:56
+lo       state down     mtu 65536 mac 00:00:00:00:00:00
+zikriyon@ZIKOS:~$ ifconfig eth0 10.0.2.15 255.255.255.0
+ifconfig: eth0 = 10.0.2.15 (up)
+zikriyon@ZIKOS:~$ ping 10.0.2.2 3
+PING 10.0.2.2: 40 bytes of data
+60 bytes from 10.0.2.2: icmp_seq=1 time=8 ms
+60 bytes from 10.0.2.2: icmp_seq=2 time=1 ms
+60 bytes from 10.0.2.2: icmp_seq=3 time=0 ms
+--- 10.0.2.2 ping statistics --- 3 sent, 3 received
+zikriyon@ZIKOS:~$ ping 10.0.2.3 2
+PING 10.0.2.3: 40 bytes of data
+60 bytes from 10.0.2.3: icmp_seq=1 time=1 ms
+60 bytes from 10.0.2.3: icmp_seq=2 time=0 ms
+--- 10.0.2.3 ping statistics --- 2 sent, 2 received
+zikriyon@ZIKOS:~$ poweroff
+ZikriyonOS: powering off...
+[   12.674470] reboot: Power down

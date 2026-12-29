@@ -848,6 +848,9 @@ fn cmd_help() {
     out!("  cmd1 | cmd2       pipe: feed the output to grep/head/tail/wc/cat (up to 4 stages)\n");
     out!("  set NAME VALUE    set a shell variable; use $NAME in commands (set = list)\n");
     out!("  alias NAME=CMD    define an alias (alias = list, unalias NAME)\n");
+    out!("  netinfo           list network interfaces (/sys/class/net)\n");
+    out!("  ifconfig DEV IP [MASK]  configure IPv4 on an interface and bring it up\n");
+    out!("  ping IP [COUNT]   ICMP echo (raw socket; kernel does ARP/routing)\n");
     out!("  sleep SECONDS     pause for a number of seconds\n");
     out!("  Keys: Tab completes, Up/Down history, Ctrl+C cancel, Ctrl+L clear, Ctrl+U erase line\n");
     out!("  Keymap: tap Space = space; hold Space (>= 180 ms) + C/X/V = copy/cut/paste (keymap ...)\n");
@@ -2611,6 +2614,287 @@ fn halt() -> ! {
 
 // ---------- dispatcher ----------
 
+// ---------- v1.14.0: networking — netinfo, ifconfig, ping ----------
+
+/// Parse "a.b.c.d" into 4 bytes.
+fn parse_ip(s: &str) -> Option<[u8; 4]> {
+    let mut out = [0u8; 4];
+    let mut i = 0usize;
+    let mut cur: u32 = 0;
+    let mut digits = 0;
+    for c in s.bytes() {
+        if c == b'.' {
+            if i >= 3 || digits == 0 || cur > 255 {
+                return None;
+            }
+            out[i] = cur as u8;
+            i += 1;
+            cur = 0;
+            digits = 0;
+        } else if c.is_ascii_digit() {
+            cur = cur * 10 + (c - b'0') as u32;
+            digits += 1;
+            if cur > 255 {
+                return None;
+            }
+        } else {
+            return None;
+        }
+    }
+    if i != 3 || digits == 0 || cur > 255 {
+        return None;
+    }
+    out[3] = cur as u8;
+    Some(out)
+}
+
+fn fmt_ip(ip: &[u8; 4]) -> ([u8; 16], usize) {
+    // no format! in no_std for &str building: build manually
+    let mut b = [0u8; 16];
+    let mut n = 0usize;
+    for (k, part) in ip.iter().enumerate() {
+        let mut v = *part;
+        if v >= 100 {
+            b[n] = b'0' + v / 100;
+            n += 1;
+            v %= 100;
+        }
+        if v >= 10 || *part >= 100 {
+            b[n] = b'0' + v / 10;
+            n += 1;
+            v %= 10;
+        }
+        b[n] = b'0' + v;
+        n += 1;
+        if k < 3 {
+            b[n] = b'.';
+            n += 1;
+        }
+    }
+    (b, n)
+}
+
+fn ip_str(ip: &[u8; 4]) -> &'static str {
+    let (b, n) = fmt_ip(ip);
+    // leak into a static via a small static buffer
+    static mut IPBUF: [u8; 16] = [0; 16];
+    unsafe {
+        IPBUF[..n].copy_from_slice(&b[..n]);
+        core::str::from_utf8(&IPBUF[..n]).unwrap_or("?")
+    }
+}
+
+fn inet_checksum(data: &[u8]) -> u16 {
+    let mut sum = 0u32;
+    let mut i = 0usize;
+    while i + 1 < data.len() {
+        sum += ((data[i] as u32) << 8) | (data[i + 1] as u32);
+        i += 2;
+    }
+    if i < data.len() {
+        sum += (data[i] as u32) << 8;
+    }
+    while sum >> 16 != 0 {
+        sum = (sum & 0xffff) + (sum >> 16);
+    }
+    !(sum as u16)
+}
+
+/// `netinfo` — list interfaces from /sys/class/net (MAC, state, MTU).
+fn cmd_netinfo() {
+    let dir = PathBuf::from("/sys/class/net");
+    let mut any = false;
+    glob_each(&dir, "*", |name| {
+        any = true;
+        let mut p = PathBuf::from("/sys/class/net/");
+        p.push(name);
+        p.push("/address");
+        let mut b = [0u8; 64];
+        let n = read_file(p.as_str(), &mut b);
+        let mac = if n > 0 {
+            core::str::from_utf8(&b[..n as usize]).unwrap_or("").trim()
+        } else {
+            "?"
+        };
+        let mut p2 = PathBuf::from("/sys/class/net/");
+        p2.push(name);
+        p2.push("/operstate");
+        let mut b2 = [0u8; 32];
+        let n2 = read_file(p2.as_str(), &mut b2);
+        let st = if n2 > 0 {
+            core::str::from_utf8(&b2[..n2 as usize]).unwrap_or("").trim()
+        } else {
+            "?"
+        };
+        let mut p3 = PathBuf::from("/sys/class/net/");
+        p3.push(name);
+        p3.push("/mtu");
+        let mut b3 = [0u8; 16];
+        let n3 = read_file(p3.as_str(), &mut b3);
+        let mtu = if n3 > 0 {
+            core::str::from_utf8(&b3[..n3 as usize]).unwrap_or("").trim()
+        } else {
+            "?"
+        };
+        out!("{:<8} state {:<8} mtu {:<5} mac {}\n", name, st, mtu, mac);
+    });
+    if !any {
+        out!("netinfo: no interfaces in /sys/class/net (is a NIC present?)\n");
+    }
+}
+
+/// Build an ifreq (40 bytes) for an ioctl on interface DEV.
+fn ifreq_make(dev: &str, addr: Option<[u8; 4]>) -> [u8; 40] {
+    let mut r = [0u8; 40];
+    let b = dev.as_bytes();
+    let n = if b.len() > 15 { 15 } else { b.len() };
+    r[..n].copy_from_slice(&b[..n]);
+    if let Some(ip) = addr {
+        r[16] = 2; // AF_INET
+        r[17] = 0;
+        r[20..24].copy_from_slice(&ip);
+    }
+    r
+}
+
+/// `ifconfig DEV IP [NETMASK]` — configure IPv4 on an interface via ioctl,
+/// then bring it up (IFF_UP). `ifconfig` alone shows netinfo.
+fn cmd_ifconfig(dev: Option<&str>, ip: Option<&str>, mask: Option<&str>) {
+    let dev = match dev {
+        Some(d) => d,
+        None => {
+            cmd_netinfo();
+            return;
+        }
+    };
+    let ipb = match ip.and_then(parse_ip) {
+        Some(v) => v,
+        None => {
+            out!("usage: ifconfig DEV IP [NETMASK]   (e.g. ifconfig eth0 10.0.2.15 255.255.255.0)\n");
+            return;
+        }
+    };
+    let fd = unsafe { socket(2, 2, 0) }; // AF_INET, SOCK_DGRAM
+    if fd < 0 {
+        out!("ifconfig: socket failed: error {}\n", -fd);
+        return;
+    }
+    let mut r = ifreq_make(dev, Some(ipb));
+    let rc = unsafe { ioctl(fd, 0x8916, r.as_mut_ptr() as usize) }; // SIOCSIFADDR
+    if rc < 0 {
+        out!("ifconfig: SIOCSIFADDR {} failed: error {}\n", dev, -rc);
+    }
+    if let Some(m) = mask {
+        if let Some(mb) = parse_ip(m) {
+            let mut rm = ifreq_make(dev, Some(mb));
+            let rc = unsafe { ioctl(fd, 0x891c, rm.as_mut_ptr() as usize) }; // SIOCSIFNETMASK
+            if rc < 0 {
+                out!("ifconfig: SIOCSIFNETMASK failed: error {}\n", -rc);
+            }
+        }
+    }
+    // flags: get, set IFF_UP | IFF_RUNNING, put
+    let mut rf = ifreq_make(dev, None);
+    if unsafe { ioctl(fd, 0x8913, rf.as_mut_ptr() as usize) } == 0 {
+        // ifr_flags is a short at offset 16
+        let mut flags = u16::from_le_bytes([rf[16], rf[17]]);
+        flags |= 0x1 | 0x40; // IFF_UP | IFF_RUNNING
+        let fb = flags.to_le_bytes();
+        rf[16] = fb[0];
+        rf[17] = fb[1];
+        let rc = unsafe { ioctl(fd, 0x8914, rf.as_mut_ptr() as usize) }; // SIOCSIFFLAGS
+        if rc < 0 {
+            out!("ifconfig: SIOCSIFFLAGS failed: error {}\n", -rc);
+        }
+    }
+    unsafe {
+        close(fd);
+    }
+    out!("ifconfig: {} = {} (up)\n", dev, ip_str(&ipb));
+}
+
+/// `ping IP [count]` — ICMP echo through an AF_INET raw socket (kernel does ARP/routing).
+fn cmd_ping(arg: Option<&str>, arg2: Option<&str>) {
+    let ip = match arg.and_then(parse_ip) {
+        Some(v) => v,
+        None => {
+            out!("usage: ping IP [COUNT]   (e.g. ping 10.0.2.2)\n");
+            return;
+        }
+    };
+    let count: u32 = arg2.and_then(|s| s.parse().ok()).unwrap_or(3);
+    let fd = unsafe { socket(2, 3, 1) }; // AF_INET, SOCK_RAW, IPPROTO_ICMP
+    if fd < 0 {
+        out!("ping: raw socket failed: error {}\n", -fd);
+        return;
+    }
+    let mut sa = [0u8; 16];
+    sa[0] = 2; // AF_INET
+    sa[4..8].copy_from_slice(&ip);
+    out!("PING {}: {} bytes of data\n", ip_str(&ip), 40);
+    let mut ok = 0u32;
+    let mut seq = 0u32;
+    while seq < count {
+        seq += 1;
+        let mut pkt = [0u8; 40];
+        pkt[0] = 8; // echo request
+        pkt[1] = 0;
+        pkt[4] = 0x12;
+        pkt[5] = 0x34; // id
+        pkt[6] = (seq >> 8) as u8;
+        pkt[7] = seq as u8;
+        let payload = b"ZIKOS";
+        let mut k = 0;
+        while k < payload.len() {
+            pkt[8 + k] = payload[k];
+            k += 1;
+        }
+        let ck = inet_checksum(&pkt);
+        pkt[2] = (ck >> 8) as u8;
+        pkt[3] = ck as u8;
+        let t0 = unsafe { mono_ms() };
+        let r = unsafe { sendto(fd, pkt.as_ptr(), pkt.len(), 0, sa.as_ptr(), 16) };
+        if r < 0 {
+            out!("ping: sendto failed: error {}\n", -r);
+            break;
+        }
+        // wait up to 2 s for a reply
+        let mut pf = [PollFd { fd: fd as i32, events: 1, revents: 0 }];
+        let pr = unsafe { poll(pf.as_mut_ptr(), 1, 2000) };
+        if pr <= 0 || pf[0].revents & 1 == 0 {
+            out!("ping: seq={} timeout\n", seq);
+            continue;
+        }
+        let mut buf = [0u8; 256];
+        let mut from = [0u8; 16];
+        let mut flen = 16usize;
+        let n = unsafe { recvfrom(fd, buf.as_mut_ptr(), buf.len(), 0, from.as_mut_ptr(), &mut flen) };
+        if n < 28 {
+            out!("ping: short reply ({} bytes)\n", n);
+            continue;
+        }
+        let ihl = ((buf[0] & 0x0f) as usize) * 4;
+        if ihl + 8 > n as usize {
+            out!("ping: bad IP header\n");
+            continue;
+        }
+        if buf[ihl] == 0 && buf[ihl + 1] == 0 {
+            // echo reply
+            let rtt = unsafe { mono_ms() }.saturating_sub(t0);
+            let mut rip = [0u8; 4];
+            rip.copy_from_slice(&buf[12..16]);
+            out!("{} bytes from {}: icmp_seq={} time={} ms\n", n, ip_str(&rip), seq, rtt);
+            ok += 1;
+        } else {
+            out!("ping: unexpected ICMP type {}\n", buf[ihl]);
+        }
+    }
+    unsafe {
+        close(fd);
+    }
+    out!("--- {} ping statistics --- {} sent, {} received\n", ip_str(&ip), count, ok);
+}
+
 // ---------- v1.13.0: shell variables ($NAME) and aliases ----------
 
 const VAR_MAX: usize = 16;
@@ -3084,6 +3368,9 @@ fn run_simple(line: &str) {
         "grep" => cmd_grep(arg, arg2),
         "sleep" => cmd_sleep(arg),
         "keymap" => cmd_keymap(arg, arg2),
+        "netinfo" => cmd_netinfo(),
+        "ifconfig" => cmd_ifconfig(arg, arg2, arg3),
+        "ping" => cmd_ping(arg, arg2),
         "set" => {
             let rest = line.strip_prefix("set").unwrap_or("").trim();
             cmd_set_line(rest)

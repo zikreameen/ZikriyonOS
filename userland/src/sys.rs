@@ -76,6 +76,10 @@ pub const SYS_CLOCK_SETTIME: usize = 227;
 pub const SYS_STATFS: usize = 137;
 pub const SYS_NEWFSTATAT: usize = 262;
 pub const SYS_IOCTL: usize = 16;
+pub const SYS_SOCKET: usize = 41;
+pub const SYS_SENDTO: usize = 44;
+pub const SYS_RECVFROM: usize = 45;
+pub const SYS_BIND: usize = 49;
 pub const SYS_CHMOD: usize = 90;
 pub const SYS_PWRITE64: usize = 18;
 pub const SYS_RENAME: usize = 82;
@@ -223,6 +227,36 @@ pub unsafe fn pwrite64(fd: isize, buf: *const u8, len: usize, off: u64) -> isize
 
 pub unsafe fn rename(old: *const u8, new: *const u8) -> isize {
     syscall2(SYS_RENAME, old as usize, new as usize)
+}
+
+pub unsafe fn socket(domain: i32, ty: i32, proto: i32) -> isize {
+    syscall3(SYS_SOCKET, domain as usize, ty as usize, proto as usize)
+}
+
+pub unsafe fn sendto(
+    fd: isize,
+    buf: *const u8,
+    len: usize,
+    flags: i32,
+    addr: *const u8,
+    alen: usize,
+) -> isize {
+    syscall6(SYS_SENDTO, fd as usize, buf as usize, len, flags as usize, addr as usize, alen)
+}
+
+pub unsafe fn recvfrom(
+    fd: isize,
+    buf: *mut u8,
+    len: usize,
+    flags: i32,
+    addr: *mut u8,
+    alen: *mut usize,
+) -> isize {
+    syscall6(SYS_RECVFROM, fd as usize, buf as usize, len, flags as usize, addr as usize, alen as usize)
+}
+
+pub unsafe fn bind(fd: isize, addr: *const u8, alen: usize) -> isize {
+    syscall3(SYS_BIND, fd as usize, addr as usize, alen)
 }
 
 pub unsafe fn ioctl(fd: isize, req: usize, arg: usize) -> isize {
