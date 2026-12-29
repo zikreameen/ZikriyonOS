@@ -119,6 +119,29 @@ You should see the ZikriyonOS banner and the `zikriyon@ZIKOS:~$` prompt, with no
    (`\bzImage` via EFI shell or `efibootmgr`).
 4. Serial console (115200 8N1) shows the same banner/prompt when `console=ttyS0` is in the command line.
 
+## Verified build (this release)
+
+| Item | Value |
+|---|---|
+| Kernel | Linux 7.3.11 LTS (`7.3.y`), `uname -r` → `7.3.11-ZIKOS` |
+| `bzImage` | 21,181,440 bytes (20.2 MB) |
+| `initramfs.cpio.gz` | 10,303 bytes (10.1 KB) |
+| `zik-init` (static ELF) | 29,176 bytes, statically linked, stripped |
+| QEMU test | booted to `zikriyon@ZIKOS:~$` prompt, no kernel panic |
+
+Full QEMU boot transcript: [`docs/qemu-boot-test.txt`](docs/qemu-boot-test.txt)
+
+```
+zikriyon@ZIKOS:~$ uname
+Linux (none) 7.3.11-ZIKOS #1 SMP PREEMPT_DYNAMIC ... x86_64
+zikriyon@ZIKOS:~$ ls /
+bin/  tmp/  init  sys/  proc/  etc/  root/  dev/
+zikriyon@ZIKOS:~$ cat /etc/os-release
+NAME="ZikriyonOS"
+ID=zikriyonos
+PRETTY_NAME="ZikriyonOS (ZIKOS Kernel)"
+```
+
 ## Notes
 
 - The Rust userland is `#![no_std]` and calls the kernel through raw `syscall`
