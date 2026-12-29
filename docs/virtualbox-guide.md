@@ -218,6 +218,29 @@ Common causes on Windows 11 and the fix for each:
 How to read the real reason: VirtualBox Manager → select **ZikriyonOS** → right-click →
 **Show Log** (or `%USERPROFILE%\.VirtualBox\VMs\ZikriyonOS\Logs\VBox.log`), the last
 20 lines carry the `VERR_...` code.
+### Still "Aborted" after turning Hyper-V off?
+
+Turning Hyper-V off in Windows Features is not enough by itself:
+
+1. **Reboot** (full restart). Then force it off for good in an admin PowerShell:
+   `bcdedit /set hypervisorlaunchtype off` → reboot.
+2. **Core isolation → Memory integrity** is a separate switch (Windows Security → Device
+   security). Turn it **Off** and reboot — it keeps VT-x locked even with Hyper-V off.
+3. Check the VirtualBox version (Help → About): use **7.1.x**. 6.x / 7.0.x abort on
+   Windows 11 24H2.
+4. BIOS: **Intel Virtualization Technology (VT-x) = Enabled** (HP EliteBook: F10 at boot →
+   Security / System Options → Virtualization Technology).
+5. Verify in PowerShell: `systeminfo | findstr /i "Hyper-V"` — it must NOT say
+   "A hypervisor has been detected".
+6. Look at the exact message: when the VM aborts, VirtualBox shows a dialog
+   ("Failed to open a session for the virtual machine ZikriyonOS" + a `VERR_...` code).
+   The code names the cause: `VERR_VMX_NO_VMX` = VT-x still not free;
+   "terminated unexpectedly during startup with exit code 1 (0x1)" = hardening
+   (`VBoxHardening.log`, usually antivirus); `VERR_NEM_NOT_AVAILABLE` = Hyper-V
+   leftovers.
+7. Try starting it from a command prompt to see the error:
+   `"C:\Program Files\Oracle\VirtualBox\VBoxManage.exe" startvm ZikriyonOS`
+
 
 ### Recommended VM settings (a clean first run)
 
