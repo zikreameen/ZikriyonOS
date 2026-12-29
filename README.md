@@ -9,7 +9,7 @@ A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** ker
 - **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
 
 ```
-  ZikriyonOS 1.2.2  —  Kernel: ZIKOS
+  ZikriyonOS 1.2.3  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
   PID 1: zik-init (Rust, static, no BusyBox)
 ```
@@ -42,6 +42,7 @@ docs/
   qemu-boot-test-v1.2.0.txt    # v1.2.0 boot transcript (lsblk + uptime added)
   qemu-boot-test-v1.2.1.txt    # v1.2.1 ISO boot via the Safe Console (nomodeset) GRUB entry
   qemu-boot-test-v1.2.2.txt    # v1.2.2 ISO boot (single-archive initramfs with /dev nodes)
+  qemu-boot-test-v1.2.3.txt    # v1.2.3 ISO boot (early _start marker + early_diag line)
   virtualbox-guide.md          # VirtualBox runbook (BIOS + UEFI, VMSVGA/VBoxSVGA)
 README.md
 .gitignore
@@ -123,6 +124,14 @@ Runbook: [`docs/virtualbox-guide.md`](docs/virtualbox-guide.md) — VM settings
 (4 vCPU, 2048–4096 MB RAM, VMSVGA/VBoxSVGA, Enable EFI toggle), BIOS vs UEFI test,
 serial log capture and troubleshooting.
 
+**v1.2.3 — early PID 1 markers + hold loop:** `_start` writes
+`zik-init: _start reached (PID 1)` with a raw `write(2)` before any Rust code, then
+`early_diag()` writes `zik-init: PID 1 entered, …` to stdout, stderr, `/dev/console` and
+`/dev/ttyS0`. A console failure or panic now sleeps forever (hold loop) instead of
+calling `reboot(RB_HALT_SYSTEM)` — no more `reboot: System halted`. `CONFIG_DEBUG_WX`
+and `CONFIG_SECURITY_SELINUX` are off (the `CPA detected W^X violation` warning and
+`SELinux: Initializing.` are gone); `CONFIG_STRICT_KERNEL_RWX` stays on.
+
 **v1.2.2 — PID 1 diagnostics:** `zik-init` now mounts /dev, /proc, /sys and reports any
 failure with its error code, creates `/dev/console` and `/dev/null` itself if devtmpfs
 did not, attaches fd 0/1/2 to `/dev/console`, and on a failed console read prints the
@@ -166,22 +175,31 @@ You should see the ZikriyonOS banner and the `zikriyon@ZIKOS:~$` prompt, with no
    (`\bzImage` via EFI shell or `efibootmgr`).
 4. Serial console (115200 8N1) shows the same banner/prompt when `console=ttyS0` is in the command line.
 
-## Verified build (v1.2.2)
+## Verified build (v1.2.3)
 
 | Item | Value |
 |---|---|
-| Kernel | Linux 7.3.11 LTS (`7.3.y`), `uname -r` → `7.3.11-ZIKOS` (build #3, unchanged) |
-| `bzImage` | 21,349,376 bytes (20.4 MB) — same kernel as v1.2.0/v1.2.1 |
-| `initramfs.cpio.gz` | 64,858 bytes — one cpio archive: /init, /bin/zik-sh, /etc/os-release, /dev/console, /dev/null |
-| `ZikriyonOS-v1.2.2.iso` | 27,129,856 bytes (25.9 MB) — BIOS + UEFI, Safe Console GRUB entries |
+| Kernel | Linux 7.3.11 LTS (`7.3.y`), `uname -r` → `7.3.11-ZIKOS` (build #4, `DEBUG_WX=n`, `SELINUX=n`) |
+| `bzImage` | 21,197,824 bytes (20.2 MB) |
+| `initramfs.cpio.gz` | 65,432 bytes — one cpio archive: /init, /bin/zik-sh, /etc/os-release, /dev/console, /dev/null |
+| `ZikriyonOS-v1.2.3.iso` | 26,978,304 bytes (25.7 MB) — BIOS + UEFI, Safe Console GRUB entries |
 | `zik-init` (static ELF) | 62,016 bytes, statically linked, stripped |
-| QEMU test | ISO boots via default entry and Safe Console / nomodeset → `zikriyon@ZIKOS:~$`, no initramfs warning, no panic |
+| QEMU test | ISO boots via default entry and Safe Console / nomodeset → `zikriyon@ZIKOS:~$`; early markers printed once, no SELinux / W^X lines, no panic |
 
-Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.2.txt`](docs/qemu-boot-test-v1.2.2.txt)
-(v1.2.1: [`docs/qemu-boot-test-v1.2.1.txt`](docs/qemu-boot-test-v1.2.1.txt),
+Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.3.txt`](docs/qemu-boot-test-v1.2.3.txt)
+(v1.2.2: [`docs/qemu-boot-test-v1.2.2.txt`](docs/qemu-boot-test-v1.2.2.txt),
+ v1.2.1: [`docs/qemu-boot-test-v1.2.1.txt`](docs/qemu-boot-test-v1.2.1.txt),
  v1.2.0: [`docs/qemu-boot-test-v1.2.0.txt`](docs/qemu-boot-test-v1.2.0.txt),
  v1.1.0: [`docs/qemu-boot-test-v1.1.0.txt`](docs/qemu-boot-test-v1.1.0.txt),
  v1.0.0: [`docs/qemu-boot-test.txt`](docs/qemu-boot-test.txt))
+
+```
+zik-init: _start reached (PID 1)                    <- asm _start, raw write(2)
+zik-init: PID 1 entered, mounting /proc /sys /dev   <- early_diag(), stdout+stderr+console+ttyS0
+  ZikriyonOS 1.2.3  —  Kernel: ZIKOS
+  Linux 7.3.11-ZIKOS x86_64
+zikriyon@ZIKOS:~$
+```
 
 ## Notes
 

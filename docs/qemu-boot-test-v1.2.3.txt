@@ -1,0 +1,25 @@
+# ZikriyonOS v1.2.3 — ISO boot in QEMU (BIOS, default GRUB entry)
+# qemu-system-x86_64 -cdrom ZikriyonOS-v1.2.3.iso -boot d -m 512M -nographic
+# kernel 7.3.11-ZIKOS #4: CONFIG_DEBUG_WX=n, CONFIG_SECURITY_SELINUX=n
+# zik-init: asm _start write marker + early_diag() line, then banner and prompt
+
+zik-init: _start reached (PID 1)
+zik-init: PID 1 entered, mounting /proc /sys /dev
+
+  ______ _ _    _          ____   ___  ____  
+ |__  /_(_) | _(_)_ __ _  _/ __ \ / _ \/ ___| 
+   / /| | | |/ / | '__| || \ | | | | | \___ \ 
+  / /_| | |   <| | |  | || | |_| | |_| |___) |
+ /____|_|_|_|\_\_|_|   \_, |\___/ \___/|____/ 
+                        |__/                  
+
+  ZikriyonOS 1.2.3  —  Kernel: ZIKOS
+  Linux 7.3.11-ZIKOS x86_64 Linux
+  PID 1: zik-init (Rust, static, no BusyBox)
+  Type 'help' for the built-in commands.
+
+zikriyon@ZIKOS:~$ uname
+unameLinux ZIKOS 7.3.11-ZIKOS #4 SMP PREEMPT_DYNAMIC Tue Dec 29 09:26:11 UTC 2026 x86_64
+zikriyon@ZIKOS:~$ poweroff
+poweroffZikriyonOS: powering off...
+[    3.901169] reboot: Power down

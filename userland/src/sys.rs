@@ -69,6 +69,7 @@ pub const SYS_REBOOT: usize = 169;
 pub const SYS_NANOSLEEP: usize = 35;
 pub const SYS_MKNODAT: usize = 259;
 pub const SYS_DUP2: usize = 33;
+pub const SYS_FSTAT: usize = 5;
 pub const SYS_EXIT_GROUP: usize = 231;
 pub const SYS_SYNC: usize = 162;
 pub const SYS_GETPID: usize = 39;
@@ -157,6 +158,20 @@ pub unsafe fn sleep_ms(ms: u64) {
 
 pub unsafe fn mknodat(path: *const u8, mode: usize, dev: usize) -> isize {
     syscall6(SYS_MKNODAT, AT_FDCWD as usize, path as usize, mode, dev, 0, 0)
+}
+
+pub unsafe fn fstat(fd: isize, buf: *mut u8) -> isize {
+    syscall2(SYS_FSTAT, fd as usize, buf as usize)
+}
+
+/// st_rdev of an open fd (offset 40 in x86_64 struct stat), or 0 on error.
+/// Used to avoid printing the same diagnostic twice on the same console device.
+pub unsafe fn fd_rdev(fd: isize) -> u64 {
+    let mut st = [0u8; 144];
+    if fstat(fd, st.as_mut_ptr()) < 0 {
+        return 0;
+    }
+    u64::from_le_bytes([st[40], st[41], st[42], st[43], st[44], st[45], st[46], st[47]])
 }
 
 pub unsafe fn dup2(oldfd: isize, newfd: isize) -> isize {

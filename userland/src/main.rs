@@ -82,17 +82,20 @@ pub fn diag_code(prefix: &str, code: isize) {
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
-    diag("\nZikriyonOS: zik-init (PID 1) panicked — halting. See the messages above.\n");
-    halt_forever();
+    diag("\nZikriyonOS: zik-init (PID 1) panicked — holding here. See the messages above.\n");
+    hold_forever();
 }
 
-fn halt_forever() -> ! {
-    unsafe {
-        sync();
-        reboot(RB_HALT_SYSTEM);
-    }
+/// PID 1 must never return and must not ask the kernel to halt: that only prints
+/// "reboot: System halted" and the screen scrolls away. Print the reason once, then
+/// sleep forever so the message stays readable (and the serial log keeps it).
+fn hold_forever() -> ! {
+    diag("ZikriyonOS: zik-init (PID 1) is holding — the machine is idle, not rebooted.\n");
+    diag("ZikriyonOS: check the zik-init lines above for the errno; try the GRUB 'Safe Console / nomodeset' entry.\n");
     loop {
-        unsafe { core::arch::asm!("hlt", options(nomem, nostack)) };
+        unsafe {
+            sleep_ms(1000);
+        }
     }
 }
 
@@ -171,7 +174,7 @@ fn banner() {
     put(" /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     put("                        |__/                  \n");
     put("\n");
-    out!("  ZikriyonOS 1.2.2  —  Kernel: ZIKOS\n");
+    out!("  ZikriyonOS 1.2.3  —  Kernel: ZIKOS\n");
     out!("  Linux {} {} {}\n", cstr(&u.release), cstr(&u.machine), cstr(&u.sysname));
     out!("  PID 1: zik-init (Rust, static, no BusyBox)\n");
     put("  Type 'help' for the built-in commands.\n\n");
@@ -180,18 +183,56 @@ fn banner() {
 // The kernel enters _start with RSP 16-byte aligned (argc at [rsp]); the SysV C ABI
 // expects RSP % 16 == 8 on function entry. Align the stack and call zik_start so
 // every call inside (SSE movaps included) is correctly aligned.
+const START_MSG: &str = "zik-init: _start reached (PID 1)\n";
+// compile-time guard: the asm literal below must stay the same length as START_MSG
+const _: [(); 33] = [(); START_MSG.len()];
+
 core::arch::global_asm!(
     ".section .text.start, \"ax\"",
     ".globl _start",
     "_start:",
     "xor ebp, ebp",
     "and rsp, -16",
+    // First instructions of PID 1: a raw write(2) marker on fd 1 and fd 2, before any
+    // Rust code, heap, MM or mount logic runs. If this line never appears the kernel
+    // did not reach /init at all.
+    "lea rsi, [rip + zik_start_msg]",
+    "mov edx, 33",
+    "mov edi, 1",
+    "mov eax, 1",
+    "syscall",
     "call zik_start",
     "ud2",
+    ".section .rodata",
+    "zik_start_msg:",
+    ".ascii \"zik-init: _start reached (PID 1)\n\"",
+    "zik_start_msg_end:",
 );
+
+/// Very first Rust code: say we are alive on every console we can reach
+/// (stdout/stderr, /dev/console and the serial console /dev/ttyS0).
+fn early_diag() {
+    let msg = b"zik-init: PID 1 entered, mounting /proc /sys /dev\n";
+    unsafe {
+        write(1, msg.as_ptr(), msg.len());
+        // also reach /dev/console and the serial console /dev/ttyS0 — but skip a device
+        // that is already fd 1 (same st_rdev) so the line is not printed twice
+        let seen = fd_rdev(1);
+        for p in [b"/dev/console\0".as_ptr(), b"/dev/ttyS0\0".as_ptr()] {
+            let fd = openat(p, O_WRONLY, 0);
+            if fd >= 0 {
+                if fd_rdev(fd) != seen {
+                    write(fd, msg.as_ptr(), msg.len());
+                }
+                close(fd);
+            }
+        }
+    }
+}
 
 #[no_mangle]
 pub extern "C" fn zik_start() -> ! {
+    early_diag();
     mount_all();
     ensure_dev_nodes();
     let cfd = attach_console();
@@ -235,11 +276,11 @@ pub extern "C" fn zik_start() -> ! {
         }
     }
 
-    // PID 1 must never return/exit silently: say why, wait so it can be read, then halt.
-    diag("ZikriyonOS: zik-init (PID 1) exiting — halting. Reason: the console could not be read.\n");
+    // PID 1 must never return/exit silently: say why, then hold (sleep) so it stays readable.
+    diag("ZikriyonOS: zik-init (PID 1) leaving the shell loop. Reason: the console could not be read.\n");
     diag("ZikriyonOS: check the GRUB entry (use 'Safe Console / nomodeset' in VirtualBox) and the serial log.\n");
     unsafe {
         sleep_ms(2000);
     }
-    halt_forever();
+    hold_forever();
 }
