@@ -42,6 +42,13 @@ static mut KFD: isize = -1;
 static mut MFD: isize = -1;
 static mut CUR_X: u32 = 640;
 static mut CUR_Y: u32 = 400;
+static mut ORDER: [usize; 5] = [1, 2, 3, 4, 0];
+static mut MAXED: [bool; 5] = [false; 5];
+static mut SAVE_RECT: [(u32, u32, u32, u32); 5] = [(0, 0, 0, 0); 5];
+static mut RESIZE: i32 = -1;
+static mut RESIZE_DX: i32 = 0;
+static mut RESIZE_DY: i32 = 0;
+static mut BACK: *mut u8 = core::ptr::null_mut();
 static mut DRAG: i32 = -1;
 static mut DRAG_DX: i32 = 0;
 static mut DRAG_DY: i32 = 0;
@@ -319,7 +326,7 @@ unsafe fn settings_build() {
     push("gui autostart: ", &mut n);
     push(if on { "on" } else { "off" }, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 5.0.0", &mut n);
+    push("version: ZikriyonOS 5.1.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -636,20 +643,66 @@ unsafe fn draw_window(idx: usize, focused: bool) {
     fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
 }
 
-unsafe fn draw_all() {
-    draw_desktop();
+/// Move window IDX to the top of the z-order and focus it.
+unsafe fn raise_window(idx: usize) {
+    let mut out = [0usize; 5];
+    let mut k = 0usize;
     let mut i = 0usize;
     while i < 5 {
-        if i != FOCUS && !CLOSED[i] {
-            draw_window(i, false);
+        if ORDER[i] != idx {
+            out[k] = ORDER[i];
+            k += 1;
         }
         i += 1;
     }
-    if !CLOSED[FOCUS] {
-        draw_window(FOCUS, true);
+    out[4] = idx;
+    ORDER = out;
+    FOCUS = idx;
+}
+
+/// Toggle maximise for window IDX (fills the area right of the rail).
+unsafe fn toggle_max(idx: usize) {
+    if MAXED[idx] {
+        let (x, y, w, h) = SAVE_RECT[idx];
+        WINS[idx].x = x;
+        WINS[idx].y = y;
+        WINS[idx].w = w;
+        WINS[idx].h = h;
+        MAXED[idx] = false;
+    } else {
+        SAVE_RECT[idx] = (WINS[idx].x, WINS[idx].y, WINS[idx].w, WINS[idx].h);
+        WINS[idx].x = 62;
+        WINS[idx].y = 0;
+        WINS[idx].w = FB_W - 62;
+        WINS[idx].h = FB_H;
+        MAXED[idx] = true;
+        MINI[idx] = false;
+    }
+}
+
+unsafe fn draw_all() {
+    // draw into the back buffer (no flicker), then blit
+    if BACK.is_null() {
+        let p = mmap(0, FB_LEN, 3, 0x22, -1, 0); // PROT_READ|WRITE, MAP_PRIVATE|ANONYMOUS
+        if p > 0 {
+            BACK = p as *mut u8;
+        }
+    }
+    if !BACK.is_null() {
+        crate::fb::FB_TARGET = BACK;
+    }
+    draw_desktop();
+    // windows in z-order (bottom -> top); the focused one last
+    let mut i = 0usize;
+    while i < 5 {
+        let idx = ORDER[i];
+        if !CLOSED[idx] {
+            draw_window(idx, idx == FOCUS);
+        }
+        i += 1;
     }
     // status line (bottom-left)
-    fb_text(72, FB_H - 18, "ZikD  ZikWM (Noor)   Tab: focus   arrows: move   mouse: drag   type in terminal   q/Esc: quit", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(72, FB_H - 18, "ZikD  ZikWM (Noor)   Tab: focus  F1: apps  F4: close  F5: maximise  drag/corner: move/resize  Esc: quit", 1, DIM.0, DIM.1, DIM.2);
     if LAUNCHER {
         draw_launcher();
     }
@@ -672,6 +725,12 @@ unsafe fn draw_all() {
         }
         r += 1;
     }
+    // blit the back buffer to the framebuffer
+    if !BACK.is_null() {
+        core::ptr::copy_nonoverlapping(BACK, crate::fb::FB, FB_LEN);
+        crate::fb::FB_TARGET = core::ptr::null_mut();
+    }
+
 }
 
 fn evdev_open() -> isize {
@@ -762,7 +821,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 5.0.0 — ZikD terminal");
+        term_push("ZikriyonOS 5.1.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -836,6 +895,13 @@ pub fn gui_run() {
                         draw_all();
                         continue;
                     }
+                    if code == 63 {
+                        // F5: toggle maximise for the focused window
+                        toggle_max(FOCUS);
+                        raise_window(FOCUS);
+                        draw_all();
+                        continue;
+                    }
                     if code == 62 {
                         // F4: close the focused window (focus moves to the next visible one)
                         CLOSED[FOCUS] = true;
@@ -899,7 +965,7 @@ pub fn gui_run() {
                                     break;
                                 }
                             }
-                            FOCUS = nf;
+                            raise_window(nf);
                         }
                         103 => {
                             if WINS[FOCUS].y >= 20 {
@@ -971,6 +1037,13 @@ pub fn gui_run() {
                             w.x = if nx < 62 { 62 } else if nx + w.w as i32 > FB_W as i32 { FB_W - w.w } else { nx as u32 };
                             w.y = if ny < 0 { 0 } else if ny + w.h as i32 > FB_H as i32 { FB_H - w.h } else { ny as u32 };
                         }
+                        if RESIZE >= 0 {
+                            let w = &mut WINS[RESIZE as usize];
+                            let nw = CUR_X as i32 - w.x as i32 - RESIZE_DX;
+                            let nh = CUR_Y as i32 - w.y as i32 - RESIZE_DY;
+                            w.w = if nw < 200 { 200 } else if w.x + nw as u32 > FB_W { FB_W - w.x } else { nw as u32 };
+                            w.h = if nh < 120 { 120 } else if w.y + nh as u32 > FB_H { FB_H - w.y } else { nh as u32 };
+                        }
                         draw_all();
                     } else if etype == 1 && code == 273 {
                         // right click: desktop context menu
@@ -1029,10 +1102,17 @@ pub fn gui_run() {
                             if hit >= 0 {
                                 let hi = hit as usize;
                                 let w = &WINS[hi];
-                                // window buttons: close (x) and minimise (—) in the title bar
+                                // window buttons: close (x), minimise (—), maximise (□)
                                 let bx = w.x + w.w - 16 - 22;
                                 let mx = bx - 20;
+                                let zx = mx - 20;
                                 if CUR_Y >= w.y + 8 && CUR_Y < w.y + 22 {
+                                    if CUR_X >= zx && CUR_X < zx + 14 {
+                                        toggle_max(hi);
+                                        raise_window(hi);
+                                        draw_all();
+                                        continue;
+                                    }
                                     if CUR_X >= bx && CUR_X < bx + 14 {
                                         CLOSED[hi] = true;
                                         MINI[hi] = false;
@@ -1061,7 +1141,18 @@ pub fn gui_run() {
                                         continue;
                                     }
                                 }
-                                FOCUS = hi;
+                                // bottom-right corner: resize handle (16x16)
+                                if !MINI[hi] && CUR_X + 16 >= w.x + w.w && CUR_X <= w.x + w.w + 2
+                                    && CUR_Y + 16 >= w.y + w.h && CUR_Y <= w.y + w.h + 2
+                                {
+                                    raise_window(hi);
+                                    RESIZE = hit;
+                                    RESIZE_DX = CUR_X as i32 - (w.x + w.w) as i32;
+                                    RESIZE_DY = CUR_Y as i32 - (w.y + w.h) as i32;
+                                    draw_all();
+                                    continue;
+                                }
+                                raise_window(hi);
                                 if CUR_Y >= w.y && CUR_Y < w.y + 30 && !MINI[hi] {
                                     DRAG = hit;
                                     DRAG_DX = CUR_X as i32 - w.x as i32;
@@ -1071,6 +1162,7 @@ pub fn gui_run() {
                             draw_all();
                         } else if value == 0 {
                             DRAG = -1;
+                            RESIZE = -1;
                         }
                     }
                 }

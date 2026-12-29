@@ -1,0 +1,6 @@
+# ZikriyonOS v5.1.0 — window management: maximise (F5), z-order, resize, double buffer
+# gui -> screendump (5 windows, z-order) -> F5 (maximise the focused terminal) -> screendump
+#     -> F5 (restore) -> click the zos title (raise to top) -> screendump -> tab, esc -> poweroff
+# screenshots: docs/zikd-maximise-v5.1.0.png, docs/zikd-zorder-v5.1.0.png
+
+E

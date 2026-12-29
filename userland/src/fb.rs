@@ -57,6 +57,8 @@ pub const FONT8X8: [u8; 95 * 8] = [
 ];
 
 pub static mut FB: *mut u8 = core::ptr::null_mut();
+/// When set, fb_put draws into this buffer (double buffering) instead of FB.
+pub static mut FB_TARGET: *mut u8 = core::ptr::null_mut();
 pub static mut FB_W: u32 = 0;
 pub static mut FB_H: u32 = 0;
 pub static mut FB_BPP: u32 = 0;
@@ -113,7 +115,8 @@ pub unsafe fn fb_put(x: u32, y: u32, r: u8, g: u8, b: u8) {
     if off + bpp as usize > FB_LEN {
         return;
     }
-    let p = FB.add(off);
+    let base = if FB_TARGET.is_null() { FB } else { FB_TARGET };
+    let p = base.add(off);
     if bpp == 4 {
         *p = b;
         *p.add(1) = g;
