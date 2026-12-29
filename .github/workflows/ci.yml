@@ -15,17 +15,17 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-unknown-linux-musl
 
-      - name: Build zik-init for x86_64-unknown-linux-musl
+      # The crate is #![no_std] and links with -nostdlib -static, so the target
+      # triple does not matter: no libc, no crt, no interpreter in the output.
+      - name: Build zik-init (no_std, static)
         working-directory: userland
-        run: cargo build --release --target x86_64-unknown-linux-musl
+        run: cargo build --release
 
       - name: Verify static ELF (no interpreter, no libc)
         working-directory: userland
         run: |
-          BIN=target/x86_64-unknown-linux-musl/release/zik-init
+          BIN=target/release/zik-init
           ls -l "$BIN"
           file "$BIN"
           file "$BIN" | grep -q "statically linked"
