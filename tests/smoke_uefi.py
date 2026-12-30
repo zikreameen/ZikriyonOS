@@ -79,9 +79,18 @@ def main() -> int:
                     return
                 buf += d
 
-    end = time.time() + 180
+    end = time.time() + 60
     while time.time() < end and PROMPT not in buf:
         drain(0.2)
+    if PROMPT not in buf:
+        # the default GRUB entry boots the ZikD desktop; 'q' on the console closes it
+        try:
+            os.write(master, b"q\n")
+        except Exception:
+            pass
+        end = time.time() + 120
+        while time.time() < end and PROMPT not in buf:
+            drain(0.2)
     if PROMPT not in buf:
         print("smoke_uefi: FAIL — no shell prompt after UEFI boot")
         proc.kill()
