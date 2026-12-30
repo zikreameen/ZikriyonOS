@@ -10,14 +10,14 @@ use crate::fb::*;
 use crate::shell::PathBuf;
 use crate::sys::*;
 
-const BG_TOP: (u8, u8, u8) = (14, 12, 28);
-const BG_BOT: (u8, u8, u8) = (6, 6, 14);
-const AMBER: (u8, u8, u8) = (245, 179, 66);
-const INDIGO: (u8, u8, u8) = (96, 108, 255);
+const BG_TOP: (u8, u8, u8) = (18, 14, 46);
+const BG_BOT: (u8, u8, u8) = (8, 6, 22);
+const AMBER: (u8, u8, u8) = (139, 108, 255); // Cosmic: violet accent
+const INDIGO: (u8, u8, u8) = (72, 148, 255); // Cosmic: electric blue
 const TEXT: (u8, u8, u8) = (232, 232, 244);
 const DIM: (u8, u8, u8) = (130, 132, 160);
-const WIN_BG: (u8, u8, u8) = (20, 20, 36);
-const WIN_TITLE: (u8, u8, u8) = (30, 30, 56);
+const WIN_BG: (u8, u8, u8) = (20, 18, 44);
+const WIN_TITLE: (u8, u8, u8) = (34, 26, 74);
 
 struct Win {
     x: u32,
@@ -49,8 +49,8 @@ static mut CALC_RES: [u8; 40] = [0; 40];
 static mut CALC_RLEN: usize = 0;
 static mut WP: usize = 0;
 const WP_NAMES: [&str; 3] = ["Noor", "Qamar", "Sahar"];
-const WP_TOP: [(u8, u8, u8); 3] = [(14, 12, 28), (6, 26, 32), (40, 20, 24)];
-const WP_BOT: [(u8, u8, u8); 3] = [(6, 6, 14), (3, 12, 16), (12, 8, 10)];
+const WP_TOP: [(u8, u8, u8); 3] = [(22, 16, 56), (6, 26, 46), (44, 18, 48)];
+const WP_BOT: [(u8, u8, u8); 3] = [(8, 6, 22), (3, 10, 18), (12, 8, 16)];
 const TZ_LIST: [&str; 5] = ["+05:30", "+00:00", "+03:00", "+09:00", "-05:00"];
 static mut FOCUS: usize = 0;
 static mut KFD: isize = -1;
@@ -382,7 +382,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 6.0.5", &mut n);
+    push("version: ZikriyonOS 7.0.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -869,6 +869,117 @@ unsafe fn draw_desktop() {
     fb_rect(px, 37, pw, 1, AMBER.0, AMBER.1, AMBER.2);
     fb_text(px + 16, 20, clock, 1, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 70, 20, date, 1, DIM.0, DIM.1, DIM.2);
+    draw_widgets(clock, date);
+}
+
+/// Cosmic Edition desktop widgets (right side): clock card + system card.
+unsafe fn draw_widgets(clock: &str, date: &str) {
+    let cw = 236u32;
+    let cx = FB_W.saturating_sub(cw + 24);
+    // --- clock + date card ---
+    fb_rect(cx + 4, 24, cw, 92, 4, 4, 14);
+    fb_rect(cx, 20, cw, 92, 26, 20, 62);
+    fb_rect(cx, 20, cw, 2, AMBER.0, AMBER.1, AMBER.2);
+    fb_text(cx + 16, 34, clock, 3, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(cx + 16, 82, date, 1, DIM.0, DIM.1, DIM.2);
+    fb_text(cx + 120, 82, "ZikriyonOS", 1, AMBER.0, AMBER.1, AMBER.2);
+    // --- system card: RAM %, load, uptime ---
+    let sy = 124u32;
+    fb_rect(cx + 4, sy + 4, cw, 104, 4, 4, 14);
+    fb_rect(cx, sy, cw, 104, 26, 20, 62);
+    fb_rect(cx, sy, cw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
+    let mut mb = [0u8; 512];
+    let mut mem_pct = 0u32;
+    let n = crate::shell::read_file("/proc/meminfo", &mut mb);
+    if n > 0 {
+        let t = core::str::from_utf8(&mb[..n as usize]).unwrap_or("");
+        let mut total = 0u64;
+        let mut avail = 0u64;
+        for line in t.split('\n') {
+            if line.starts_with("MemTotal:") {
+                total = parse_kb(line);
+            } else if line.starts_with("MemAvailable:") {
+                avail = parse_kb(line);
+            }
+        }
+        if total > 0 {
+            mem_pct = ((total - avail) * 100 / total) as u32;
+        }
+    }
+    let mut lb = [0u8; 128];
+    let mut load_x10 = 0u32;
+    let n2 = crate::shell::read_file("/proc/loadavg", &mut lb);
+    if n2 > 0 {
+        let t = core::str::from_utf8(&lb[..n2 as usize]).unwrap_or("");
+        let mut v = 0u32;
+        let mut frac = 0u32;
+        let mut seen_dot = false;
+        for c in t.bytes() {
+            if c == b' ' {
+                break;
+            }
+            if c == b'.' {
+                seen_dot = true;
+                continue;
+            }
+            if c >= b'0' && c <= b'9' {
+                if !seen_dot {
+                    v = v * 10 + (c - b'0') as u32;
+                } else if frac == 0 {
+                    frac = (c - b'0') as u32;
+                }
+            }
+        }
+        load_x10 = v * 10 + frac;
+    }
+    let mut ub = [0u8; 64];
+    let mut up_min = 0u32;
+    let n3 = crate::shell::read_file("/proc/uptime", &mut ub);
+    if n3 > 0 {
+        let t = core::str::from_utf8(&ub[..n3 as usize]).unwrap_or("");
+        let mut secs = 0u32;
+        for c in t.bytes() {
+            if c == b'.' || c == b' ' {
+                break;
+            }
+            if c >= b'0' && c <= b'9' {
+                secs = secs * 10 + (c - b'0') as u32;
+            }
+        }
+        up_min = secs / 60;
+    }
+    fb_text(cx + 14, sy + 12, "SYSTEM", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(cx + 14, sy + 30, "RAM", 1, TEXT.0, TEXT.1, TEXT.2);
+    draw_bar(cx + 60, sy + 32, 130, 8, mem_pct);
+    fb_text(cx + 14, sy + 52, "LOAD", 1, TEXT.0, TEXT.1, TEXT.2);
+    draw_bar(cx + 60, sy + 54, 130, 8, if load_x10 > 100 { 100 } else { load_x10 });
+    let mut tb2 = [0u8; 24];
+    tb2[0] = b'0' + (up_min / 60 / 10) as u8;
+    tb2[1] = b'0' + ((up_min / 60) % 10) as u8;
+    tb2[2] = b'h';
+    tb2[3] = b' ';
+    tb2[4] = b'0' + ((up_min % 60) / 10) as u8;
+    tb2[5] = b'0' + ((up_min % 60) % 10) as u8;
+    tb2[6] = b'm';
+    fb_text(cx + 14, sy + 76, "UPTIME", 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(cx + 90, sy + 76, core::str::from_utf8(&tb2[..7]).unwrap_or("0h 00m"), 1, DIM.0, DIM.1, DIM.2);
+}
+
+fn parse_kb(line: &str) -> u64 {
+    let mut v = 0u64;
+    for c in line.bytes() {
+        if c >= b'0' && c <= b'9' {
+            v = v * 10 + (c - b'0') as u64;
+        }
+    }
+    v
+}
+
+/// Horizontal progress bar (0..=100).
+unsafe fn draw_bar(x: u32, y: u32, w: u32, h: u32, pct: u32) {
+    fb_rect(x, y, w, h, 40, 34, 80);
+    let fill = w * (if pct > 100 { 100 } else { pct }) / 100;
+    fb_rect(x, y, fill, h, AMBER.0, AMBER.1, AMBER.2);
 }
 
 /// Angular window frame: cut top-right corner, amber title tab, focus border.
@@ -1339,7 +1450,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 6.0.5 — ZikD terminal");
+        term_push("ZikriyonOS 7.0.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
