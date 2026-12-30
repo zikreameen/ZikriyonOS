@@ -10,7 +10,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-6.0.1}"
+VERSION="${1:-6.0.2}"
 KERNEL="$ROOT/build/linux/arch/x86/boot/bzImage"
 INITRD="$ROOT/initramfs/initramfs.cpio.gz"
 ISO="$ROOT/build/ZikriyonOS-v${VERSION}.iso"
@@ -69,7 +69,15 @@ menuentry "ZikriyonOS ${VERSION} (Safe Console / nomodeset)" {
 # (BIOS) or GOP (UEFI); nomodeset keeps the DRM drivers off, so vesafb/efifb owns
 # /dev/fb0 -> ZikD (gui) works in VirtualBox too.
 menuentry "ZikriyonOS ${VERSION} (VirtualBox / safe graphics 1280x800)" {
-    set gfxpayload=1280x800x32
+    set gfxpayload=1280x800x32,1024x768x32,800x600x32
+    linux /boot/bzImage console=ttyS0,115200 console=tty0 nomodeset quiet
+    initrd /boot/initramfs.cpio.gz
+}
+
+# VirtualBox ka VBE mode list har version me 1280x800 nahi rakhta — 1024x768 pakka
+# hota hai. Agar upar wali entry se /dev/fb0 na mile to ye entry chuno.
+menuentry "ZikriyonOS ${VERSION} (VirtualBox / safe graphics 1024x768)" {
+    set gfxpayload=1024x768x32,800x600x32
     linux /boot/bzImage console=ttyS0,115200 console=tty0 nomodeset quiet
     initrd /boot/initramfs.cpio.gz
 }
