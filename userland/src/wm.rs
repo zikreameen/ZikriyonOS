@@ -297,6 +297,40 @@ unsafe fn ov_choose() {
     draw_all();
 }
 
+/// Bottom dock (Cosmic): emblem (launcher), pinned apps, clock.
+unsafe fn draw_dock() {
+    let dh = 44u32;
+    let dy = FB_H - dh;
+    fb_rect(0, dy, FB_W, dh, 18, 14, 44);
+    fb_rect(0, dy, FB_W, 1, INDIGO.0, INDIGO.1, INDIGO.2);
+    // emblem -> launcher
+    fb_rect(10, dy + 5, 36, 34, 30, 24, 70);
+    fb_text(22, dy + 14, "Z", 2, AMBER.0, AMBER.1, AMBER.2);
+    // pinned apps: terminal, files, settings, store
+    let pinned: [usize; 4] = [0, 3, 4, 99];
+    let labels = ["T", "F", "S", "!"];
+    let mut i = 0usize;
+    while i < 4 {
+        let bx = 60 + i as u32 * 46;
+        let active = i < 3 && FOCUS == pinned[i];
+        fb_rect(bx, dy + 5, 36, 34, if active { 52 } else { 26 }, if active { 40 } else { 20 }, if active { 110 } else { 60 });
+        fb_text(bx + 14, dy + 14, labels[i], 1, if active { 255 } else { TEXT.0 }, if active { 255 } else { TEXT.1 }, if active { 255 } else { TEXT.2 });
+        i += 1;
+    }
+    // clock on the right
+    let t = realtime_secs();
+    let secs = t.rem_euclid(86400);
+    let hh = ((secs / 3600) as u32 + 5) % 24;
+    let mm = ((secs % 3600) / 60) as u32;
+    let mut cb = [0u8; 8];
+    cb[0] = b'0' + (hh / 10) as u8;
+    cb[1] = b'0' + (hh % 10) as u8;
+    cb[2] = b':';
+    cb[3] = b'0' + (mm / 10) as u8;
+    cb[4] = b'0' + (mm % 10) as u8;
+    fb_text(FB_W - 70, dy + 16, core::str::from_utf8(&cb[..5]).unwrap_or("--:--"), 1, TEXT.0, TEXT.1, TEXT.2);
+}
+
 unsafe fn draw_bell_btn() {
     let bx = FB_W.saturating_sub(110);
     fb_rect(bx, 10, 44, 28, 30, 24, 70);
@@ -316,7 +350,7 @@ unsafe fn draw_notif() {
     fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
     let (mem_pct, _load, up_min) = sys_stats();
     let mut n1 = [0u8; 32];
-    let a = b"ZikriyonOS 7.8.0 - boot complete";
+    let a = b"ZikriyonOS 7.9.0 - boot complete";
     n1[..a.len()].copy_from_slice(a);
     let mut n2 = [0u8; 32];
     n2[..16].copy_from_slice(b"RAM used: ");
@@ -510,7 +544,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 7.8.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 7.9.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -742,7 +776,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 7.8.0", &mut n);
+    push("version: ZikriyonOS 7.9.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1600,6 +1634,7 @@ unsafe fn draw_all() {
     }
     draw_qs_btn();
     draw_bell_btn();
+    draw_dock();
     if QS {
         draw_qs();
     }
@@ -1899,7 +1934,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 7.8.0 — ZikD terminal");
+        term_push("ZikriyonOS 7.9.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -2397,6 +2432,21 @@ pub fn gui_run() {
                             // the Z emblem: toggle the launcher
                             LAUNCHER = !LAUNCHER;
                             LAUNCH_SEL = 0;
+                            draw_all();
+                            continue;
+                        }
+                        if value == 1 && CUR_Y >= FB_H.saturating_sub(44) {
+                            // bottom dock
+                            if CUR_X < 50 {
+                                LAUNCHER = !LAUNCHER;
+                                LAUNCH_SEL = 0;
+                            } else if CUR_X < 200 {
+                                let slot = ((CUR_X - 60) / 46) as usize;
+                                if slot == 0 { CLOSED[0] = false; MINI[0] = false; FOCUS = 0; raise_window(0); }
+                                else if slot == 1 { CLOSED[3] = false; MINI[3] = false; FOCUS = 3; raise_window(3); }
+                                else if slot == 2 { CLOSED[4] = false; MINI[4] = false; FOCUS = 4; raise_window(4); }
+                                else if slot == 3 { STORE = !STORE; STORE_SEL = 0; }
+                            }
                             draw_all();
                             continue;
                         }
