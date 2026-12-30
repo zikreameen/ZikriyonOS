@@ -133,6 +133,63 @@ pub unsafe fn fb_put(x: u32, y: u32, r: u8, g: u8, b: u8) {
     }
 }
 
+/// Blit a tightly packed B, G, R, X source through the active framebuffer target.
+/// Packed 32-bpp output is copied directly; other supported modes use fb_put, which
+/// handles conversion, scanline padding, and framebuffer-length bounds.
+pub unsafe fn fb_blit_bgrx(src: *const u8, width: u32, height: u32) -> bool {
+    if src.is_null() || width == 0 || height == 0 || width > FB_W || height > FB_H {
+        return false;
+    }
+    if FB_BPP != 16 && FB_BPP != 24 && FB_BPP != 32 {
+        return false;
+    }
+
+    let Some(src_stride) = (width as usize).checked_mul(4) else {
+        return false;
+    };
+    let Some(src_len) = src_stride.checked_mul(height as usize) else {
+        return false;
+    };
+    let bytes_per_pixel = (FB_BPP / 8) as usize;
+    let Some(row_bytes) = (width as usize).checked_mul(bytes_per_pixel) else {
+        return false;
+    };
+    if (FB_STRIDE as usize) < row_bytes {
+        return false;
+    }
+    let Some(last_row) = (height as usize - 1).checked_mul(FB_STRIDE as usize) else {
+        return false;
+    };
+    let Some(required_len) = last_row.checked_add(row_bytes) else {
+        return false;
+    };
+    if required_len > FB_LEN {
+        return false;
+    }
+
+    let dst = if FB_TARGET.is_null() { FB } else { FB_TARGET };
+    if dst.is_null() {
+        return false;
+    }
+
+    if FB_BPP == 32 && FB_W == width && FB_STRIDE as usize == src_stride && FB_LEN >= src_len {
+        core::ptr::copy_nonoverlapping(src, dst, src_len);
+        return true;
+    }
+
+    let mut y = 0u32;
+    while y < height {
+        let mut x = 0u32;
+        while x < width {
+            let pixel = src.add(y as usize * src_stride + x as usize * 4);
+            fb_put(x, y, *pixel.add(2), *pixel.add(1), *pixel);
+            x += 1;
+        }
+        y += 1;
+    }
+    true
+}
+
 pub unsafe fn fb_fill(r: u8, g: u8, b: u8) {
     let mut y = 0;
     while y < FB_H {
