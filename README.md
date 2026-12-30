@@ -9,7 +9,7 @@ A minimal, bootable, from-scratch x86_64 operating system with the **ZIKOS** ker
 - **Target hardware:** refurbished x86_64 mini-PCs (HP T630, Dell Wyse 5070), laptops and desktops
 
 ```
-  ZikriyonOS 6.0.4  —  Kernel: ZIKOS
+  ZikriyonOS 6.0.5  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
   PID 1: zik-init (Rust, static, no BusyBox)
 ```
@@ -220,6 +220,9 @@ Other new built-ins read `/proc` and the kernel ring buffer directly:
 Runbook: [`docs/virtualbox-guide.md`](docs/virtualbox-guide.md) — VM settings
 (4 vCPU, 2048–4096 MB RAM, VMSVGA/VBoxSVGA, Enable EFI toggle), BIOS vs UEFI test,
 serial log capture and troubleshooting.
+
+**v6.0.5 — touchscreen support:** ZikD absolute pointer (`EV_ABS` + `BTN_TOUCH`), touch
+laptops pe tap/drag; poll keyboard + mouse + touch.
 
 **v6.0.4 — boot splash + clean desktop + F12 shortcuts:** boot pe logo splash (progress bar),
 desktop pe sirf terminal window khula (baaki launcher se), F12 shortcut overlay,
@@ -490,7 +493,7 @@ Full QEMU boot transcript: [`docs/qemu-boot-test-v1.2.3.txt`](docs/qemu-boot-tes
 ```
 zik-init: _start reached (PID 1)                    <- asm _start, raw write(2)
 zik-init: PID 1 entered, mounting /proc /sys /dev   <- early_diag(), stdout+stderr+console+ttyS0
-  ZikriyonOS 6.0.4  —  Kernel: ZIKOS
+  ZikriyonOS 6.0.5  —  Kernel: ZIKOS
   Linux 7.3.11-ZIKOS x86_64
 zikriyon@ZIKOS:~$
 ```

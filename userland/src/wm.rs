@@ -55,6 +55,11 @@ const TZ_LIST: [&str; 5] = ["+05:30", "+00:00", "+03:00", "+09:00", "-05:00"];
 static mut FOCUS: usize = 0;
 static mut KFD: isize = -1;
 static mut MFD: isize = -1;
+static mut TFD: isize = -1;
+static mut T_MINX: i32 = 0;
+static mut T_MAXX: i32 = 1;
+static mut T_MINY: i32 = 0;
+static mut T_MAXY: i32 = 1;
 static mut CUR_X: u32 = 640;
 static mut CUR_Y: u32 = 400;
 static mut ORDER: [usize; 7] = [1, 2, 3, 4, 5, 6, 0];
@@ -377,7 +382,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 6.0.4", &mut n);
+    push("version: ZikriyonOS 6.0.5", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1144,6 +1149,59 @@ fn mouse_open() -> isize {
 }
 
 
+/// Open the touchscreen / absolute pointer (name contains touch / tablet).
+/// Reads the ABS_X / ABS_Y ranges (EVIOCGABS) so raw coordinates can be scaled to the screen.
+fn touch_open() -> isize {
+    let mut i = 0u8;
+    while i < 8 {
+        let mut np = PathBuf::from("/sys/class/input/event");
+        let d = [b'0' + i];
+        if let Ok(s) = core::str::from_utf8(&d) {
+            np.push(s);
+        }
+        np.push("/device/name");
+        let mut nb = [0u8; 128];
+        let n = crate::shell::read_file(np.as_str(), &mut nb);
+        if n > 0 {
+            let name = core::str::from_utf8(&nb[..n as usize]).unwrap_or("");
+            let is_touch = name.contains("touch") || name.contains("Touch") || name.contains("TOUCH")
+                || name.contains("tablet") || name.contains("Tablet") || name.contains("TABLET");
+            if is_touch {
+                let mut p = PathBuf::from("/dev/input/event");
+                if let Ok(s) = core::str::from_utf8(&d) {
+                    p.push(s);
+                }
+                let fd = unsafe { openat(p.as_ptr(), O_RDONLY | O_NONBLOCK, 0) };
+                if fd >= 0 {
+                    // struct input_absinfo { value, minimum, maximum, fuzz, flat, resolution }
+                    let mut ai = [0u8; 24];
+                    if unsafe { ioctl(fd, 0x80184540, ai.as_mut_ptr() as usize) } >= 0 {
+                        unsafe {
+                            T_MINX = i32::from_le_bytes([ai[4], ai[5], ai[6], ai[7]]);
+                            T_MAXX = i32::from_le_bytes([ai[8], ai[9], ai[10], ai[11]]);
+                        }
+                    }
+                    if unsafe { ioctl(fd, 0x80184541, ai.as_mut_ptr() as usize) } >= 0 {
+                        unsafe {
+                            T_MINY = i32::from_le_bytes([ai[4], ai[5], ai[6], ai[7]]);
+                            T_MAXY = i32::from_le_bytes([ai[8], ai[9], ai[10], ai[11]]);
+                        }
+                    }
+                    if unsafe { T_MAXX <= T_MINX } {
+                        unsafe { T_MAXX = T_MINX + 1 };
+                    }
+                    if unsafe { T_MAXY <= T_MINY } {
+                        unsafe { T_MAXY = T_MINY + 1 };
+                    }
+                    return fd;
+                }
+            }
+        }
+        i += 1;
+    }
+    -1
+}
+
 // ---------- v5.4.0: ZikDM — the ZikriyonOS login screen ----------
 
 /// ZikDM login screen: user name + password, checked against /etc/passwd.
@@ -1276,24 +1334,26 @@ pub fn gui_run() {
         splash();
         KFD = evdev_open();
         MFD = mouse_open();
+        TFD = touch_open();
         FOCUS = 0;
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 6.0.4 — ZikD terminal");
+        term_push("ZikriyonOS 6.0.5 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
         draw_all();
         let mut ev = [0u8; 24];
         loop {
-            // poll both keyboard and mouse
+            // poll keyboard, mouse and touchscreen
             let mut pf = [
                 PollFd { fd: KFD as i32, events: 1, revents: 0 },
                 PollFd { fd: MFD as i32, events: 1, revents: 0 },
+                PollFd { fd: TFD as i32, events: 1, revents: 0 },
             ];
-            let nfd = if MFD >= 0 { 2 } else { 1 };
-            if KFD < 0 && MFD < 0 {
+            let nfd = if TFD >= 0 { 3 } else if MFD >= 0 { 2 } else { 1 };
+            if KFD < 0 && MFD < 0 && TFD < 0 {
                 break;
             }
             if KFD < 0 {
@@ -1577,15 +1637,36 @@ pub fn gui_run() {
                 }
             }
             // ---- mouse ----
-            if MFD >= 0 && ((nfd == 2 && pf[1].revents & 1 != 0) || (KFD < 0 && pf[0].revents & 1 != 0)) {
+            let m_ready = MFD >= 0 && ((nfd >= 2 && pf[1].revents & 1 != 0) || (KFD < 0 && pf[0].revents & 1 != 0));
+            let t_ready = TFD >= 0 && ((nfd == 3 && pf[2].revents & 1 != 0) || (KFD < 0 && MFD < 0 && pf[0].revents & 1 != 0));
+            if m_ready || t_ready {
                 loop {
-                    let n = read(MFD, ev.as_mut_ptr(), 24);
+                    let src = if m_ready { MFD } else { TFD };
+                    let n = read(src, ev.as_mut_ptr(), 24);
                     if n < 24 {
                         break;
                     }
-                    let etype = u16::from_le_bytes([ev[16], ev[17]]);
-                    let code = u16::from_le_bytes([ev[18], ev[19]]);
-                    let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
+                    let mut etype = u16::from_le_bytes([ev[16], ev[17]]);
+                    let mut code = u16::from_le_bytes([ev[18], ev[19]]);
+                    let mut value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
+                    // touchscreen: absolute X/Y -> screen coords; BTN_TOUCH -> BTN_LEFT
+                    if t_ready && etype == 3 {
+                        if code == 0 {
+                            let x = (value - T_MINX) as i64 * (FB_W as i64 - 1) / (T_MAXX - T_MINX) as i64;
+                            CUR_X = if x < 0 { 0 } else if x as u32 >= FB_W { FB_W - 1 } else { x as u32 };
+                        } else if code == 1 {
+                            let y = (value - T_MINY) as i64 * (FB_H as i64 - 1) / (T_MAXY - T_MINY) as i64;
+                            CUR_Y = if y < 0 { 0 } else if y as u32 >= FB_H { FB_H - 1 } else { y as u32 };
+                        }
+                        draw_all();
+                        continue;
+                    }
+                    if t_ready && etype == 1 && code == 330 {
+                        // BTN_TOUCH: treat as a left click
+                        code = 272;
+                    } else if t_ready && etype == 1 && code != 272 {
+                        continue;
+                    }
                     if etype == 2 {
                         // EV_REL: 0 = X, 1 = Y
                         // VirtualBox ka PS/2 mouse bade deltas bhejta hai -> pointer bahut
