@@ -1,6 +1,6 @@
 [package]
 name = "zik-init"
-version = "16.0.0"
+version = "17.0.0"
 edition = "2021"
 description = "ZikriyonOS PID 1 init and zik-sh shell (no_std, no libc, no BusyBox)"
 license = "MIT"

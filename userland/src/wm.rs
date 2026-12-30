@@ -331,6 +331,22 @@ unsafe fn draw_dock() {
         fb_text(bx + 14, dy + 14, labels[i], 1, if active { 255 } else { TEXT.0 }, if active { 255 } else { TEXT.1 }, if active { 255 } else { TEXT.2 });
         i += 1;
     }
+    // hover tooltip over a pinned app tile (Windows 11 style preview name)
+    if CUR_Y >= dy && CUR_Y < FB_H {
+        let gx = (FB_W - 224) / 2;
+        if CUR_X >= gx + 44 && CUR_X < gx + 44 + 4 * 46 {
+            let slot = ((CUR_X - gx - 44) / 46) as usize;
+            if slot < 3 {
+                let t = WINS[pinned[slot]].title;
+                let tw = t.len() as u32 * 8 + 16;
+                let tx = if CUR_X > tw / 2 { CUR_X - tw / 2 } else { 4 };
+                let ty = dy - 26;
+                fb_rect(tx, ty, tw, 20, 30, 24, 72);
+                fb_rect(tx, ty, tw, 1, AMBER.0, AMBER.1, AMBER.2);
+                fb_text(tx + 8, ty + 6, t, 1, TEXT.0, TEXT.1, TEXT.2);
+            }
+        }
+    }
     // system tray: net / volume / battery
     let mut rb = [0u8; 256];
     let mut net_on = false;
@@ -526,7 +542,7 @@ unsafe fn draw_notif() {
     fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
     let (mem_pct, _load, up_min) = sys_stats();
     let mut n1 = [0u8; 32];
-    let a = b"ZikriyonOS 16.0.0 - boot complete";
+    let a = b"ZikriyonOS 17.0.0 - boot complete";
     n1[..a.len()].copy_from_slice(a);
     let mut n2 = [0u8; 32];
     n2[..16].copy_from_slice(b"RAM used: ");
@@ -726,7 +742,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 16.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 17.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -958,7 +974,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 16.0.0", &mut n);
+    push("version: ZikriyonOS 17.0.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -2226,7 +2242,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 16.0.0 — ZikD terminal");
+        term_push("ZikriyonOS 17.0.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
