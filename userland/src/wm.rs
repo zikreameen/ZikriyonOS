@@ -596,7 +596,7 @@ unsafe fn draw_notif() {
     fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
     let (mem_pct, _load, up_min) = sys_stats();
     let mut n1 = [0u8; 32];
-    let a = b"ZikriyonOS 27.0.0 - boot complete";
+    let a = b"ZikriyonOS 28.0.0 - boot complete";
     n1[..a.len()].copy_from_slice(a);
     let mut n2 = [0u8; 32];
     n2[..16].copy_from_slice(b"RAM used: ");
@@ -836,7 +836,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 27.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 28.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -1087,7 +1087,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 27.0.0", &mut n);
+    push("version: ZikriyonOS 28.0.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -2340,6 +2340,30 @@ unsafe fn draw_dm_card(user: &str, pwlen: usize, msg: &str) {
     }
     fb_rect(dx, cy + 330, 7, 10, TEXT.0, TEXT.1, TEXT.2); // cursor
     fb_text(cx + 40, cy + 356, msg, 1, DIM.0, DIM.1, DIM.2);
+    // Windows 11 style: big clock + date above the card
+    let t = realtime_secs();
+    let secs = t.rem_euclid(86400);
+    let hh = ((secs / 3600) as u32 + 5) % 24;
+    let mm = ((secs % 3600) / 60) as u32;
+    let mut cb = [0u8; 8];
+    cb[0] = b'0' + (hh / 10) as u8;
+    cb[1] = b'0' + (hh % 10) as u8;
+    cb[2] = b':';
+    cb[3] = b'0' + (mm / 10) as u8;
+    cb[4] = b'0' + (mm % 10) as u8;
+    let ck = core::str::from_utf8(&cb[..5]).unwrap_or("--:--");
+    fb_text((FB_W - 5 * 24) / 2, 40, ck, 3, TEXT.0, TEXT.1, TEXT.2);
+    let days = t.div_euclid(86400);
+    let (yy, mo, dd) = crate::shell::civil_from_days(days);
+    let _ = yy;
+    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let mn = months[if mo >= 1 && mo <= 12 { (mo - 1) as usize } else { 0 }];
+    let mut db = [0u8; 16];
+    db[0] = b'0' + (dd / 10) as u8;
+    db[1] = b'0' + (dd % 10) as u8;
+    db[2] = b' ';
+    db[3..6].copy_from_slice(&mn.as_bytes()[..3]);
+    fb_text((FB_W - 6 * 16) / 2, 104, core::str::from_utf8(&db[..6]).unwrap_or("-- ---"), 2, DIM.0, DIM.1, DIM.2);
 }
 
 /// Run the ZikD display server. Returns when the user presses q or Esc.
@@ -2358,7 +2382,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 27.0.0 — ZikD terminal");
+        term_push("ZikriyonOS 28.0.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
