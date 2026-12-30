@@ -83,13 +83,14 @@ static mut CTX_X: u32 = 0;
 static mut CTX_Y: u32 = 0;
 static mut CTX_SEL: usize = 0;
 const CTX_ITEMS: [&str; 3] = ["Terminal", "Files", "Close menu"];
-static mut CLOSED: [bool; 7] = [false; 7];
+static mut CLOSED: [bool; 7] = [false, true, true, true, true, true, true];
 static mut MINI: [bool; 7] = [false; 7];
 static mut HSAVE: [u32; 7] = [0; 7];
 static mut FILE_SEL: usize = 0;
 static mut FILE_PATH: [u8; 64] = [0; 64];
 static mut FILE_PATH_LEN: usize = 0;
 static mut TITLE_BUF: [u8; 80] = [0; 80];
+static mut KEYS: bool = false;
 static mut LAUNCHER: bool = false;
 static mut LAUNCH_SEL: usize = 0;
 static mut FILE_LINES: [[u8; 58]; 8] = [[0; 58]; 8];
@@ -196,6 +197,37 @@ unsafe fn draw_view() {
             fb_text(px + 12, ly, line, 1, TEXT.0, TEXT.1, TEXT.2);
         }
         ly += 14;
+        i += 1;
+    }
+}
+
+/// Shortcut keys overlay (F12).
+unsafe fn draw_keys() {
+    let px = (FB_W - 520) / 2;
+    let py = 120u32;
+    let pw = 520u32;
+    let lines = [
+        "F1   launcher (apps)",
+        "F2   save (editor)",
+        "F4   close the focused window",
+        "F5   maximise / restore",
+        "F12  this help (close: F12 / Esc)",
+        "Tab  focus next window",
+        "arrows  move the focused window",
+        "mouse  drag title = move, corner = resize",
+        "mouse right click = desktop menu",
+        "Esc / q (terminal not focused) = quit desktop",
+    ];
+    let ph = lines.len() as u32 * 16 + 44;
+    fb_rect(px + 5, py + 6, pw, ph, 4, 4, 10);
+    fb_rect(px, py, pw, ph, 18, 16, 36);
+    fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
+    fb_text(px + 12, py + 10, "ZikriyonOS shortcut keys", 1, AMBER.0, AMBER.1, AMBER.2);
+    let mut i = 0usize;
+    let mut ly = py + 30;
+    while i < lines.len() {
+        fb_text(px + 14, ly, lines[i], 1, TEXT.0, TEXT.1, TEXT.2);
+        ly += 16;
         i += 1;
     }
 }
@@ -345,7 +377,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 6.0.3", &mut n);
+    push("version: ZikriyonOS 6.0.4", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1012,6 +1044,9 @@ unsafe fn draw_all() {
     if VIEW {
         draw_view();
     }
+    if KEYS {
+        draw_keys();
+    }
     // mouse cursor: small amber arrow (7x11)
     let cx = CUR_X;
     let cy = CUR_Y;
@@ -1237,13 +1272,15 @@ pub fn gui_run() {
             crate::shell::put("gui: cannot open /dev/fb0 — koi framebuffer nahi. VirtualBox me GRUB menu se\n"); crate::shell::put("     'VirtualBox / safe graphics 1280x800' entry chuno (nomodeset + 1280x800 fb).\n");
             return;
         }
+        // boot splash (logo) — right before the desktop draws, so it is always visible
+        splash();
         KFD = evdev_open();
         MFD = mouse_open();
         FOCUS = 0;
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 6.0.3 — ZikD terminal");
+        term_push("ZikriyonOS 6.0.4 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -1278,6 +1315,13 @@ pub fn gui_run() {
                     let code = u16::from_le_bytes([ev[18], ev[19]]);
                     let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
                     if etype != 1 || value != 1 {
+                        continue;
+                    }
+                    if KEYS {
+                        if code == 88 || code == 1 {
+                            KEYS = false;
+                            draw_all();
+                        }
                         continue;
                     }
                     if VIEW {
@@ -1317,6 +1361,12 @@ pub fn gui_run() {
                         draw_all();
                         continue;
                     }
+                    if code == 88 {
+                        // F12: shortcut keys overlay
+                        KEYS = !KEYS;
+                        draw_all();
+                        continue;
+                    }
                     if code == 63 {
                         // F5: toggle maximise for the focused window
                         toggle_max(FOCUS);
@@ -1333,7 +1383,7 @@ pub fn gui_run() {
                         loop {
                             nf = (nf + 1) % 7;
                             k += 1;
-                            if !CLOSED[nf] || k > 4 {
+                            if !CLOSED[nf] || k > 6 {
                                 break;
                             }
                         }
@@ -1476,7 +1526,7 @@ pub fn gui_run() {
                             loop {
                                 nf = (nf + 1) % 7;
                                 k += 1;
-                                if !CLOSED[nf] || k > 4 {
+                                if !CLOSED[nf] || k > 6 {
                                     break;
                                 }
                             }
@@ -1540,8 +1590,8 @@ pub fn gui_run() {
                         // EV_REL: 0 = X, 1 = Y
                         // VirtualBox ka PS/2 mouse bade deltas bhejta hai -> pointer bahut
                         // tez bhagta hai. Half speed (sirf value/2) + per-event clamp.
-                        let dv = if value > 0 { (value + 1) / 2 } else { value / 2 };
-                        let dv = if dv > 24 { 24 } else if dv < -24 { -24 } else { dv };
+                        let dv = if value > 0 { (value * 3 + 3) / 4 } else { (value * 3 - 3) / 4 };
+                        let dv = if dv > 40 { 40 } else if dv < -40 { -40 } else { dv };
                         if code == 0 {
                             let nx = CUR_X as i32 + dv;
                             CUR_X = if nx < 0 { 0 } else if nx as u32 >= FB_W { FB_W - 1 } else { nx as u32 };
@@ -1640,7 +1690,7 @@ pub fn gui_run() {
                                         loop {
                                             nf = (nf + 1) % 7;
                                             k += 1;
-                                            if !CLOSED[nf] || k > 4 {
+                                            if !CLOSED[nf] || k > 6 {
                                                 break;
                                             }
                                         }
@@ -1698,4 +1748,52 @@ static mut QUIT: bool = false;
 
 fn quit_requested() -> bool {
     unsafe { QUIT }
+}
+
+
+// ---------- v6.0.4: boot splash (logo, Windows-style) ----------
+
+/// Boot splash: dark gradient + the ZikriyonOS logo for ~1.6 s. Skipped when there is
+/// no framebuffer (console entries).
+pub fn splash() {
+    unsafe {
+        if !fb_open() {
+            crate::shell::put("splash: /dev/fb0 not ready — splash skipped\n");
+            return;
+        }
+        ioctl(0, 0x4B3A, 1); // KD_GRAPHICS: no console text over the splash
+        // background
+        let mut y = 0u32;
+        while y < FB_H {
+            let t = (y * 255 / (FB_H - 1)) as u32;
+            let r = (BG_TOP.0 as u32 * (255 - t) + BG_BOT.0 as u32 * t) / 255;
+            let g = (BG_TOP.1 as u32 * (255 - t) + BG_BOT.1 as u32 * t) / 255;
+            let b = (BG_TOP.2 as u32 * (255 - t) + BG_BOT.2 as u32 * t) / 255;
+            fb_rect(0, y, FB_W, 1, r as u8, g as u8, b as u8);
+            y += 1;
+        }
+        // logo (80x80 ppm, scale 3 -> 240x240)
+        let lw = 240u32;
+        let lx = (FB_W - lw) / 2;
+        let ly = (FB_H - lw) / 2 - 40;
+        fb_ppm(lx, ly, 3, "/usr/share/zikos/logo.ppm");
+        fb_text(lx + 40, ly + lw + 24, "ZikriyonOS", 3, TEXT.0, TEXT.1, TEXT.2);
+        fb_text(lx + 46, ly + lw + 70, "ZikOS kernel 7.3.11", 1, DIM.0, DIM.1, DIM.2);
+        // progress bar
+        let bw = 320u32;
+        let bx = (FB_W - bw) / 2;
+        let by = FB_H - 90;
+        fb_rect(bx, by, bw, 4, 30, 28, 58);
+        let t0 = mono_ms();
+        let mut p = 0u32;
+        while p < bw {
+            let elapsed = mono_ms() - t0;
+            let want = (elapsed as u32 * bw / 1400) as u32;
+            while p < want.min(bw) {
+                fb_rect(bx + p, by, 1, 4, AMBER.0, AMBER.1, AMBER.2);
+                p += 1;
+            }
+        }
+        ioctl(0, 0x4B3A, 0); // back to text mode for the console
+    }
 }

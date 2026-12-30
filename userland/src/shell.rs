@@ -1061,6 +1061,7 @@ fn cmd_help() {
     out!("  gui [on|off]      start the ZikD display server (ZikWM, Noor); on = autostart at boot\n");
     out!("  zikdm [on|off]    ZikDM login screen before the desktop (user + password)\n");
     out!("  setup             first-boot setup wizard (hostname, timezone, gui autostart, login)\n");
+    out!("  splash            boot splash (logo) dikhao\n");
     out!("  zikfetch          show ZikriyonOS system info\n");
     out!("  ls -R [dir]       recursive directory listing\n");
     out!("  find PATTERN [DIR]  find files by name (glob * and ?)\n");
@@ -4003,7 +4004,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 6.0.3 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 6.0.4 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -6539,6 +6540,7 @@ fn run_simple(line: &str) {
             }
         }
         "setup" => cmd_setup(),
+        "splash" => crate::wm::splash(),
         "zikdm" => {
             if arg == Some("on") {
                 let fd = unsafe { openat(b"/etc/zikdm\0".as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644) };

@@ -199,7 +199,7 @@ fn banner() {
     put("\n");
     put(BANNER_ART);
     put("\n");
-    out!("  ZikriyonOS 6.0.3  —  Kernel: ZIKOS\n");
+    out!("  ZikriyonOS 6.0.4  —  Kernel: ZIKOS\n");
     out!("  Linux {} {} {}\n", cstr(&u.release), cstr(&u.machine), cstr(&u.sysname));
     out!("  PID 1: zik-init (Rust, static, no BusyBox)\n");
     put("  Type 'help' for the built-in commands.\n\n");
@@ -343,6 +343,7 @@ pub extern "C" fn zik_start() -> ! {
 
     set_default_hostname();
     banner();
+    crate::wm::splash(); // boot splash (logo) — skipped when there is no framebuffer
     run_rc();
     shell::boot_persist();
     // optional GUI autostart: `gui on` writes /etc/autogui; the GRUB "Desktop" entry
