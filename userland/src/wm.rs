@@ -117,6 +117,23 @@ static mut ZK_INLEN: usize = 0;
 static mut ZK_OUT: [[u8; 100]; 10] = [[0; 100]; 10];
 static mut ZK_N: usize = 0;
 static mut ZK_LEN: [usize; 10] = [0; 10];
+
+// ---------- v32.0.0: theme (aero-light default / noor-dark via /etc/zikrc) ----------
+static mut THEME_DARK: bool = false;
+
+fn c_amber() -> (u8, u8, u8) { if unsafe { THEME_DARK } { (139, 108, 255) } else { (0, 103, 192) } }
+fn c_indigo() -> (u8, u8, u8) { if unsafe { THEME_DARK } { (72, 148, 255) } else { (0, 103, 192) } }
+fn c_text() -> (u8, u8, u8) { if unsafe { THEME_DARK } { (232, 232, 244) } else { (17, 24, 39) } }
+fn c_dim() -> (u8, u8, u8) { if unsafe { THEME_DARK } { (130, 132, 160) } else { (71, 85, 105) } }
+fn c_winbg() -> (u8, u8, u8) { if unsafe { THEME_DARK } { (20, 18, 44) } else { (255, 255, 255) } }
+fn c_wintitle() -> (u8, u8, u8) { if unsafe { THEME_DARK } { (34, 26, 74) } else { (240, 245, 252) } }
+fn wp_top(i: usize) -> (u8, u8, u8) {
+    if unsafe { THEME_DARK } { [(22, 16, 56), (6, 26, 46), (44, 18, 48)][i % 3] } else { [(220, 232, 248), (228, 240, 252), (214, 228, 246)][i % 3] }
+}
+fn wp_bot(i: usize) -> (u8, u8, u8) {
+    if unsafe { THEME_DARK } { [(8, 6, 22), (3, 10, 18), (12, 8, 16)][i % 3] } else { [(203, 221, 245), (203, 223, 245), (196, 214, 240)][i % 3] }
+}
+
 static mut DRAW_PENDING: bool = false;
 static mut FRAC_X: i32 = 0;
 static mut FRAC_Y: i32 = 0;
@@ -224,15 +241,15 @@ unsafe fn draw_view() {
     let ph = 14 * 14 + 60;
     fb_rect(px + 5, py + 6, pw, ph, 4, 4, 10);
     fb_rect(px, py, pw, ph, 18, 18, 34);
-    fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
+    fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
     let t = core::str::from_utf8(&VIEW_NAME[..VIEW_NAME_LEN]).unwrap_or("file");
-    fb_text(px + 12, py + 10, t, 1, AMBER.0, AMBER.1, AMBER.2);
-    fb_text(px + pw - 110, py + 10, "Esc: close", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(px + 12, py + 10, t, 1, c_amber().0, c_amber().1, c_amber().2);
+    fb_text(px + pw - 110, py + 10, "Esc: close", 1, c_dim().0, c_dim().1, c_dim().2);
     let mut ly = py + 32;
     let mut i = 0usize;
     while i < VIEW_N {
         if let Ok(line) = core::str::from_utf8(&VIEW_LINES[i][..VIEW_LEN[i]]) {
-            fb_text(px + 12, ly, line, 1, TEXT.0, TEXT.1, TEXT.2);
+            fb_text(px + 12, ly, line, 1, c_text().0, c_text().1, c_text().2);
         }
         ly += 14;
         i += 1;
@@ -251,9 +268,9 @@ unsafe fn draw_store() {
     let py = 140u32;
     fb_rect(px + 6, py + 8, pw, ph, 4, 4, 12);
     fb_rect(px, py, pw, ph, 24, 18, 60);
-    fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
-    fb_text(px + 16, py + 12, "Zikriyon Store", 2, TEXT.0, TEXT.1, TEXT.2);
-    fb_text(px + 16, py + 40, "zos packages (offline repo /zos/repo)", 1, DIM.0, DIM.1, DIM.2);
+    fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
+    fb_text(px + 16, py + 12, "Zikriyon Store", 2, c_text().0, c_text().1, c_text().2);
+    fb_text(px + 16, py + 40, "zos packages (offline repo /zos/repo)", 1, c_dim().0, c_dim().1, c_dim().2);
     let mut i = 0usize;
     while i < 4 {
         let iy = py + 66 + i as u32 * 36;
@@ -263,11 +280,11 @@ unsafe fn draw_store() {
         let mut fb2 = [0u8; 64];
         let inst = crate::shell::read_file(ip.as_str(), &mut fb2) >= 0;
         fb_rect(px + 10, iy, pw - 20, 32, if sel { 56 } else { 26 }, if sel { 44 } else { 20 }, if sel { 112 } else { 62 });
-        fb_text(px + 20, iy + 11, STORE_ITEMS[i], 1, TEXT.0, TEXT.1, TEXT.2);
-        fb_text(px + pw - 110, iy + 11, if inst { "installed" } else { "install (Enter)" }, 1, if inst { AMBER.0 } else { DIM.0 }, if inst { AMBER.1 } else { DIM.1 }, if inst { AMBER.2 } else { DIM.2 });
+        fb_text(px + 20, iy + 11, STORE_ITEMS[i], 1, c_text().0, c_text().1, c_text().2);
+        fb_text(px + pw - 110, iy + 11, if inst { "installed" } else { "install (Enter)" }, 1, if inst { c_amber().0 } else { c_dim().0 }, if inst { c_amber().1 } else { c_dim().1 }, if inst { c_amber().2 } else { c_dim().2 });
         i += 1;
     }
-    fb_text(px + 16, py + ph - 18, "Up/Down + Enter = install  |  Esc = band", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(px + 16, py + ph - 18, "Up/Down + Enter = install  |  Esc = band", 1, c_dim().0, c_dim().1, c_dim().2);
 }
 
 unsafe fn store_choose() {
@@ -288,23 +305,23 @@ unsafe fn draw_ov() {
     let py = 120u32;
     fb_rect(px + 6, py + 8, pw, ph, 4, 4, 12);
     fb_rect(px, py, pw, ph, 24, 18, 60);
-    fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
-    fb_text(px + 16, py + 12, "Workspace overview", 1, AMBER.0, AMBER.1, AMBER.2);
+    fb_rect(px, py, pw, 2, c_indigo().0, c_indigo().1, c_indigo().2);
+    fb_text(px + 16, py + 12, "Workspace overview", 1, c_amber().0, c_amber().1, c_amber().2);
     let mut i = 0usize;
     while i < 7 {
         let iy = py + 40 + i as u32 * 34;
         let open = !CLOSED[i];
         let sel = i == OV_SEL;
         fb_rect(px + 10, iy, pw - 20, 30, if sel { 56 } else { 26 }, if sel { 44 } else { 20 }, if sel { 112 } else { 62 });
-        fb_text(px + 20, iy + 10, WINS[i].title, 1, if open { TEXT.0 } else { DIM.0 }, if open { TEXT.1 } else { DIM.1 }, if open { TEXT.2 } else { DIM.2 });
+        fb_text(px + 20, iy + 10, WINS[i].title, 1, if open { c_text().0 } else { c_dim().0 }, if open { c_text().1 } else { c_dim().1 }, if open { c_text().2 } else { c_dim().2 });
         if i == FOCUS {
-            fb_text(px + pw - 90, iy + 10, "focused", 1, AMBER.0, AMBER.1, AMBER.2);
+            fb_text(px + pw - 90, iy + 10, "focused", 1, c_amber().0, c_amber().1, c_amber().2);
         } else if !open {
-            fb_text(px + pw - 70, iy + 10, "closed", 1, DIM.0, DIM.1, DIM.2);
+            fb_text(px + pw - 70, iy + 10, "closed", 1, c_dim().0, c_dim().1, c_dim().2);
         }
         i += 1;
     }
-    fb_text(px + 16, py + ph - 18, "Up/Down + Enter = focus  |  Esc = band", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(px + 16, py + ph - 18, "Up/Down + Enter = focus  |  Esc = band", 1, c_dim().0, c_dim().1, c_dim().2);
 }
 
 unsafe fn ov_choose() {
@@ -328,7 +345,7 @@ unsafe fn draw_dock() {
     // Windows 11 style: start button + pinned apps centered
     let gx = (FB_W - 224) / 2;
     fb_rect(gx, dy + 5, 36, 34, 30, 24, 70);
-    fb_text(gx + 12, dy + 14, "Z", 2, AMBER.0, AMBER.1, AMBER.2);
+    fb_text(gx + 12, dy + 14, "Z", 2, c_amber().0, c_amber().1, c_amber().2);
     // pinned apps: terminal, files, settings, store
     let pinned: [usize; 4] = [0, 3, 4, 99];
     let labels = ["T", "F", "S", "!"];
@@ -338,9 +355,9 @@ unsafe fn draw_dock() {
         let active = i < 3 && FOCUS == pinned[i];
         fb_rect(bx, dy + 6, 36, 34, if active { 214 } else { 255 }, if active { 230 } else { 255 }, if active { 248 } else { 255 });
         if active {
-            fb_rect(bx, dy + 40, 36, 2, AMBER.0, AMBER.1, AMBER.2);
+            fb_rect(bx, dy + 40, 36, 2, c_amber().0, c_amber().1, c_amber().2);
         }
-        fb_text(bx + 14, dy + 14, labels[i], 1, if active { 255 } else { TEXT.0 }, if active { 255 } else { TEXT.1 }, if active { 255 } else { TEXT.2 });
+        fb_text(bx + 14, dy + 14, labels[i], 1, if active { 255 } else { c_text().0 }, if active { 255 } else { c_text().1 }, if active { 255 } else { c_text().2 });
         i += 1;
     }
     // active window pills (open windows) after the pinned apps
@@ -363,9 +380,9 @@ unsafe fn draw_dock() {
                 let short = core::str::from_utf8(&sb[..sl]).unwrap_or("");
                 let active = i == FOCUS;
                 fb_rect(px, dy + 8, 68, 28, if active { 214 } else { 255 }, if active { 230 } else { 255 }, if active { 248 } else { 255 });
-                fb_text(px + 6, dy + 17, short, 1, TEXT.0, TEXT.1, TEXT.2);
+                fb_text(px + 6, dy + 17, short, 1, c_text().0, c_text().1, c_text().2);
                 if active {
-                    fb_rect(px, dy + 38, 68, 2, AMBER.0, AMBER.1, AMBER.2);
+                    fb_rect(px, dy + 38, 68, 2, c_amber().0, c_amber().1, c_amber().2);
                 }
                 px += 76;
             }
@@ -383,8 +400,8 @@ unsafe fn draw_dock() {
                 let tx = if CUR_X > tw / 2 { CUR_X - tw / 2 } else { 4 };
                 let ty = dy - 26;
                 fb_rect(tx, ty, tw, 20, 30, 24, 72);
-                fb_rect(tx, ty, tw, 1, AMBER.0, AMBER.1, AMBER.2);
-                fb_text(tx + 8, ty + 6, t, 1, TEXT.0, TEXT.1, TEXT.2);
+                fb_rect(tx, ty, tw, 1, c_amber().0, c_amber().1, c_amber().2);
+                fb_text(tx + 8, ty + 6, t, 1, c_text().0, c_text().1, c_text().2);
             }
         }
     }
@@ -419,8 +436,8 @@ unsafe fn draw_dock() {
         }
     }
     let tx = FB_W.saturating_sub(220);
-    fb_text(tx, dy + 16, "NET", 1, if net_on { 120 } else { DIM.0 }, if net_on { 230 } else { DIM.1 }, if net_on { 150 } else { DIM.2 });
-    fb_text(tx + 40, dy + 16, "VOL", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(tx, dy + 16, "NET", 1, if net_on { 120 } else { c_dim().0 }, if net_on { 230 } else { c_dim().1 }, if net_on { 150 } else { c_dim().2 });
+    fb_text(tx + 40, dy + 16, "VOL", 1, c_dim().0, c_dim().1, c_dim().2);
     let mut bat_s = [0u8; 8];
     bat_s[0] = b'B';
     bat_s[1] = b'A';
@@ -430,9 +447,9 @@ unsafe fn draw_dock() {
         bat_s[4] = b'0' + (bat / 10) as u8;
         bat_s[5] = b'0' + (bat % 10) as u8;
         bat_s[6] = b'%';
-        fb_text(tx + 88, dy + 16, core::str::from_utf8(&bat_s[..7]).unwrap_or("BAT"), 1, AMBER.0, AMBER.1, AMBER.2);
+        fb_text(tx + 88, dy + 16, core::str::from_utf8(&bat_s[..7]).unwrap_or("BAT"), 1, c_amber().0, c_amber().1, c_amber().2);
     } else {
-        fb_text(tx + 88, dy + 16, "BAT AC", 1, DIM.0, DIM.1, DIM.2);
+        fb_text(tx + 88, dy + 16, "BAT AC", 1, c_dim().0, c_dim().1, c_dim().2);
     }
     // clock on the right
     let t = realtime_secs();
@@ -445,7 +462,7 @@ unsafe fn draw_dock() {
     cb[2] = b':';
     cb[3] = b'0' + (mm / 10) as u8;
     cb[4] = b'0' + (mm % 10) as u8;
-    fb_text(FB_W - 70, dy + 16, core::str::from_utf8(&cb[..5]).unwrap_or("--:--"), 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(FB_W - 70, dy + 16, core::str::from_utf8(&cb[..5]).unwrap_or("--:--"), 1, c_text().0, c_text().1, c_text().2);
 }
 
 
@@ -483,31 +500,31 @@ unsafe fn draw_zk() {
     let py = 90u32;
     fb_rect(px + 6, py + 8, pw, ph, 4, 4, 12);
     fb_rect(px, py, pw, ph, 22, 18, 52);
-    fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
-    fb_text(px + 16, py + 12, "Zinkyte", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
+    fb_text(px + 16, py + 12, "Zinkyte", 2, c_text().0, c_text().1, c_text().2);
     let mut eb = [0u8; 32];
     let n = crate::shell::read_file("/etc/zinkte.conf", &mut eb);
     let eng = if n > 0 { core::str::from_utf8(&eb[..n as usize]).unwrap_or("engine zinkyte") } else { "engine zinkyte" };
-    fb_text(px + 130, py + 18, eng.trim(), 1, DIM.0, DIM.1, DIM.2);
+    fb_text(px + 130, py + 18, eng.trim(), 1, c_dim().0, c_dim().1, c_dim().2);
     // input field
     fb_rect(px + 14, py + 48, pw - 28, 28, 14, 12, 34);
     if ZK_INLEN == 0 {
-        fb_text(px + 22, py + 58, "type a search or https://address, Enter = go", 1, DIM.0, DIM.1, DIM.2);
+        fb_text(px + 22, py + 58, "type a search or https://address, Enter = go", 1, c_dim().0, c_dim().1, c_dim().2);
     } else {
-        fb_text(px + 22, py + 58, core::str::from_utf8(&ZK_IN[..ZK_INLEN]).unwrap_or(""), 1, TEXT.0, TEXT.1, TEXT.2);
+        fb_text(px + 22, py + 58, core::str::from_utf8(&ZK_IN[..ZK_INLEN]).unwrap_or(""), 1, c_text().0, c_text().1, c_text().2);
     }
     // output
     let mut i = 0usize;
     while i < ZK_N {
         let ly = py + 92 + i as u32 * 26;
-        fb_text(px + 16, ly, core::str::from_utf8(&ZK_OUT[i][..ZK_LEN[i]]).unwrap_or(""), 1, TEXT.0, TEXT.1, TEXT.2);
+        fb_text(px + 16, ly, core::str::from_utf8(&ZK_OUT[i][..ZK_LEN[i]]).unwrap_or(""), 1, c_text().0, c_text().1, c_text().2);
         i += 1;
     }
     if ZK_N == 0 {
-        fb_text(px + 16, py + 96, "Search: Zinkyte (default), Google, Bing, DuckDuckGo, Brevo", 1, DIM.0, DIM.1, DIM.2);
-        fb_text(px + 16, py + 122, "switch engine:  zinkyte engine google   (terminal)", 1, DIM.0, DIM.1, DIM.2);
+        fb_text(px + 16, py + 96, "Search: Zinkyte (default), Google, Bing, DuckDuckGo, Brevo", 1, c_dim().0, c_dim().1, c_dim().2);
+        fb_text(px + 16, py + 122, "switch engine:  zinkyte engine google   (terminal)", 1, c_dim().0, c_dim().1, c_dim().2);
     }
-    fb_text(px + 16, py + ph - 20, "Enter = search/open  |  Esc = band  |  Backspace = delete", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(px + 16, py + ph - 20, "Enter = search/open  |  Esc = band  |  Backspace = delete", 1, c_dim().0, c_dim().1, c_dim().2);
 }
 
 
@@ -519,18 +536,18 @@ unsafe fn draw_cal() {
     let py = FB_H.saturating_sub(44 + ph + 10);
     fb_rect(px + 5, py + 6, pw, ph, 4, 4, 12);
     fb_rect(px, py, pw, ph, 24, 18, 60);
-    fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
+    fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
     let t = realtime_secs();
     let days = t.div_euclid(86400) + 5 * 3600 / 86400; // rough IST day shift
     let (yy, mo, dd) = crate::shell::civil_from_days(days);
     let months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     let mn = months[if mo >= 1 && mo <= 12 { (mo - 1) as usize } else { 0 }];
-    fb_text(px + 14, py + 12, mn, 1, AMBER.0, AMBER.1, AMBER.2);
-    fb_text(px + 14 + mn.len() as u32 * 8 + 8, py + 12, core::str::from_utf8(&yy_digits(yy)).unwrap_or("2026"), 1, DIM.0, DIM.1, DIM.2);
+    fb_text(px + 14, py + 12, mn, 1, c_amber().0, c_amber().1, c_amber().2);
+    fb_text(px + 14 + mn.len() as u32 * 8 + 8, py + 12, core::str::from_utf8(&yy_digits(yy)).unwrap_or("2026"), 1, c_dim().0, c_dim().1, c_dim().2);
     let hdr = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
     let mut i = 0usize;
     while i < 7 {
-        fb_text(px + 16 + i as u32 * 38, py + 40, hdr[i], 1, DIM.0, DIM.1, DIM.2);
+        fb_text(px + 16 + i as u32 * 38, py + 40, hdr[i], 1, c_dim().0, c_dim().1, c_dim().2);
         i += 1;
     }
     // weekday of the 1st: 1970-01-01 was a Thursday (4 with Monday = 0)
@@ -553,10 +570,10 @@ unsafe fn draw_cal() {
         let mut db = [0u8; 4];
         db[0] = b'0' + (d / 10) as u8;
         db[1] = b'0' + (d % 10) as u8;
-        fb_text(cx, cy, core::str::from_utf8(&db[..2]).unwrap_or("1"), 1, TEXT.0, TEXT.1, TEXT.2);
+        fb_text(cx, cy, core::str::from_utf8(&db[..2]).unwrap_or("1"), 1, c_text().0, c_text().1, c_text().2);
         d += 1;
     }
-    fb_text(px + 14, py + ph - 18, "Esc / click = band", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(px + 14, py + ph - 18, "Esc / click = band", 1, c_dim().0, c_dim().1, c_dim().2);
 }
 
 fn yy_digits(yy: i64) -> [u8; 4] {
@@ -593,28 +610,28 @@ unsafe fn draw_inst() {
     let py = 120u32;
     fb_rect(px + 6, py + 8, pw, ph, 4, 4, 12);
     fb_rect(px, py, pw, ph, 24, 18, 60);
-    fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
-    fb_text(px + 16, py + 14, "Install ZikriyonOS", 2, TEXT.0, TEXT.1, TEXT.2);
-    fb_text(px + 16, py + 52, "Disk: /dev/vda  ->  MBR partition table + ESP (0xEF) at LBA 2048", 1, DIM.0, DIM.1, DIM.2);
-    fb_text(px + 16, py + 72, "Writes: bzImage, initramfs, BOOTX64.EFI, grub.cfg, BIOS boot code + core.img", 1, DIM.0, DIM.1, DIM.2);
-    fb_text(px + 16, py + 96, "Enter = install   |   Esc = band", 1, AMBER.0, AMBER.1, AMBER.2);
+    fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
+    fb_text(px + 16, py + 14, "Install ZikriyonOS", 2, c_text().0, c_text().1, c_text().2);
+    fb_text(px + 16, py + 52, "Disk: /dev/vda  ->  MBR partition table + ESP (0xEF) at LBA 2048", 1, c_dim().0, c_dim().1, c_dim().2);
+    fb_text(px + 16, py + 72, "Writes: bzImage, initramfs, BOOTX64.EFI, grub.cfg, BIOS boot code + core.img", 1, c_dim().0, c_dim().1, c_dim().2);
+    fb_text(px + 16, py + 96, "Enter = install   |   Esc = band", 1, c_amber().0, c_amber().1, c_amber().2);
     let mut i = 0usize;
     while i < INST_N {
         let ly = py + 124 + i as u32 * 20;
-        fb_text(px + 16, ly, core::str::from_utf8(&INST_OUT[i][..INST_LEN[i]]).unwrap_or(""), 1, TEXT.0, TEXT.1, TEXT.2);
+        fb_text(px + 16, ly, core::str::from_utf8(&INST_OUT[i][..INST_LEN[i]]).unwrap_or(""), 1, c_text().0, c_text().1, c_text().2);
         i += 1;
     }
     if INST_N == 0 {
-        fb_text(px + 16, py + 130, "Enter dabao — install shuru hoga (disk ka data mit jayega)", 1, DIM.0, DIM.1, DIM.2);
+        fb_text(px + 16, py + 130, "Enter dabao — install shuru hoga (disk ka data mit jayega)", 1, c_dim().0, c_dim().1, c_dim().2);
     }
-    fb_text(px + 16, py + ph - 22, "install ke baad reboot karo: BIOS aur UEFI dono se disk boot hogi", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(px + 16, py + ph - 22, "install ke baad reboot karo: BIOS aur UEFI dono se disk boot hogi", 1, c_dim().0, c_dim().1, c_dim().2);
 }
 
 unsafe fn draw_bell_btn() {
     let bx = FB_W.saturating_sub(110);
     fb_rect(bx, 10, 44, 28, 30, 24, 70);
-    fb_rect(bx, 10, 44, 1, AMBER.0, AMBER.1, AMBER.2);
-    fb_text(bx + 18, 20, "!", 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_rect(bx, 10, 44, 1, c_amber().0, c_amber().1, c_amber().2);
+    fb_text(bx + 18, 20, "!", 1, c_text().0, c_text().1, c_text().2);
 }
 
 /// Notification center (Cosmic): bell button -> system notifications.
@@ -625,11 +642,11 @@ unsafe fn draw_notif() {
     let py = 46u32;
     fb_rect(px + 5, py + 6, pw, ph, 4, 4, 12);
     fb_rect(px, py, pw, ph, 24, 18, 60);
-    fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
-    fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
+    fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
+    fb_text(px + 14, py + 12, "Notifications", 1, c_amber().0, c_amber().1, c_amber().2);
     let (mem_pct, _load, up_min) = sys_stats();
     let mut n1 = [0u8; 32];
-    let a = b"ZikriyonOS 31.0.0 - boot complete";
+    let a = b"ZikriyonOS 32.0.0 - boot complete";
     n1[..a.len()].copy_from_slice(a);
     let mut n2 = [0u8; 32];
     n2[..16].copy_from_slice(b"RAM used: ");
@@ -655,18 +672,18 @@ unsafe fn draw_notif() {
     while i < 4 {
         let iy = py + 40 + i as u32 * 40;
         fb_rect(px + 10, iy, pw - 20, 34, 30, 24, 74);
-        fb_rect(px + 10, iy, 3, 34, AMBER.0, AMBER.1, AMBER.2);
-        fb_text(px + 22, iy + 12, items[i], 1, TEXT.0, TEXT.1, TEXT.2);
+        fb_rect(px + 10, iy, 3, 34, c_amber().0, c_amber().1, c_amber().2);
+        fb_text(px + 22, iy + 12, items[i], 1, c_text().0, c_text().1, c_text().2);
         i += 1;
     }
-    fb_text(px + 14, py + ph - 16, "Esc / click = band", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(px + 14, py + ph - 16, "Esc / click = band", 1, c_dim().0, c_dim().1, c_dim().2);
 }
 
 unsafe fn draw_qs_btn() {
     let bx = FB_W.saturating_sub(56);
     fb_rect(bx, 10, 44, 28, 30, 24, 70);
-    fb_rect(bx, 10, 44, 1, INDIGO.0, INDIGO.1, INDIGO.2);
-    fb_text(bx + 14, 20, "QS", 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_rect(bx, 10, 44, 1, c_indigo().0, c_indigo().1, c_indigo().2);
+    fb_text(bx + 14, 20, "QS", 1, c_text().0, c_text().1, c_text().2);
 }
 
 unsafe fn qs_labels() -> ([&'static str; 5], [&'static str; 5]) {
@@ -722,21 +739,21 @@ unsafe fn draw_qs() {
     let py = 46u32;
     fb_rect(px + 5, py + 6, pw, ph, 4, 4, 12);
     fb_rect(px, py, pw, ph, 24, 18, 60);
-    fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
-    fb_text(px + 14, py + 12, "Quick settings", 1, AMBER.0, AMBER.1, AMBER.2);
+    fb_rect(px, py, pw, 2, c_indigo().0, c_indigo().1, c_indigo().2);
+    fb_text(px + 14, py + 12, "Quick settings", 1, c_amber().0, c_amber().1, c_amber().2);
     let (names, vals) = qs_labels();
     let mut i = 0usize;
     while i < 5 {
         let iy = py + 36 + i as u32 * 34;
         let sel = i == QS_SEL;
         fb_rect(px + 10, iy, pw - 20, 30, if sel { 56 } else { 30 }, if sel { 44 } else { 24 }, if sel { 112 } else { 74 });
-        fb_text(px + 20, iy + 10, names[i], 1, TEXT.0, TEXT.1, TEXT.2);
+        fb_text(px + 20, iy + 10, names[i], 1, c_text().0, c_text().1, c_text().2);
         if i == 0 || i == 1 {
-            fb_text(px + 150, iy + 10, vals[i], 1, AMBER.0, AMBER.1, AMBER.2);
+            fb_text(px + 150, iy + 10, vals[i], 1, c_amber().0, c_amber().1, c_amber().2);
         }
         i += 1;
     }
-    fb_text(px + 14, py + ph - 16, "Up/Down + Enter  |  Esc = band", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(px + 14, py + ph - 16, "Up/Down + Enter  |  Esc = band", 1, c_dim().0, c_dim().1, c_dim().2);
 }
 
 unsafe fn qs_choose() {
@@ -827,18 +844,18 @@ unsafe fn sys_stats() -> (u32, u32, u32) {
 unsafe fn draw_sysmon(w: &Win) {
     let (mem_pct, load_x10, up_min) = sys_stats();
     let mut y = w.y + 44;
-    fb_text(w.x + 12, y, "SYSTEM MONITOR", 1, AMBER.0, AMBER.1, AMBER.2);
+    fb_text(w.x + 12, y, "SYSTEM MONITOR", 1, c_amber().0, c_amber().1, c_amber().2);
     y += 22;
-    fb_text(w.x + 12, y, "RAM", 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(w.x + 12, y, "RAM", 1, c_text().0, c_text().1, c_text().2);
     draw_bar(w.x + 70, y + 2, w.w - 100, 8, mem_pct);
-    fb_text(w.x + w.w - 46, y, "   %", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(w.x + w.w - 46, y, "   %", 1, c_dim().0, c_dim().1, c_dim().2);
     let mut pb = [0u8; 8];
     pb[0] = b'0' + (mem_pct / 10) as u8;
     pb[1] = b'0' + (mem_pct % 10) as u8;
     pb[2] = b'%';
-    fb_text(w.x + w.w - 46, y, core::str::from_utf8(&pb[..3]).unwrap_or("0%"), 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(w.x + w.w - 46, y, core::str::from_utf8(&pb[..3]).unwrap_or("0%"), 1, c_text().0, c_text().1, c_text().2);
     y += 24;
-    fb_text(w.x + 12, y, "LOAD", 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(w.x + 12, y, "LOAD", 1, c_text().0, c_text().1, c_text().2);
     draw_bar(w.x + 70, y + 2, w.w - 100, 8, if load_x10 > 100 { 100 } else { load_x10 });
     y += 24;
     let mut tb = [0u8; 16];
@@ -849,14 +866,14 @@ unsafe fn draw_sysmon(w: &Win) {
     tb[4] = b'0' + ((up_min % 60) / 10) as u8;
     tb[5] = b'0' + ((up_min % 60) % 10) as u8;
     tb[6] = b'm';
-    fb_text(w.x + 12, y, "UPTIME", 1, TEXT.0, TEXT.1, TEXT.2);
-    fb_text(w.x + 70, y, core::str::from_utf8(&tb[..7]).unwrap_or("0h 00m"), 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(w.x + 12, y, "UPTIME", 1, c_text().0, c_text().1, c_text().2);
+    fb_text(w.x + 70, y, core::str::from_utf8(&tb[..7]).unwrap_or("0h 00m"), 1, c_text().0, c_text().1, c_text().2);
     y += 24;
-    fb_text(w.x + 12, y, "kernel  7.3.11-ZIKOS", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(w.x + 12, y, "kernel  7.3.11-ZIKOS", 1, c_dim().0, c_dim().1, c_dim().2);
     y += 14;
-    fb_text(w.x + 12, y, "shell   zik-sh (no_std, no_libc)", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(w.x + 12, y, "shell   zik-sh (no_std, no_libc)", 1, c_dim().0, c_dim().1, c_dim().2);
     y += 14;
-    fb_text(w.x + 12, y, "server  ZikD  wm  ZikWM (Noor)", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(w.x + 12, y, "server  ZikD  wm  ZikWM (Noor)", 1, c_dim().0, c_dim().1, c_dim().2);
 }
 
 /// About ZikriyonOS panel (Cosmic): system widget pe click.
@@ -867,22 +884,22 @@ unsafe fn draw_about() {
     let py = 160u32;
     fb_rect(px + 6, py + 8, pw, ph, 4, 4, 12);
     fb_rect(px, py, pw, ph, 24, 18, 60);
-    fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
+    fb_rect(px, py, pw, 2, c_indigo().0, c_indigo().1, c_indigo().2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 31.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
-    fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 32.0.0", 2, c_text().0, c_text().1, c_text().2);
+    fb_text(px + 200, py + 60, "Cosmic Edition", 1, c_amber().0, c_amber().1, c_amber().2);
     let u = crate::sys::uname();
-    fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
-    fb_text(px + 110, py + 140, core::str::from_utf8(cstr_bytes(&u.release)).unwrap_or("7.3.11-ZIKOS"), 1, TEXT.0, TEXT.1, TEXT.2);
-    fb_text(px + 20, py + 162, "Machine", 1, DIM.0, DIM.1, DIM.2);
-    fb_text(px + 110, py + 162, core::str::from_utf8(cstr_bytes(&u.machine)).unwrap_or("x86_64"), 1, TEXT.0, TEXT.1, TEXT.2);
-    fb_text(px + 20, py + 184, "Hostname", 1, DIM.0, DIM.1, DIM.2);
-    fb_text(px + 110, py + 184, core::str::from_utf8(cstr_bytes(&u.nodename)).unwrap_or("ZIKOS"), 1, TEXT.0, TEXT.1, TEXT.2);
-    fb_text(px + 20, py + 206, "Init", 1, DIM.0, DIM.1, DIM.2);
-    fb_text(px + 110, py + 206, "zik-init (Rust, static, no_std/no_libc)", 1, TEXT.0, TEXT.1, TEXT.2);
-    fb_text(px + 20, py + 228, "Display", 1, DIM.0, DIM.1, DIM.2);
-    fb_text(px + 110, py + 228, "ZikD + ZikWM (Noor) - fbdev framebuffer", 1, TEXT.0, TEXT.1, TEXT.2);
-    fb_text(px + 20, py + 262, "Esc / click = band", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(px + 20, py + 140, "Kernel", 1, c_dim().0, c_dim().1, c_dim().2);
+    fb_text(px + 110, py + 140, core::str::from_utf8(cstr_bytes(&u.release)).unwrap_or("7.3.11-ZIKOS"), 1, c_text().0, c_text().1, c_text().2);
+    fb_text(px + 20, py + 162, "Machine", 1, c_dim().0, c_dim().1, c_dim().2);
+    fb_text(px + 110, py + 162, core::str::from_utf8(cstr_bytes(&u.machine)).unwrap_or("x86_64"), 1, c_text().0, c_text().1, c_text().2);
+    fb_text(px + 20, py + 184, "Hostname", 1, c_dim().0, c_dim().1, c_dim().2);
+    fb_text(px + 110, py + 184, core::str::from_utf8(cstr_bytes(&u.nodename)).unwrap_or("ZIKOS"), 1, c_text().0, c_text().1, c_text().2);
+    fb_text(px + 20, py + 206, "Init", 1, c_dim().0, c_dim().1, c_dim().2);
+    fb_text(px + 110, py + 206, "zik-init (Rust, static, no_std/no_libc)", 1, c_text().0, c_text().1, c_text().2);
+    fb_text(px + 20, py + 228, "Display", 1, c_dim().0, c_dim().1, c_dim().2);
+    fb_text(px + 110, py + 228, "ZikD + ZikWM (Noor) - fbdev framebuffer", 1, c_text().0, c_text().1, c_text().2);
+    fb_text(px + 20, py + 262, "Esc / click = band", 1, c_dim().0, c_dim().1, c_dim().2);
 }
 
 fn cstr_bytes(b: &[u8]) -> &[u8] {
@@ -903,15 +920,15 @@ unsafe fn draw_power() {
     let py = 120u32;
     fb_rect(px + 5, py + 6, pw, ph, 4, 4, 12);
     fb_rect(px, py, pw, ph, 24, 18, 60);
-    fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
-    fb_text(px + 18, py + 16, "Power", 2, TEXT.0, TEXT.1, TEXT.2);
-    fb_text(px + 18, py + 44, "ZikriyonOS 7.1.0", 1, DIM.0, DIM.1, DIM.2);
+    fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
+    fb_text(px + 18, py + 16, "Power", 2, c_text().0, c_text().1, c_text().2);
+    fb_text(px + 18, py + 44, "ZikriyonOS 7.1.0", 1, c_dim().0, c_dim().1, c_dim().2);
     let mut i = 0usize;
     while i < 3 {
         let iy = py + 70 + i as u32 * 36;
         let sel = i == POWER_SEL;
         fb_rect(px + 14, iy, pw - 28, 30, if sel { 60 } else { 30 }, if sel { 46 } else { 24 }, if sel { 120 } else { 74 });
-        fb_text(px + 30, iy + 10, POWER_ITEMS[i], 1, if sel { 255 } else { TEXT.0 }, if sel { 255 } else { TEXT.1 }, if sel { 255 } else { TEXT.2 });
+        fb_text(px + 30, iy + 10, POWER_ITEMS[i], 1, if sel { 255 } else { c_text().0 }, if sel { 255 } else { c_text().1 }, if sel { 255 } else { c_text().2 });
         i += 1;
     }
 }
@@ -952,31 +969,31 @@ unsafe fn draw_keys() {
     let ph = lines.len() as u32 * 16 + 44;
     fb_rect(px + 5, py + 6, pw, ph, 4, 4, 10);
     fb_rect(px, py, pw, ph, 18, 16, 36);
-    fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
-    fb_text(px + 12, py + 10, "ZikriyonOS shortcut keys", 1, AMBER.0, AMBER.1, AMBER.2);
+    fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
+    fb_text(px + 12, py + 10, "ZikriyonOS shortcut keys", 1, c_amber().0, c_amber().1, c_amber().2);
     let mut i = 0usize;
     let mut ly = py + 30;
     while i < lines.len() {
-        fb_text(px + 14, ly, lines[i], 1, TEXT.0, TEXT.1, TEXT.2);
+        fb_text(px + 14, ly, lines[i], 1, c_text().0, c_text().1, c_text().2);
         ly += 16;
         i += 1;
     }
 }
 
 /// The desktop right-click menu.
-unsafe fn draw_ctx() {
+unsafe fn draw_cc_text() {
     let pw = 170u32;
     let ph = 3 * 28 + 12;
     fb_rect(CTX_X + 4, CTX_Y + 5, pw, ph, 4, 4, 10);
     fb_rect(CTX_X, CTX_Y, pw, ph, 24, 22, 48);
-    fb_rect(CTX_X, CTX_Y, pw, 2, AMBER.0, AMBER.1, AMBER.2);
+    fb_rect(CTX_X, CTX_Y, pw, 2, c_amber().0, c_amber().1, c_amber().2);
     let mut i = 0usize;
     while i < 3 {
         let iy = CTX_Y + 12 + i as u32 * 28;
         if i == CTX_SEL {
             fb_rect(CTX_X + 5, iy - 3, pw - 10, 24, 44, 38, 88);
         }
-        fb_text(CTX_X + 14, iy + 4, CTX_ITEMS[i], 1, TEXT.0, TEXT.1, TEXT.2);
+        fb_text(CTX_X + 14, iy + 4, CTX_ITEMS[i], 1, c_text().0, c_text().1, c_text().2);
         i += 1;
     }
 }
@@ -1007,7 +1024,7 @@ unsafe fn draw_files_body(w: &Win) {
     let mut k = 0usize;
     while k < 4 {
         let sy = w.y + 38 + k as u32 * 18;
-        fb_text(w.x + 8, sy, names[k], 1, TEXT.0, TEXT.1, TEXT.2);
+        fb_text(w.x + 8, sy, names[k], 1, c_text().0, c_text().1, c_text().2);
         k += 1;
     }
     let mut ly = w.y + 42;
@@ -1017,7 +1034,7 @@ unsafe fn draw_files_body(w: &Win) {
             fb_rect(w.x + 70, ly - 3, w.w - 76, 14, 44, 38, 88);
         }
         if let Ok(t) = core::str::from_utf8(&FILE_LINES[i][..FILE_LEN[i]]) {
-            fb_text(w.x + 76, ly, t, 1, TEXT.0, TEXT.1, TEXT.2);
+            fb_text(w.x + 76, ly, t, 1, c_text().0, c_text().1, c_text().2);
         }
         ly += 14;
         i += 1;
@@ -1120,7 +1137,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 31.0.0", &mut n);
+    push("version: ZikriyonOS 32.0.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1188,7 +1205,7 @@ unsafe fn draw_notes_body(w: &Win) {
         let c = NOTE[i];
         if c == b'\n' || col >= 30 {
             if let Ok(t) = core::str::from_utf8(&NOTE[line_start..i]) {
-                fb_text(w.x + 12, ly, t, 1, TEXT.0, TEXT.1, TEXT.2);
+                fb_text(w.x + 12, ly, t, 1, c_text().0, c_text().1, c_text().2);
             }
             ly += 14;
             line_start = i;
@@ -1204,11 +1221,11 @@ unsafe fn draw_notes_body(w: &Win) {
     }
     if line_start < NOTE_LEN {
         if let Ok(t) = core::str::from_utf8(&NOTE[line_start..NOTE_LEN]) {
-            fb_text(w.x + 12, ly, t, 1, TEXT.0, TEXT.1, TEXT.2);
+            fb_text(w.x + 12, ly, t, 1, c_text().0, c_text().1, c_text().2);
         }
     }
-    fb_rect(w.x + 12 + col as u32 * 8, ly, 7, 8, AMBER.0, AMBER.1, AMBER.2);
-    fb_text(w.x + 12, w.y + w.h - 18, if NOTE_SAVED { "F2: save   (saved)" } else { "F2: save   (unsaved)" }, 1, DIM.0, DIM.1, DIM.2);
+    fb_rect(w.x + 12 + col as u32 * 8, ly, 7, 8, c_amber().0, c_amber().1, c_amber().2);
+    fb_text(w.x + 12, w.y + w.h - 18, if NOTE_SAVED { "F2: save   (saved)" } else { "F2: save   (unsaved)" }, 1, c_dim().0, c_dim().1, c_dim().2);
 }
 
 /// Editor: save the note to /root/notes.txt
@@ -1307,14 +1324,14 @@ fn calc_eval(s: &str) -> Option<i64> {
 
 /// Calc window: the input line and the result.
 unsafe fn draw_calc_body(w: &Win) {
-    fb_text(w.x + 12, w.y + 44, ">", 1, AMBER.0, AMBER.1, AMBER.2);
+    fb_text(w.x + 12, w.y + 44, ">", 1, c_amber().0, c_amber().1, c_amber().2);
     if let Ok(t) = core::str::from_utf8(&CALC_IN[..CALC_LEN]) {
-        fb_text(w.x + 26, w.y + 44, t, 1, TEXT.0, TEXT.1, TEXT.2);
+        fb_text(w.x + 26, w.y + 44, t, 1, c_text().0, c_text().1, c_text().2);
     }
     if let Ok(t) = core::str::from_utf8(&CALC_RES[..CALC_RLEN]) {
-        fb_text(w.x + 12, w.y + 70, t, 2, AMBER.0, AMBER.1, AMBER.2);
+        fb_text(w.x + 12, w.y + 70, t, 2, c_amber().0, c_amber().1, c_amber().2);
     }
-    fb_text(w.x + 12, w.y + w.h - 18, "0-9 + - * /   Enter =   Esc: clear", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(w.x + 12, w.y + w.h - 18, "0-9 + - * /   Enter =   Esc: clear", 1, c_dim().0, c_dim().1, c_dim().2);
 }
 
 /// Calc: evaluate the input line and show the result.
@@ -1379,7 +1396,7 @@ unsafe fn draw_settings_body(w: &Win) {
         ly += 14;
         i += 1;
     }
-    fb_text(w.x + 12, w.y + w.h - 18, "Enter: toggle   Up/Down: select", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(w.x + 12, w.y + w.h - 18, "Enter: toggle   Up/Down: select", 1, c_dim().0, c_dim().1, c_dim().2);
 }
 
 /// The launcher overlay (opens from the Z emblem or F1).
@@ -1441,14 +1458,14 @@ unsafe fn draw_launcher() {
     let ph = 4 * 64 + 62;
     fb_rect(px + 5, py + 6, pw, ph, 4, 4, 10);
     fb_rect(px, py, pw, ph, 22, 20, 46);
-    fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
-    fb_text(px + 10, py + 8, "ZikriyonOS — apps", 1, AMBER.0, AMBER.1, AMBER.2);
+    fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
+    fb_text(px + 10, py + 8, "ZikriyonOS — apps", 1, c_amber().0, c_amber().1, c_amber().2);
     // search field
     fb_rect(px + 10, py + 26, pw - 20, 20, 14, 12, 34);
     if LQLEN == 0 {
-        fb_text(px + 16, py + 32, "type to search...", 1, DIM.0, DIM.1, DIM.2);
+        fb_text(px + 16, py + 32, "type to search...", 1, c_dim().0, c_dim().1, c_dim().2);
     } else {
-        fb_text(px + 16, py + 32, core::str::from_utf8(&LQ[..LQLEN]).unwrap_or(""), 1, TEXT.0, TEXT.1, TEXT.2);
+        fb_text(px + 16, py + 32, core::str::from_utf8(&LQ[..LQLEN]).unwrap_or(""), 1, c_text().0, c_text().1, c_text().2);
     }
     let mut i = 0usize;
     let mut j = 0usize;
@@ -1461,17 +1478,17 @@ unsafe fn draw_launcher() {
             let sel = i == LAUNCH_SEL;
             fb_rect(tx, ty, 172, 56, if sel { 62 } else { 32 }, if sel { 48 } else { 24 }, if sel { 124 } else { 74 });
             if sel {
-                fb_rect(tx, ty, 172, 2, AMBER.0, AMBER.1, AMBER.2);
+                fb_rect(tx, ty, 172, 2, c_amber().0, c_amber().1, c_amber().2);
             }
             fb_rect(tx + 10, ty + 12, 32, 32, if sel { 92 } else { 46 }, if sel { 70 } else { 36 }, if sel { 180 } else { 110 });
-            fb_text(tx + 22, ty + 22, LAUNCH_ITEMS[i].split_at(1).0, 1, TEXT.0, TEXT.1, TEXT.2);
-            fb_text(tx + 50, ty + 22, LAUNCH_ITEMS[i], 1, TEXT.0, TEXT.1, TEXT.2);
+            fb_text(tx + 22, ty + 22, LAUNCH_ITEMS[i].split_at(1).0, 1, c_text().0, c_text().1, c_text().2);
+            fb_text(tx + 50, ty + 22, LAUNCH_ITEMS[i], 1, c_text().0, c_text().1, c_text().2);
             j += 1;
         }
         i += 1;
     }
     if j == 0 {
-        fb_text(px + 16, py + 60, "no match", 1, DIM.0, DIM.1, DIM.2);
+        fb_text(px + 16, py + 60, "no match", 1, c_dim().0, c_dim().1, c_dim().2);
     }
 }
 
@@ -1598,24 +1615,24 @@ unsafe fn draw_term_body(w: &Win) {
     let mut i = 8usize.saturating_sub(TERM_N);
     while i < 8 {
         if let Ok(t) = core::str::from_utf8(&TERM_LINES[i][..TERM_LEN[i]]) {
-            fb_text(w.x + 12, ly, t, 1, TEXT.0, TEXT.1, TEXT.2);
+            fb_text(w.x + 12, ly, t, 1, c_text().0, c_text().1, c_text().2);
         }
         ly += 14;
         i += 1;
     }
     // input line with a block cursor
-    fb_text(w.x + 12, ly, "$", 1, AMBER.0, AMBER.1, AMBER.2);
+    fb_text(w.x + 12, ly, "$", 1, c_amber().0, c_amber().1, c_amber().2);
     if let Ok(t) = core::str::from_utf8(&TERM_IN[..TERM_INLEN]) {
-        fb_text(w.x + 24, ly, t, 1, TEXT.0, TEXT.1, TEXT.2);
+        fb_text(w.x + 24, ly, t, 1, c_text().0, c_text().1, c_text().2);
     }
-    fb_rect(w.x + 24 + TERM_INLEN as u32 * 8, ly, 7, 8, AMBER.0, AMBER.1, AMBER.2);
+    fb_rect(w.x + 24 + TERM_INLEN as u32 * 8, ly, 7, 8, c_amber().0, c_amber().1, c_amber().2);
 }
 
 /// Wallpaper gradient colour at row Y (for rounded window corners).
 unsafe fn bg_at(y: u32) -> (u8, u8, u8) {
     let t = (y * 255 / (FB_H - 1)) as u32;
-    let wt = WP_TOP[WP % 3];
-    let wb = WP_BOT[WP % 3];
+    let wt = wp_top(WP % 3);
+    let wb = wp_bot(WP % 3);
     let r = (wt.0 as u32 * (255 - t) + wb.0 as u32 * t) / 255;
     let g = (wt.1 as u32 * (255 - t) + wb.1 as u32 * t) / 255;
     let b = (wt.2 as u32 * (255 - t) + wb.2 as u32 * t) / 255;
@@ -1636,8 +1653,8 @@ unsafe fn draw_desktop() {
             let mut y = 0u32;
             while y < FB_H {
                 let t = (y * 255 / (FB_H - 1)) as u32;
-                let wt = WP_TOP[WP % 3];
-                let wb = WP_BOT[WP % 3];
+                let wt = wp_top(WP % 3);
+                let wb = wp_bot(WP % 3);
                 let r = (wt.0 as u32 * (255 - t) + wb.0 as u32 * t) / 255;
                 let g = (wt.1 as u32 * (255 - t) + wb.1 as u32 * t) / 255;
                 let b = (wt.2 as u32 * (255 - t) + wb.2 as u32 * t) / 255;
@@ -1664,8 +1681,8 @@ unsafe fn draw_desktop() {
         let mut y = 0u32;
         while y < FB_H {
             let t = (y * 255 / (FB_H - 1)) as u32;
-            let wt = WP_TOP[WP % 3];
-            let wb = WP_BOT[WP % 3];
+            let wt = wp_top(WP % 3);
+            let wb = wp_bot(WP % 3);
             let r = (wt.0 as u32 * (255 - t) + wb.0 as u32 * t) / 255;
             let g = (wt.1 as u32 * (255 - t) + wb.1 as u32 * t) / 255;
             let b = (wt.2 as u32 * (255 - t) + wb.2 as u32 * t) / 255;
@@ -1685,9 +1702,9 @@ unsafe fn draw_desktop() {
             let iy = 96 + k as u32 * 92;
             fb_rect(ix + 2, iy + 3, 52, 52, 176, 190, 210);
             fb_rect(ix, iy, 52, 52, 255, 255, 255);
-            fb_rect(ix, iy, 52, 2, AMBER.0, AMBER.1, AMBER.2);
-            fb_text(ix + 18, iy + 16, glyphs[k], 2, TEXT.0, TEXT.1, TEXT.2);
-            fb_text(ix - 4, iy + 58, names[k], 1, TEXT.0, TEXT.1, TEXT.2);
+            fb_rect(ix, iy, 52, 2, c_amber().0, c_amber().1, c_amber().2);
+            fb_text(ix + 18, iy + 16, glyphs[k], 2, c_text().0, c_text().1, c_text().2);
+            fb_text(ix - 4, iy + 58, names[k], 1, c_text().0, c_text().1, c_text().2);
             k += 1;
         }
     }
@@ -1727,15 +1744,15 @@ unsafe fn draw_widgets(clock: &str, date: &str) {
     // --- clock + date card ---
     fb_rect(cx + 4, 24, cw, 92, 4, 4, 14);
     fb_rect(cx, 20, cw, 92, 26, 20, 62);
-    fb_rect(cx, 20, cw, 2, AMBER.0, AMBER.1, AMBER.2);
-    fb_text(cx + 16, 34, clock, 3, TEXT.0, TEXT.1, TEXT.2);
-    fb_text(cx + 16, 82, date, 1, DIM.0, DIM.1, DIM.2);
-    fb_text(cx + 120, 82, "ZikriyonOS", 1, AMBER.0, AMBER.1, AMBER.2);
+    fb_rect(cx, 20, cw, 2, c_amber().0, c_amber().1, c_amber().2);
+    fb_text(cx + 16, 34, clock, 3, c_text().0, c_text().1, c_text().2);
+    fb_text(cx + 16, 82, date, 1, c_dim().0, c_dim().1, c_dim().2);
+    fb_text(cx + 120, 82, "ZikriyonOS", 1, c_amber().0, c_amber().1, c_amber().2);
     // --- system card: RAM %, load, uptime ---
     let sy = 124u32;
     fb_rect(cx + 4, sy + 4, cw, 104, 4, 4, 14);
     fb_rect(cx, sy, cw, 104, 26, 20, 62);
-    fb_rect(cx, sy, cw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
+    fb_rect(cx, sy, cw, 2, c_indigo().0, c_indigo().1, c_indigo().2);
     let mut mb = [0u8; 512];
     let mut mem_pct = 0u32;
     let n = crate::shell::read_file("/proc/meminfo", &mut mb);
@@ -1796,10 +1813,10 @@ unsafe fn draw_widgets(clock: &str, date: &str) {
         }
         up_min = secs / 60;
     }
-    fb_text(cx + 14, sy + 12, "SYSTEM", 1, DIM.0, DIM.1, DIM.2);
-    fb_text(cx + 14, sy + 30, "RAM", 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(cx + 14, sy + 12, "SYSTEM", 1, c_dim().0, c_dim().1, c_dim().2);
+    fb_text(cx + 14, sy + 30, "RAM", 1, c_text().0, c_text().1, c_text().2);
     draw_bar(cx + 60, sy + 32, 130, 8, mem_pct);
-    fb_text(cx + 14, sy + 52, "LOAD", 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(cx + 14, sy + 52, "LOAD", 1, c_text().0, c_text().1, c_text().2);
     draw_bar(cx + 60, sy + 54, 130, 8, if load_x10 > 100 { 100 } else { load_x10 });
     let mut tb2 = [0u8; 24];
     tb2[0] = b'0' + (up_min / 60 / 10) as u8;
@@ -1809,8 +1826,8 @@ unsafe fn draw_widgets(clock: &str, date: &str) {
     tb2[4] = b'0' + ((up_min % 60) / 10) as u8;
     tb2[5] = b'0' + ((up_min % 60) % 10) as u8;
     tb2[6] = b'm';
-    fb_text(cx + 14, sy + 76, "UPTIME", 1, TEXT.0, TEXT.1, TEXT.2);
-    fb_text(cx + 90, sy + 76, core::str::from_utf8(&tb2[..7]).unwrap_or("0h 00m"), 1, DIM.0, DIM.1, DIM.2);
+    fb_text(cx + 14, sy + 76, "UPTIME", 1, c_text().0, c_text().1, c_text().2);
+    fb_text(cx + 90, sy + 76, core::str::from_utf8(&tb2[..7]).unwrap_or("0h 00m"), 1, c_dim().0, c_dim().1, c_dim().2);
 }
 
 fn parse_kb(line: &str) -> u64 {
@@ -1827,7 +1844,7 @@ fn parse_kb(line: &str) -> u64 {
 unsafe fn draw_bar(x: u32, y: u32, w: u32, h: u32, pct: u32) {
     fb_rect(x, y, w, h, 40, 34, 80);
     let fill = w * (if pct > 100 { 100 } else { pct }) / 100;
-    fb_rect(x, y, fill, h, AMBER.0, AMBER.1, AMBER.2);
+    fb_rect(x, y, fill, h, c_amber().0, c_amber().1, c_amber().2);
 }
 
 /// Angular window frame: cut top-right corner, amber title tab, focus border.
@@ -1838,7 +1855,7 @@ unsafe fn draw_window(idx: usize, focused: bool) {
     fb_rect(w.x + 6, w.y + 8, w.w, w.h, 4, 4, 10);
     let hh = if MINI[idx] { 30 } else { w.h };
     // body
-    fb_rect(w.x, w.y, w.w, hh, WIN_BG.0, WIN_BG.1, WIN_BG.2);
+    fb_rect(w.x, w.y, w.w, hh, c_winbg().0, c_winbg().1, c_winbg().2);
     // cut the top-right corner (paint background wedge)
     let mut k = 0u32;
     while k < cut {
@@ -1859,14 +1876,14 @@ unsafe fn draw_window(idx: usize, focused: bool) {
         }
     }
     // title bar (gradient: lighter top -> darker bottom = 3D feel)
-    fb_rect(w.x, w.y, w.w - cut, 30, WIN_TITLE.0, WIN_TITLE.1, WIN_TITLE.2);
+    fb_rect(w.x, w.y, w.w - cut, 30, c_wintitle().0, c_wintitle().1, c_wintitle().2);
     {
         let mut gy = 0u32;
         while gy < 30 {
             let t = gy as u32;
-            let rr = WIN_TITLE.0 as u32 + (36 - t) / 2;
-            let gg = WIN_TITLE.1 as u32 + (30 - t) / 2;
-            let bb = WIN_TITLE.2 as u32 + (56 - t);
+            let rr = c_wintitle().0 as u32 + (36 - t) / 2;
+            let gg = c_wintitle().1 as u32 + (30 - t) / 2;
+            let bb = c_wintitle().2 as u32 + (56 - t);
             fb_rect(w.x, w.y + gy, w.w - cut, 1, if rr > 255 { 255 } else { rr as u8 }, if gg > 255 { 255 } else { gg as u8 }, if bb > 255 { 255 } else { bb as u8 });
             gy += 1;
         }
@@ -1876,7 +1893,7 @@ unsafe fn draw_window(idx: usize, focused: bool) {
     fb_rect(w.x, w.y + 30, w.w, 1, 203, 213, 225);
     // focus border highlight
     if focused {
-        fb_rect(w.x, w.y, w.w - cut, 2, AMBER.0, AMBER.1, AMBER.2);
+        fb_rect(w.x, w.y, w.w - cut, 2, c_amber().0, c_amber().1, c_amber().2);
     }
     if w.title.starts_with("files") {
         let pre: &[u8] = "files \u{2014} ".as_bytes();
@@ -1895,9 +1912,9 @@ unsafe fn draw_window(idx: usize, focused: bool) {
         }
         TITLE_BUF[..tl].copy_from_slice(&tb[..tl]);
         let t = core::str::from_utf8(&TITLE_BUF[..tl]).unwrap_or("files");
-        fb_text(w.x + 10, w.y + 11, t, 1, if focused { AMBER.0 } else { TEXT.0 }, if focused { AMBER.1 } else { TEXT.1 }, if focused { AMBER.2 } else { TEXT.2 });
+        fb_text(w.x + 10, w.y + 11, t, 1, if focused { c_amber().0 } else { c_text().0 }, if focused { c_amber().1 } else { c_text().1 }, if focused { c_amber().2 } else { c_text().2 });
     } else {
-        fb_text(w.x + 10, w.y + 11, w.title, 1, if focused { AMBER.0 } else { TEXT.0 }, if focused { AMBER.1 } else { TEXT.1 }, if focused { AMBER.2 } else { TEXT.2 });
+        fb_text(w.x + 10, w.y + 11, w.title, 1, if focused { c_amber().0 } else { c_text().0 }, if focused { c_amber().1 } else { c_text().1 }, if focused { c_amber().2 } else { c_text().2 });
     }
     // border
     let bcol = if focused { AMBER } else { (52, 52, 88) };
@@ -1909,9 +1926,9 @@ unsafe fn draw_window(idx: usize, focused: bool) {
     let bx = w.x + w.w - cut - 22;
     let mx = bx - 20;
     fb_rect(mx, w.y + 8, 14, 14, 44, 44, 78);
-    fb_rect(mx + 3, w.y + 14, 8, 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_rect(mx + 3, w.y + 14, 8, 2, c_text().0, c_text().1, c_text().2);
     fb_rect(bx, w.y + 8, 14, 14, 88, 40, 48);
-    fb_text(bx + 3, w.y + 10, "x", 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(bx + 3, w.y + 10, "x", 1, c_text().0, c_text().1, c_text().2);
     if MINI[idx] {
         return;
     }
@@ -1964,7 +1981,7 @@ unsafe fn draw_window(idx: usize, focused: bool) {
     while i <= b.len() {
         if i == b.len() || b[i] == b'\n' {
             if let Ok(line) = core::str::from_utf8(&b[start..i]) {
-                fb_text(w.x + 12, ly, line, 1, TEXT.0, TEXT.1, TEXT.2);
+                fb_text(w.x + 12, ly, line, 1, c_text().0, c_text().1, c_text().2);
             }
             ly += 14;
             start = i + 1;
@@ -2034,12 +2051,12 @@ unsafe fn draw_now() {
         i += 1;
     }
     // status line (bottom-left)
-    fb_text(72, FB_H - 18, "ZikD  ZikWM (Noor)   Tab: focus  F1: apps  F4: close  F5: maximise  drag/corner: move/resize  Esc: quit", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(72, FB_H - 18, "ZikD  ZikWM (Noor)   Tab: focus  F1: apps  F4: close  F5: maximise  drag/corner: move/resize  Esc: quit", 1, c_dim().0, c_dim().1, c_dim().2);
     if LAUNCHER {
         draw_launcher();
     }
     if CTX {
-        draw_ctx();
+        draw_cc_text();
     }
     if VIEW {
         draw_view();
@@ -2368,26 +2385,26 @@ unsafe fn draw_dm_card(user: &str, pwlen: usize, msg: &str) {
     let cy = (FB_H - ch) / 2;
     fb_rect(cx + 6, cy + 8, cw, ch, 4, 4, 10);
     fb_rect(cx, cy, cw, ch, 18, 16, 36);
-    fb_rect(cx, cy, cw, 2, AMBER.0, AMBER.1, AMBER.2);
+    fb_rect(cx, cy, cw, 2, c_amber().0, c_amber().1, c_amber().2);
     // logo
     fb_ppm(cx + (cw - 160) / 2, cy + 24, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(cx + 128, cy + 200, "ZikriyonOS", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(cx + 128, cy + 200, "ZikriyonOS", 2, c_text().0, c_text().1, c_text().2);
     // user row
-    fb_text(cx + 40, cy + 250, "user", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(cx + 40, cy + 250, "user", 1, c_dim().0, c_dim().1, c_dim().2);
     fb_rect(cx + 40, cy + 266, cw - 80, 26, 30, 28, 58);
-    fb_text(cx + 50, cy + 275, user, 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(cx + 50, cy + 275, user, 1, c_text().0, c_text().1, c_text().2);
     // password row: dots
-    fb_text(cx + 40, cy + 306, "password", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(cx + 40, cy + 306, "password", 1, c_dim().0, c_dim().1, c_dim().2);
     fb_rect(cx + 40, cy + 322, cw - 80, 26, 30, 28, 58);
     let mut dx = cx + 50;
     let mut i = 0usize;
     while i < pwlen {
-        fb_rect(dx, cy + 332, 8, 8, AMBER.0, AMBER.1, AMBER.2);
+        fb_rect(dx, cy + 332, 8, 8, c_amber().0, c_amber().1, c_amber().2);
         dx += 14;
         i += 1;
     }
-    fb_rect(dx, cy + 330, 7, 10, TEXT.0, TEXT.1, TEXT.2); // cursor
-    fb_text(cx + 40, cy + 356, msg, 1, DIM.0, DIM.1, DIM.2);
+    fb_rect(dx, cy + 330, 7, 10, c_text().0, c_text().1, c_text().2); // cursor
+    fb_text(cx + 40, cy + 356, msg, 1, c_dim().0, c_dim().1, c_dim().2);
     // Windows 11 style: big clock + date above the card
     let t = realtime_secs();
     let secs = t.rem_euclid(86400);
@@ -2400,7 +2417,7 @@ unsafe fn draw_dm_card(user: &str, pwlen: usize, msg: &str) {
     cb[3] = b'0' + (mm / 10) as u8;
     cb[4] = b'0' + (mm % 10) as u8;
     let ck = core::str::from_utf8(&cb[..5]).unwrap_or("--:--");
-    fb_text((FB_W - 5 * 24) / 2, 40, ck, 3, TEXT.0, TEXT.1, TEXT.2);
+    fb_text((FB_W - 5 * 24) / 2, 40, ck, 3, c_text().0, c_text().1, c_text().2);
     let days = t.div_euclid(86400);
     let (yy, mo, dd) = crate::shell::civil_from_days(days);
     let _ = yy;
@@ -2411,7 +2428,7 @@ unsafe fn draw_dm_card(user: &str, pwlen: usize, msg: &str) {
     db[1] = b'0' + (dd % 10) as u8;
     db[2] = b' ';
     db[3..6].copy_from_slice(&mn.as_bytes()[..3]);
-    fb_text((FB_W - 6 * 16) / 2, 104, core::str::from_utf8(&db[..6]).unwrap_or("-- ---"), 2, DIM.0, DIM.1, DIM.2);
+    fb_text((FB_W - 6 * 16) / 2, 104, core::str::from_utf8(&db[..6]).unwrap_or("-- ---"), 2, c_dim().0, c_dim().1, c_dim().2);
 }
 
 /// Run the ZikD display server. Returns when the user presses q or Esc.
@@ -2423,6 +2440,20 @@ pub fn gui_run() {
         }
         // boot splash (logo) — right before the desktop draws, so it is always visible
         splash();
+        // /etc/zikrc: "theme dark" -> noor-dark, "fontscale 2" -> integer DPI boost
+        {
+            let mut zb = [0u8; 1024];
+            let n = crate::shell::read_file("/etc/zikrc", &mut zb);
+            if n > 0 {
+                let t = core::str::from_utf8(&zb[..n as usize]).unwrap_or("");
+                if t.contains("theme dark") || t.contains("theme noor-dark") {
+                    THEME_DARK = true;
+                }
+                if t.contains("fontscale 2") {
+                    crate::fb::FONT_BOOST = 2;
+                }
+            }
+        }
         KFD = evdev_open();
         MFD = mouse_open();
         TFD = touch_open();
@@ -2430,7 +2461,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 31.0.0 — ZikD terminal");
+        term_push("ZikriyonOS 32.0.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -3382,8 +3413,8 @@ pub fn splash() {
         let lx = (FB_W - lw) / 2;
         let ly = (FB_H - lw) / 2 - 40;
         fb_ppm(lx, ly, 3, "/usr/share/zikos/logo.ppm");
-        fb_text(lx + 40, ly + lw + 24, "ZikriyonOS", 3, TEXT.0, TEXT.1, TEXT.2);
-        fb_text(lx + 46, ly + lw + 70, "ZikOS kernel 7.3.11", 1, DIM.0, DIM.1, DIM.2);
+        fb_text(lx + 40, ly + lw + 24, "ZikriyonOS", 3, c_text().0, c_text().1, c_text().2);
+        fb_text(lx + 46, ly + lw + 70, "ZikOS kernel 7.3.11", 1, c_dim().0, c_dim().1, c_dim().2);
         // progress bar
         let bw = 320u32;
         let bx = (FB_W - bw) / 2;
@@ -3395,7 +3426,7 @@ pub fn splash() {
             let elapsed = mono_ms() - t0;
             let want = (elapsed as u32 * bw / 1400) as u32;
             while p < want.min(bw) {
-                fb_rect(bx + p, by, 1, 4, AMBER.0, AMBER.1, AMBER.2);
+                fb_rect(bx + p, by, 1, 4, c_amber().0, c_amber().1, c_amber().2);
                 p += 1;
             }
         }

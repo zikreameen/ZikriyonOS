@@ -176,11 +176,15 @@ pub unsafe fn fb_char(x: u32, y: u32, ch: u8, scale: u32, r: u8, g: u8, b: u8) {
     }
 }
 
+/// Integer DPI/font boost (1 = normal, 2 = double). Set from /etc/zikrc: fontscale 2
+pub static mut FONT_BOOST: u32 = 1;
+
 pub unsafe fn fb_text(x: u32, y: u32, s: &str, scale: u32, r: u8, g: u8, b: u8) {
+    let sc = if FONT_BOOST > 1 { scale * FONT_BOOST } else { scale };
     let mut cx = x;
     for &ch in s.as_bytes() {
-        fb_char(cx, y, ch, scale, r, g, b);
-        cx += 8 * scale;
+        fb_char(cx, y, ch, sc, r, g, b);
+        cx += 8 * sc;
     }
 }
 
