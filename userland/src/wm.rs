@@ -98,6 +98,8 @@ static mut TITLE_BUF: [u8; 80] = [0; 80];
 static mut KEYS: bool = false;
 static mut POWER: bool = false;
 static mut ABOUT: bool = false;
+static mut QS: bool = false;
+static mut QS_SEL: usize = 0;
 static mut POWER_SEL: usize = 0;
 static mut LAUNCHER: bool = false;
 static mut LQ: [u8; 24] = [0; 24];
@@ -211,6 +213,56 @@ unsafe fn draw_view() {
     }
 }
 
+/// Quick settings (Cosmic): top-right button -> wallpaper, about, settings, power.
+unsafe fn draw_qs_btn() {
+    let bx = FB_W.saturating_sub(56);
+    fb_rect(bx, 10, 44, 28, 30, 24, 70);
+    fb_rect(bx, 10, 44, 1, INDIGO.0, INDIGO.1, INDIGO.2);
+    fb_text(bx + 14, 20, "QS", 1, TEXT.0, TEXT.1, TEXT.2);
+}
+
+unsafe fn qs_labels() -> ([&'static str; 4], [&'static str; 4]) {
+    let names = ["Wallpaper", "About ZikriyonOS", "Settings", "Power"];
+    let mut vals = ["", "", "", ""];
+    vals[0] = WP_NAMES[WP % 3];
+    (names, vals)
+}
+
+unsafe fn draw_qs() {
+    let pw = 320u32;
+    let ph = 4 * 34 + 56;
+    let px = FB_W.saturating_sub(pw + 16);
+    let py = 46u32;
+    fb_rect(px + 5, py + 6, pw, ph, 4, 4, 12);
+    fb_rect(px, py, pw, ph, 24, 18, 60);
+    fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
+    fb_text(px + 14, py + 12, "Quick settings", 1, AMBER.0, AMBER.1, AMBER.2);
+    let (names, vals) = qs_labels();
+    let mut i = 0usize;
+    while i < 4 {
+        let iy = py + 36 + i as u32 * 34;
+        let sel = i == QS_SEL;
+        fb_rect(px + 10, iy, pw - 20, 30, if sel { 56 } else { 30 }, if sel { 44 } else { 24 }, if sel { 112 } else { 74 });
+        fb_text(px + 20, iy + 10, names[i], 1, TEXT.0, TEXT.1, TEXT.2);
+        if i == 0 {
+            fb_text(px + 150, iy + 10, vals[0], 1, AMBER.0, AMBER.1, AMBER.2);
+        }
+        i += 1;
+    }
+    fb_text(px + 14, py + ph - 16, "Up/Down + Enter  |  Esc = band", 1, DIM.0, DIM.1, DIM.2);
+}
+
+unsafe fn qs_choose() {
+    match QS_SEL {
+        0 => { WP = (WP + 1) % 3; }
+        1 => { QS = false; ABOUT = true; }
+        2 => { QS = false; LAUNCHER = true; LAUNCH_SEL = 4; LQLEN = 0; }
+        3 => { QS = false; POWER = true; POWER_SEL = 0; }
+        _ => {}
+    }
+    draw_all();
+}
+
 /// About ZikriyonOS panel (Cosmic): system widget pe click.
 unsafe fn draw_about() {
     let pw = 520u32;
@@ -221,7 +273,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 7.3.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 7.4.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -453,7 +505,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 7.3.0", &mut n);
+    push("version: ZikriyonOS 7.4.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1304,6 +1356,10 @@ unsafe fn draw_all() {
     if ABOUT {
         draw_about();
     }
+    draw_qs_btn();
+    if QS {
+        draw_qs();
+    }
     // mouse cursor: small amber arrow (7x11)
     let cx = CUR_X;
     let cy = CUR_Y;
@@ -1591,7 +1647,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 7.3.0 — ZikD terminal");
+        term_push("ZikriyonOS 7.4.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -1627,6 +1683,16 @@ pub fn gui_run() {
                     let code = u16::from_le_bytes([ev[18], ev[19]]);
                     let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
                     if etype != 1 || value != 1 {
+                        continue;
+                    }
+                    if QS {
+                        match code {
+                            103 => { QS_SEL = if QS_SEL == 0 { 3 } else { QS_SEL - 1 }; draw_all(); }
+                            108 => { QS_SEL = (QS_SEL + 1) % 4; draw_all(); }
+                            28 => qs_choose(),
+                            1 => { QS = false; draw_all(); }
+                            _ => {}
+                        }
                         continue;
                     }
                     if ABOUT {
@@ -2038,6 +2104,25 @@ pub fn gui_run() {
                             // the Z emblem: toggle the launcher
                             LAUNCHER = !LAUNCHER;
                             LAUNCH_SEL = 0;
+                            draw_all();
+                            continue;
+                        }
+                        if value == 1 && QS {
+                            let pw = 320u32;
+                            let px = FB_W.saturating_sub(pw + 16);
+                            let py = 46u32;
+                            if CUR_X >= px && CUR_X < px + pw && CUR_Y >= py + 36 && CUR_Y < py + 36 + 4 * 34 {
+                                QS_SEL = ((CUR_Y - py - 36) / 34) as usize;
+                                qs_choose();
+                                continue;
+                            }
+                            QS = false;
+                            draw_all();
+                            continue;
+                        }
+                        if value == 1 && CUR_X >= FB_W.saturating_sub(56) && CUR_X < FB_W.saturating_sub(12) && CUR_Y >= 10 && CUR_Y < 38 {
+                            QS = !QS;
+                            QS_SEL = 0;
                             draw_all();
                             continue;
                         }
