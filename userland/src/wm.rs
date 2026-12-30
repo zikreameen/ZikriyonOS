@@ -108,6 +108,9 @@ static mut ZK_INLEN: usize = 0;
 static mut ZK_OUT: [[u8; 100]; 10] = [[0; 100]; 10];
 static mut ZK_N: usize = 0;
 static mut ZK_LEN: [usize; 10] = [0; 10];
+static mut DRAW_PENDING: bool = false;
+static mut STATS_MS: u64 = 0;
+static mut STATS: (u32, u32, u32) = (0, 0, 0);
 static mut STORE_SEL: usize = 0;
 static mut OV_SEL: usize = 0;
 static mut QS_SEL: usize = 0;
@@ -464,7 +467,7 @@ unsafe fn draw_notif() {
     fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
     let (mem_pct, _load, up_min) = sys_stats();
     let mut n1 = [0u8; 32];
-    let a = b"ZikriyonOS 9.1.0 - boot complete";
+    let a = b"ZikriyonOS 9.2.0 - boot complete";
     n1[..a.len()].copy_from_slice(a);
     let mut n2 = [0u8; 32];
     n2[..16].copy_from_slice(b"RAM used: ");
@@ -549,6 +552,11 @@ unsafe fn qs_choose() {
 
 /// Live system stats: (RAM used %, 1-min load x10, uptime minutes).
 unsafe fn sys_stats() -> (u32, u32, u32) {
+    let now = mono_ms();
+    if STATS_MS != 0 && now.saturating_sub(STATS_MS) < 1000 {
+        return STATS;
+    }
+    STATS_MS = if now == 0 { 1 } else { now };
     let mut mb = [0u8; 512];
     let mut mem_pct = 0u32;
     let n = crate::shell::read_file("/proc/meminfo", &mut mb);
@@ -609,7 +617,8 @@ unsafe fn sys_stats() -> (u32, u32, u32) {
         }
         up_min = secs / 60;
     }
-    (mem_pct, load_x10, up_min)
+    STATS = (mem_pct, load_x10, up_min);
+    STATS
 }
 
 /// System Monitor window: live RAM / LOAD / UPTIME bars + kernel info.
@@ -658,7 +667,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 9.1.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 9.2.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -890,7 +899,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 9.1.0", &mut n);
+    push("version: ZikriyonOS 9.2.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1720,7 +1729,7 @@ unsafe fn toggle_max(idx: usize) {
     }
 }
 
-unsafe fn draw_all() {
+unsafe fn draw_now() {
     // draw into the back buffer (no flicker), then blit
     if BACK.is_null() {
         let p = mmap(0, FB_LEN, 3, 0x22, -1, 0); // PROT_READ|WRITE, MAP_PRIVATE|ANONYMOUS
@@ -1835,6 +1844,11 @@ unsafe fn draw_all() {
         crate::fb::FB_TARGET = core::ptr::null_mut();
     }
 
+}
+
+/// Request a redraw (the loop flushes it once per poll cycle — no per-event full redraws).
+unsafe fn draw_all() {
+    DRAW_PENDING = true;
 }
 
 fn evdev_open() -> isize {
@@ -2103,13 +2117,17 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 9.1.0 — ZikD terminal");
+        term_push("ZikriyonOS 9.2.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
         draw_all();
         let mut ev = [0u8; 24];
         loop {
+            if DRAW_PENDING {
+                DRAW_PENDING = false;
+                draw_now();
+            }
             // poll keyboard, mouse and touchscreen
             let mut pf = [
                 PollFd { fd: KFD as i32, events: 1, revents: 0 },
