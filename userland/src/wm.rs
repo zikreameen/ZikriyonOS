@@ -101,6 +101,10 @@ static mut ABOUT: bool = false;
 static mut QS: bool = false;
 static mut NOTIF: bool = false;
 static mut CAL: bool = false;
+static mut INST: bool = false;
+static mut INST_OUT: [[u8; 100]; 12] = [[0; 100]; 12];
+static mut INST_N: usize = 0;
+static mut INST_LEN: [usize; 12] = [0; 12];
 static mut LAST_CLICK_MS: u64 = 0;
 static mut LAST_CLICK_WIN: usize = 99;
 static mut QS_TZ: [u8; 16] = [0; 16];
@@ -527,6 +531,52 @@ fn yy_digits(yy: i64) -> [u8; 4] {
     [b'0' + (y / 1000) as u8, b'0' + ((y / 100) % 10) as u8, b'0' + ((y / 10) % 10) as u8, b'0' + (y % 10) as u8]
 }
 
+
+/// Installer wizard (GUI, F8): install ZikriyonOS to /dev/vda with a partition table.
+unsafe fn inst_run() {
+    crate::shell::run_capture("install /dev/vda part", "/tmp/inst.out");
+    INST_N = 0;
+    let mut b = [0u8; 2048];
+    let n = crate::shell::read_file("/tmp/inst.out", &mut b);
+    if n > 0 {
+        let t = core::str::from_utf8(&b[..n as usize]).unwrap_or("");
+        for line in t.split('\n') {
+            if INST_N >= 12 {
+                break;
+            }
+            let lb = line.as_bytes();
+            let ln = if lb.len() > 99 { 99 } else { lb.len() };
+            INST_OUT[INST_N][..ln].copy_from_slice(&lb[..ln]);
+            INST_LEN[INST_N] = ln;
+            INST_N += 1;
+        }
+    }
+}
+
+unsafe fn draw_inst() {
+    let pw = 720u32;
+    let ph = 380u32;
+    let px = (FB_W - pw) / 2;
+    let py = 120u32;
+    fb_rect(px + 6, py + 8, pw, ph, 4, 4, 12);
+    fb_rect(px, py, pw, ph, 24, 18, 60);
+    fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
+    fb_text(px + 16, py + 14, "Install ZikriyonOS", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 16, py + 52, "Disk: /dev/vda  ->  MBR partition table + ESP (0xEF) at LBA 2048", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(px + 16, py + 72, "Writes: bzImage, initramfs, BOOTX64.EFI, grub.cfg, BIOS boot code + core.img", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(px + 16, py + 96, "Enter = install   |   Esc = band", 1, AMBER.0, AMBER.1, AMBER.2);
+    let mut i = 0usize;
+    while i < INST_N {
+        let ly = py + 124 + i as u32 * 20;
+        fb_text(px + 16, ly, core::str::from_utf8(&INST_OUT[i][..INST_LEN[i]]).unwrap_or(""), 1, TEXT.0, TEXT.1, TEXT.2);
+        i += 1;
+    }
+    if INST_N == 0 {
+        fb_text(px + 16, py + 130, "Enter dabao — install shuru hoga (disk ka data mit jayega)", 1, DIM.0, DIM.1, DIM.2);
+    }
+    fb_text(px + 16, py + ph - 22, "install ke baad reboot karo: BIOS aur UEFI dono se disk boot hogi", 1, DIM.0, DIM.1, DIM.2);
+}
+
 unsafe fn draw_bell_btn() {
     let bx = FB_W.saturating_sub(110);
     fb_rect(bx, 10, 44, 28, 30, 24, 70);
@@ -546,7 +596,7 @@ unsafe fn draw_notif() {
     fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
     let (mem_pct, _load, up_min) = sys_stats();
     let mut n1 = [0u8; 32];
-    let a = b"ZikriyonOS 22.0.0 - boot complete";
+    let a = b"ZikriyonOS 23.0.0 - boot complete";
     n1[..a.len()].copy_from_slice(a);
     let mut n2 = [0u8; 32];
     n2[..16].copy_from_slice(b"RAM used: ");
@@ -786,7 +836,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 22.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 23.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -1026,7 +1076,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 22.0.0", &mut n);
+    push("version: ZikriyonOS 23.0.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1956,6 +2006,9 @@ unsafe fn draw_now() {
     if CAL {
         draw_cal();
     }
+    if INST {
+        draw_inst();
+    }
     if OV {
         draw_ov();
     }
@@ -2294,7 +2347,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 22.0.0 — ZikD terminal");
+        term_push("ZikriyonOS 23.0.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -2451,6 +2504,22 @@ pub fn gui_run() {
                         // F3: workspace overview
                         OV = !OV;
                         OV_SEL = FOCUS;
+                        draw_all();
+                        continue;
+                    }
+                    if INST {
+                        match code {
+                            28 => inst_run(),
+                            1 => { INST = false; }
+                            _ => {}
+                        }
+                        draw_all();
+                        continue;
+                    }
+                    if code == 66 {
+                        // F8: installer wizard
+                        INST = !INST;
+                        INST_N = 0;
                         draw_all();
                         continue;
                     }
@@ -2954,6 +3023,11 @@ pub fn gui_run() {
                                 continue;
                             }
                             OV = false;
+                            draw_all();
+                            continue;
+                        }
+                        if value == 1 && INST {
+                            INST = false;
                             draw_all();
                             continue;
                         }
