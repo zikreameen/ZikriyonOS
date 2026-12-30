@@ -2,9 +2,12 @@ name: ZikriyonOS CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, "automation/**" ]
   pull_request:
     branches: [ main ]
+
+permissions:
+  contents: read
 
 jobs:
   userland:
@@ -12,58 +15,57 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      # The crate is #![no_std] and links with -nostdlib -static, so the target
-      # triple does not matter: no libc, no crt, no interpreter in the output.
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
       - name: Build zik-init (no_std, static)
         working-directory: userland
         run: cargo build --release
-
-      - name: Verify static ELF (no interpreter, no libc)
+      - name: Verify static ELF, entrypoint and size
         working-directory: userland
+        shell: bash
         run: |
+          set -euo pipefail
           BIN=target/release/zik-init
-          ls -l "$BIN"
+          test -s "$BIN"
           file "$BIN"
           file "$BIN" | grep -q "statically linked"
-          if readelf -l "$BIN" | grep -q INTERP; then
-            echo "ERROR: zik-init has a dynamic interpreter"; exit 1
-          fi
-          if readelf -d "$BIN" | grep -q NEEDED; then
-            echo "ERROR: zik-init links shared libraries"; exit 1
-          fi
-          echo "OK: zik-init is a static, libc-free ELF"
-
+          ! readelf -l "$BIN" | grep -q INTERP
+          ! readelf -d "$BIN" | grep -q NEEDED
+          ENTRY=$(readelf -h "$BIN" | awk -F: '/Entry point address/ {gsub(/[[:space:]]/, "", $2); print $2}')
+          test -n "$ENTRY"
+          test "$((ENTRY))" -ne 0
+          SIZE=$(stat -c '%s' "$BIN")
+          test "$SIZE" -gt 0
+          test "$SIZE" -le 8388608
+          echo "ELF entrypoint=$ENTRY size=$SIZE bytes"
       - name: Verify no_std / no libc in the crate
         run: |
           grep -q '#!\[no_std\]' userland/src/main.rs
           grep -q '#!\[no_main\]' userland/src/main.rs
           ! grep -rq 'extern crate libc\|use std::' userland/src/
-          echo "OK: userland is no_std and has no std/libc imports"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zik-init-static-elf
+          path: userland/target/release/zik-init
+          if-no-files-found: error
 
   scripts:
     name: Shell script lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - name: bash -n syntax check
         run: |
           for f in scripts/*.sh initramfs/build-initramfs.sh; do
             echo "checking $f"
             bash -n "$f"
           done
-
-      - name: shellcheck (if available)
+      - name: shellcheck
         run: |
-          if command -v shellcheck >/dev/null 2>&1; then
-            shellcheck -S warning scripts/*.sh initramfs/build-initramfs.sh
-          else
-            echo "shellcheck not installed, skipping"
-          fi
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+          shellcheck -S warning scripts/*.sh initramfs/build-initramfs.sh
 
   config:
     name: Kernel defconfig sanity
@@ -78,32 +80,78 @@ jobs:
                      CONFIG_CFG80211=y CONFIG_MAC80211=y CONFIG_IWLWIFI=y CONFIG_SND_HDA_INTEL=y; do
             grep -qx "$opt" kernel/zikos_defconfig || { echo "missing $opt"; exit 1; }
           done
-          echo "OK: kernel/zikos_defconfig has the ZIKOS branding + required options"
 
-  qemu-smoke:
-    name: QEMU smoke tests (latest release ISO)
-    runs-on: ubuntu-latest
+  build-iso:
+    name: Build checkout ISO and initramfs
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install ISO, kernel and QEMU build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev \
+            dwarves cpio gzip xorriso grub-pc-bin grub-efi-amd64-bin grub-common \
+            mtools qemu-system-x86 ovmf python3
+      - name: Build static userland
+        run: scripts/build-userland.sh
+      - name: Build kernel from this checkout's pinned source branch
+        run: scripts/build-kernel.sh
+      - name: Build initramfs with checkout identity
+        env:
+          ZIKOS_VERSION: ${{ github.event.repository.default_branch == '' && '0.0.0-dev' || '32.0.0' }}
+          ZIKOS_GIT_SHA: ${{ github.sha }}
+          ZIKOS_TARGET: x86_64-unknown-linux-gnu
+        run: initramfs/build-initramfs.sh
+      - name: Build ISO from this checkout
+        env:
+          ZIKOS_VERSION: ${{ github.event.repository.default_branch == '' && '0.0.0-dev' || '32.0.0' }}
+        run: scripts/pack-iso.sh "$ZIKOS_VERSION"
+      - name: Generate checksums for ISO and initramfs
+        run: |
+          cd build
+          ISO=$(find . -maxdepth 1 -type f -name 'ZikriyonOS-*.iso' -print -quit)
+          test -n "$ISO"
+          sha256sum "$ISO" ../initramfs/initramfs.cpio.gz > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zikriyonos-build-${{ github.sha }}
+          path: |
+            build/ZikriyonOS-*.iso
+            build/SHA256SUMS
+            initramfs/initramfs.cpio.gz
+          if-no-files-found: error
 
-      - name: Install qemu-system-x86 and OVMF
+  qemu-smoke:
+    name: BIOS, UEFI and GUI smoke tests (checkout artifact)
+    needs: build-iso
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download ISO built by this workflow run
+        uses: actions/download-artifact@v4
+        with:
+          name: zikriyonos-build-${{ github.sha }}
+          path: artifacts
+      - name: Install QEMU and OVMF
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 ovmf
-
-      - name: Download the latest release ISO
+      - name: Select and verify this-run ISO
+        id: iso
+        shell: bash
         run: |
-          URL=$(curl -sL "https://api.github.com/repos/${{ github.repository }}/releases/latest" \
-            | python3 -c "import sys,json; d=json.load(sys.stdin); print([a['browser_download_url'] for a in d.get('assets',[]) if a['name'].endswith('.iso')][0])")
-          echo "ISO: $URL"
-          curl -sL -o zikos.iso "$URL"
-          ls -l zikos.iso
-
-      - name: Run the smoke tests (BIOS)
-        run: python3 tests/smoke.py zikos.iso
-
-      - name: Run the UEFI smoke test (OVMF)
-        run: python3 tests/smoke_uefi.py zikos.iso
-
-      - name: Run the GUI smoke test (ZikD desktop + F1 launcher)
-        run: python3 tests/gui_smoke.py zikos.iso
+          set -euo pipefail
+          ISO=$(find artifacts -type f -name 'ZikriyonOS-*.iso' -print -quit)
+          test -n "$ISO"
+          echo "path=$ISO" >> "$GITHUB_OUTPUT"
+          (cd artifacts && sha256sum -c SHA256SUMS)
+      - name: Run BIOS smoke test against checkout artifact
+        run: python3 tests/smoke.py "${{ steps.iso.outputs.path }}"
+      - name: Run UEFI smoke test against checkout artifact
+        run: python3 tests/smoke_uefi.py "${{ steps.iso.outputs.path }}"
+      - name: Run GUI smoke test against checkout artifact
+        run: python3 tests/gui_smoke.py "${{ steps.iso.outputs.path }}"
