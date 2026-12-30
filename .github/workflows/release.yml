@@ -19,6 +19,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 concurrency:
   group: zikriyonos-release
@@ -49,9 +50,20 @@ jobs:
             major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0;;
             *) echo "Invalid version bump"; exit 1;;
           esac
-          NEXT="v$MAJOR.$MINOR.$PATCH"
-          git tag -a "$NEXT" "$GITHUB_SHA" -m "ZikriyonOS $NEXT"
+          VERSION="$MAJOR.$MINOR.$PATCH"
+          NEXT="v$VERSION"
+          BRANCH="release/$NEXT"
+          git switch -c "$BRANCH"
+          sed -i -E "0,/^version = \"[0-9]+\\.[0-9]+\\.[0-9]+\"/s//version = \"$VERSION\"/" userland/Cargo.toml
+          printf '%s\\n' "$VERSION" > VERSION
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add userland/Cargo.toml VERSION
+          git commit -m "chore(release): $NEXT"
+          git push origin "$BRANCH"
+          git tag -a "$NEXT" HEAD -m "ZikriyonOS $NEXT"
           git push origin "$NEXT"
+          gh pr create --base main --head "$BRANCH" --title "Release $NEXT" --body "Automated version bump for ZikriyonOS $NEXT." || true
           echo "tag=$NEXT" >> "$GITHUB_OUTPUT"
 
   release:
