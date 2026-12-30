@@ -109,6 +109,9 @@ static mut ZK_OUT: [[u8; 100]; 10] = [[0; 100]; 10];
 static mut ZK_N: usize = 0;
 static mut ZK_LEN: [usize; 10] = [0; 10];
 static mut DRAW_PENDING: bool = false;
+static mut FRAC_X: i32 = 0;
+static mut FRAC_Y: i32 = 0;
+static mut ALT_DOWN: bool = false;
 static mut STATS_MS: u64 = 0;
 static mut STATS: (u32, u32, u32) = (0, 0, 0);
 static mut STORE_SEL: usize = 0;
@@ -467,7 +470,7 @@ unsafe fn draw_notif() {
     fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
     let (mem_pct, _load, up_min) = sys_stats();
     let mut n1 = [0u8; 32];
-    let a = b"ZikriyonOS 9.2.0 - boot complete";
+    let a = b"ZikriyonOS 10.0.0 - boot complete";
     n1[..a.len()].copy_from_slice(a);
     let mut n2 = [0u8; 32];
     n2[..16].copy_from_slice(b"RAM used: ");
@@ -667,7 +670,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 9.2.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 10.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -899,7 +902,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 9.2.0", &mut n);
+    push("version: ZikriyonOS 10.0.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -2117,7 +2120,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 9.2.0 — ZikD terminal");
+        term_push("ZikriyonOS 10.0.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -2142,7 +2145,7 @@ pub fn gui_run() {
                 pf[0] = PollFd { fd: MFD as i32, events: 1, revents: 0 };
                 pf[1].fd = -1;
             }
-            let pr = poll(pf.as_mut_ptr(), nfd, 400);
+            let pr = poll(pf.as_mut_ptr(), nfd, 16); // 60 fps tick
             // console (serial) input: 'q' or Ctrl+C exits the desktop (back to the shell)
             {
                 let mut k2 = 0usize;
@@ -2180,6 +2183,10 @@ pub fn gui_run() {
                     let etype = u16::from_le_bytes([ev[16], ev[17]]);
                     let code = u16::from_le_bytes([ev[18], ev[19]]);
                     let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
+                    if etype == 1 && code == 56 && value == 0 {
+                        ALT_DOWN = false;
+                        continue;
+                    }
                     if etype != 1 || value != 1 {
                         continue;
                     }
@@ -2232,6 +2239,17 @@ pub fn gui_run() {
                             1 => { OV = false; draw_all(); }
                             _ => {}
                         }
+                        continue;
+                    }
+                    if code == 56 {
+                        ALT_DOWN = true;
+                        continue;
+                    }
+                    if code == 15 && ALT_DOWN {
+                        // Alt+Tab: task switcher
+                        OV = !OV;
+                        OV_SEL = FOCUS;
+                        draw_all();
                         continue;
                     }
                     if code == 61 {
@@ -2615,7 +2633,22 @@ pub fn gui_run() {
                         // EV_REL: 0 = X, 1 = Y
                         // VirtualBox ka PS/2 mouse bade deltas bhejta hai -> pointer bahut
                         // tez bhagta hai. Half speed (sirf value/2) + per-event clamp.
-                        let dv = if value > 0 { (value * 3 + 3) / 4 } else { (value * 3 - 3) / 4 };
+                        // 3/4 speed + subpixel accumulator (fractions in 1/4 px): dheere move
+                        // ka chhota delta bhi lost nahi hota -> cursor smooth, no stalls.
+                        let raw = value * 3;
+                        let dv = if code == 0 {
+                            FRAC_X += raw;
+                            let d = FRAC_X / 4;
+                            FRAC_X -= d * 4;
+                            d
+                        } else if code == 1 {
+                            FRAC_Y += raw;
+                            let d = FRAC_Y / 4;
+                            FRAC_Y -= d * 4;
+                            d
+                        } else {
+                            0
+                        };
                         let dv = if dv > 40 { 40 } else if dv < -40 { -40 } else { dv };
                         if code == 0 {
                             let nx = CUR_X as i32 + dv;
