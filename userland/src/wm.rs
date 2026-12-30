@@ -100,6 +100,8 @@ static mut POWER: bool = false;
 static mut ABOUT: bool = false;
 static mut QS: bool = false;
 static mut NOTIF: bool = false;
+static mut OV: bool = false;
+static mut OV_SEL: usize = 0;
 static mut QS_SEL: usize = 0;
 static mut POWER_SEL: usize = 0;
 static mut LAUNCHER: bool = false;
@@ -215,6 +217,44 @@ unsafe fn draw_view() {
 }
 
 /// Quick settings (Cosmic): top-right button -> wallpaper, about, settings, power.
+/// Workspace overview (Cosmic): F3 -> open windows list, Enter focuses.
+unsafe fn draw_ov() {
+    let pw = 420u32;
+    let ph = 7 * 34 + 64;
+    let px = (FB_W - pw) / 2;
+    let py = 120u32;
+    fb_rect(px + 6, py + 8, pw, ph, 4, 4, 12);
+    fb_rect(px, py, pw, ph, 24, 18, 60);
+    fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
+    fb_text(px + 16, py + 12, "Workspace overview", 1, AMBER.0, AMBER.1, AMBER.2);
+    let mut i = 0usize;
+    while i < 7 {
+        let iy = py + 40 + i as u32 * 34;
+        let open = !CLOSED[i];
+        let sel = i == OV_SEL;
+        fb_rect(px + 10, iy, pw - 20, 30, if sel { 56 } else { 26 }, if sel { 44 } else { 20 }, if sel { 112 } else { 62 });
+        fb_text(px + 20, iy + 10, WINS[i].title, 1, if open { TEXT.0 } else { DIM.0 }, if open { TEXT.1 } else { DIM.1 }, if open { TEXT.2 } else { DIM.2 });
+        if i == FOCUS {
+            fb_text(px + pw - 90, iy + 10, "focused", 1, AMBER.0, AMBER.1, AMBER.2);
+        } else if !open {
+            fb_text(px + pw - 70, iy + 10, "closed", 1, DIM.0, DIM.1, DIM.2);
+        }
+        i += 1;
+    }
+    fb_text(px + 16, py + ph - 18, "Up/Down + Enter = focus  |  Esc = band", 1, DIM.0, DIM.1, DIM.2);
+}
+
+unsafe fn ov_choose() {
+    if CLOSED[OV_SEL] {
+        CLOSED[OV_SEL] = false;
+        MINI[OV_SEL] = false;
+    }
+    FOCUS = OV_SEL;
+    raise_window(FOCUS);
+    OV = false;
+    draw_all();
+}
+
 unsafe fn draw_bell_btn() {
     let bx = FB_W.saturating_sub(110);
     fb_rect(bx, 10, 44, 28, 30, 24, 70);
@@ -234,7 +274,7 @@ unsafe fn draw_notif() {
     fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
     let (mem_pct, _load, up_min) = sys_stats();
     let mut n1 = [0u8; 32];
-    let a = b"ZikriyonOS 7.6.0 - boot complete";
+    let a = b"ZikriyonOS 7.7.0 - boot complete";
     n1[..a.len()].copy_from_slice(a);
     let mut n2 = [0u8; 32];
     n2[..16].copy_from_slice(b"RAM used: ");
@@ -428,7 +468,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 7.6.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 7.7.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -660,7 +700,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 7.6.0", &mut n);
+    push("version: ZikriyonOS 7.7.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1524,6 +1564,9 @@ unsafe fn draw_all() {
     if NOTIF {
         draw_notif();
     }
+    if OV {
+        draw_ov();
+    }
     // mouse cursor: small amber arrow (7x11)
     let cx = CUR_X;
     let cy = CUR_Y;
@@ -1811,7 +1854,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 7.6.0 — ZikD terminal");
+        term_push("ZikriyonOS 7.7.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -1847,6 +1890,23 @@ pub fn gui_run() {
                     let code = u16::from_le_bytes([ev[18], ev[19]]);
                     let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
                     if etype != 1 || value != 1 {
+                        continue;
+                    }
+                    if OV {
+                        match code {
+                            103 => { OV_SEL = if OV_SEL == 0 { 6 } else { OV_SEL - 1 }; draw_all(); }
+                            108 => { OV_SEL = (OV_SEL + 1) % 7; draw_all(); }
+                            28 => ov_choose(),
+                            1 => { OV = false; draw_all(); }
+                            _ => {}
+                        }
+                        continue;
+                    }
+                    if code == 61 {
+                        // F3: workspace overview
+                        OV = !OV;
+                        OV_SEL = FOCUS;
+                        draw_all();
                         continue;
                     }
                     if NOTIF {
@@ -2275,6 +2335,19 @@ pub fn gui_run() {
                             // the Z emblem: toggle the launcher
                             LAUNCHER = !LAUNCHER;
                             LAUNCH_SEL = 0;
+                            draw_all();
+                            continue;
+                        }
+                        if value == 1 && OV {
+                            let pw = 420u32;
+                            let px = (FB_W - pw) / 2;
+                            let py = 120u32;
+                            if CUR_X >= px && CUR_X < px + pw && CUR_Y >= py + 40 && CUR_Y < py + 40 + 7 * 34 {
+                                OV_SEL = ((CUR_Y - py - 40) / 34) as usize;
+                                ov_choose();
+                                continue;
+                            }
+                            OV = false;
                             draw_all();
                             continue;
                         }
