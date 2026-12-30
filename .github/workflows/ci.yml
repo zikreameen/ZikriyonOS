@@ -96,19 +96,19 @@ jobs:
             dwarves cpio gzip xorriso grub-pc-bin grub-efi-amd64-bin grub-common \
             mtools qemu-system-x86 ovmf python3
       - name: Build static userland
-        run: scripts/build-userland.sh
+        run: bash scripts/build-userland.sh
       - name: Build kernel from this checkout's pinned source branch
-        run: scripts/build-kernel.sh
+        run: bash scripts/build-kernel.sh
       - name: Build initramfs with checkout identity
         env:
           ZIKOS_VERSION: 32.0.0
           ZIKOS_GIT_SHA: ${{ github.sha }}
           ZIKOS_TARGET: x86_64-unknown-linux-gnu
-        run: initramfs/build-initramfs.sh
+        run: bash initramfs/build-initramfs.sh
       - name: Build ISO from this checkout
         env:
           ZIKOS_VERSION: 32.0.0
-        run: scripts/pack-iso.sh "$ZIKOS_VERSION"
+        run: bash scripts/pack-iso.sh "$ZIKOS_VERSION"
       - name: Generate checksums for ISO and initramfs
         run: |
           set -euo pipefail
