@@ -101,6 +101,8 @@ static mut ABOUT: bool = false;
 static mut QS: bool = false;
 static mut NOTIF: bool = false;
 static mut OV: bool = false;
+static mut STORE: bool = false;
+static mut STORE_SEL: usize = 0;
 static mut OV_SEL: usize = 0;
 static mut QS_SEL: usize = 0;
 static mut POWER_SEL: usize = 0;
@@ -218,6 +220,46 @@ unsafe fn draw_view() {
 
 /// Quick settings (Cosmic): top-right button -> wallpaper, about, settings, power.
 /// Workspace overview (Cosmic): F3 -> open windows list, Enter focuses.
+const STORE_ITEMS: [&str; 4] = ["hello", "motd", "sysinfo", "zikcalc"];
+
+/// Zikriyon Store (Cosmic): F6 -> zos repo packages, Enter installs.
+unsafe fn draw_store() {
+    let pw = 420u32;
+    let ph = 4 * 36 + 70;
+    let px = (FB_W - pw) / 2;
+    let py = 140u32;
+    fb_rect(px + 6, py + 8, pw, ph, 4, 4, 12);
+    fb_rect(px, py, pw, ph, 24, 18, 60);
+    fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
+    fb_text(px + 16, py + 12, "Zikriyon Store", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 16, py + 40, "zos packages (offline repo /zos/repo)", 1, DIM.0, DIM.1, DIM.2);
+    let mut i = 0usize;
+    while i < 4 {
+        let iy = py + 66 + i as u32 * 36;
+        let sel = i == STORE_SEL;
+        let mut ip = PathBuf::from("/var/lib/zos/installed/");
+        ip.push(STORE_ITEMS[i]);
+        let mut fb2 = [0u8; 64];
+        let inst = crate::shell::read_file(ip.as_str(), &mut fb2) >= 0;
+        fb_rect(px + 10, iy, pw - 20, 32, if sel { 56 } else { 26 }, if sel { 44 } else { 20 }, if sel { 112 } else { 62 });
+        fb_text(px + 20, iy + 11, STORE_ITEMS[i], 1, TEXT.0, TEXT.1, TEXT.2);
+        fb_text(px + pw - 110, iy + 11, if inst { "installed" } else { "install (Enter)" }, 1, if inst { AMBER.0 } else { DIM.0 }, if inst { AMBER.1 } else { DIM.1 }, if inst { AMBER.2 } else { DIM.2 });
+        i += 1;
+    }
+    fb_text(px + 16, py + ph - 18, "Up/Down + Enter = install  |  Esc = band", 1, DIM.0, DIM.1, DIM.2);
+}
+
+unsafe fn store_choose() {
+    let name = STORE_ITEMS[STORE_SEL];
+    let mut cmd = [0u8; 48];
+    let pre = b"zos install ";
+    cmd[..12].copy_from_slice(pre);
+    let nb = name.as_bytes();
+    cmd[12..12 + nb.len()].copy_from_slice(nb);
+    crate::shell::run(core::str::from_utf8(&cmd[..12 + nb.len()]).unwrap_or("zos list"));
+    draw_all();
+}
+
 unsafe fn draw_ov() {
     let pw = 420u32;
     let ph = 7 * 34 + 64;
@@ -274,7 +316,7 @@ unsafe fn draw_notif() {
     fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
     let (mem_pct, _load, up_min) = sys_stats();
     let mut n1 = [0u8; 32];
-    let a = b"ZikriyonOS 7.7.0 - boot complete";
+    let a = b"ZikriyonOS 7.8.0 - boot complete";
     n1[..a.len()].copy_from_slice(a);
     let mut n2 = [0u8; 32];
     n2[..16].copy_from_slice(b"RAM used: ");
@@ -468,7 +510,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 7.7.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 7.8.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -700,7 +742,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 7.7.0", &mut n);
+    push("version: ZikriyonOS 7.8.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1567,6 +1609,9 @@ unsafe fn draw_all() {
     if OV {
         draw_ov();
     }
+    if STORE {
+        draw_store();
+    }
     // mouse cursor: small amber arrow (7x11)
     let cx = CUR_X;
     let cy = CUR_Y;
@@ -1854,7 +1899,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 7.7.0 — ZikD terminal");
+        term_push("ZikriyonOS 7.8.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -1890,6 +1935,23 @@ pub fn gui_run() {
                     let code = u16::from_le_bytes([ev[18], ev[19]]);
                     let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
                     if etype != 1 || value != 1 {
+                        continue;
+                    }
+                    if STORE {
+                        match code {
+                            103 => { STORE_SEL = if STORE_SEL == 0 { 3 } else { STORE_SEL - 1 }; draw_all(); }
+                            108 => { STORE_SEL = (STORE_SEL + 1) % 4; draw_all(); }
+                            28 => store_choose(),
+                            1 => { STORE = false; draw_all(); }
+                            _ => {}
+                        }
+                        continue;
+                    }
+                    if code == 64 {
+                        // F6: Zikriyon Store
+                        STORE = !STORE;
+                        STORE_SEL = 0;
+                        draw_all();
                         continue;
                     }
                     if OV {
@@ -2335,6 +2397,19 @@ pub fn gui_run() {
                             // the Z emblem: toggle the launcher
                             LAUNCHER = !LAUNCHER;
                             LAUNCH_SEL = 0;
+                            draw_all();
+                            continue;
+                        }
+                        if value == 1 && STORE {
+                            let pw = 420u32;
+                            let px = (FB_W - pw) / 2;
+                            let py = 140u32;
+                            if CUR_X >= px && CUR_X < px + pw && CUR_Y >= py + 66 && CUR_Y < py + 66 + 4 * 36 {
+                                STORE_SEL = ((CUR_Y - py - 66) / 36) as usize;
+                                store_choose();
+                                continue;
+                            }
+                            STORE = false;
                             draw_all();
                             continue;
                         }
