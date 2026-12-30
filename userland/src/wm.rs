@@ -263,6 +263,108 @@ unsafe fn qs_choose() {
     draw_all();
 }
 
+
+/// Live system stats: (RAM used %, 1-min load x10, uptime minutes).
+unsafe fn sys_stats() -> (u32, u32, u32) {
+    let mut mb = [0u8; 512];
+    let mut mem_pct = 0u32;
+    let n = crate::shell::read_file("/proc/meminfo", &mut mb);
+    if n > 0 {
+        let t = core::str::from_utf8(&mb[..n as usize]).unwrap_or("");
+        let mut total = 0u64;
+        let mut avail = 0u64;
+        for line in t.split('\n') {
+            if line.starts_with("MemTotal:") {
+                total = parse_kb(line);
+            } else if line.starts_with("MemAvailable:") {
+                avail = parse_kb(line);
+            }
+        }
+        if total > 0 {
+            mem_pct = ((total - avail) * 100 / total) as u32;
+        }
+    }
+    let mut lb = [0u8; 128];
+    let mut load_x10 = 0u32;
+    let n2 = crate::shell::read_file("/proc/loadavg", &mut lb);
+    if n2 > 0 {
+        let t = core::str::from_utf8(&lb[..n2 as usize]).unwrap_or("");
+        let mut v = 0u32;
+        let mut frac = 0u32;
+        let mut seen_dot = false;
+        for c in t.bytes() {
+            if c == b' ' {
+                break;
+            }
+            if c == b'.' {
+                seen_dot = true;
+                continue;
+            }
+            if c >= b'0' && c <= b'9' {
+                if !seen_dot {
+                    v = v * 10 + (c - b'0') as u32;
+                } else if frac == 0 {
+                    frac = (c - b'0') as u32;
+                }
+            }
+        }
+        load_x10 = v * 10 + frac;
+    }
+    let mut ub = [0u8; 64];
+    let mut up_min = 0u32;
+    let n3 = crate::shell::read_file("/proc/uptime", &mut ub);
+    if n3 > 0 {
+        let t = core::str::from_utf8(&ub[..n3 as usize]).unwrap_or("");
+        let mut secs = 0u32;
+        for c in t.bytes() {
+            if c == b'.' || c == b' ' {
+                break;
+            }
+            if c >= b'0' && c <= b'9' {
+                secs = secs * 10 + (c - b'0') as u32;
+            }
+        }
+        up_min = secs / 60;
+    }
+    (mem_pct, load_x10, up_min)
+}
+
+/// System Monitor window: live RAM / LOAD / UPTIME bars + kernel info.
+unsafe fn draw_sysmon(w: &Win) {
+    let (mem_pct, load_x10, up_min) = sys_stats();
+    let mut y = w.y + 44;
+    fb_text(w.x + 12, y, "SYSTEM MONITOR", 1, AMBER.0, AMBER.1, AMBER.2);
+    y += 22;
+    fb_text(w.x + 12, y, "RAM", 1, TEXT.0, TEXT.1, TEXT.2);
+    draw_bar(w.x + 70, y + 2, w.w - 100, 8, mem_pct);
+    fb_text(w.x + w.w - 46, y, "   %", 1, DIM.0, DIM.1, DIM.2);
+    let mut pb = [0u8; 8];
+    pb[0] = b'0' + (mem_pct / 10) as u8;
+    pb[1] = b'0' + (mem_pct % 10) as u8;
+    pb[2] = b'%';
+    fb_text(w.x + w.w - 46, y, core::str::from_utf8(&pb[..3]).unwrap_or("0%"), 1, TEXT.0, TEXT.1, TEXT.2);
+    y += 24;
+    fb_text(w.x + 12, y, "LOAD", 1, TEXT.0, TEXT.1, TEXT.2);
+    draw_bar(w.x + 70, y + 2, w.w - 100, 8, if load_x10 > 100 { 100 } else { load_x10 });
+    y += 24;
+    let mut tb = [0u8; 16];
+    tb[0] = b'0' + (up_min / 60 / 10) as u8;
+    tb[1] = b'0' + ((up_min / 60) % 10) as u8;
+    tb[2] = b'h';
+    tb[3] = b' ';
+    tb[4] = b'0' + ((up_min % 60) / 10) as u8;
+    tb[5] = b'0' + ((up_min % 60) % 10) as u8;
+    tb[6] = b'm';
+    fb_text(w.x + 12, y, "UPTIME", 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(w.x + 70, y, core::str::from_utf8(&tb[..7]).unwrap_or("0h 00m"), 1, TEXT.0, TEXT.1, TEXT.2);
+    y += 24;
+    fb_text(w.x + 12, y, "kernel  7.3.11-ZIKOS", 1, DIM.0, DIM.1, DIM.2);
+    y += 14;
+    fb_text(w.x + 12, y, "shell   zik-sh (no_std, no_libc)", 1, DIM.0, DIM.1, DIM.2);
+    y += 14;
+    fb_text(w.x + 12, y, "server  ZikD  wm  ZikWM (Noor)", 1, DIM.0, DIM.1, DIM.2);
+}
+
 /// About ZikriyonOS panel (Cosmic): system widget pe click.
 unsafe fn draw_about() {
     let pw = 520u32;
@@ -273,7 +375,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 7.4.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 7.5.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -505,7 +607,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 7.4.0", &mut n);
+    push("version: ZikriyonOS 7.5.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1259,6 +1361,11 @@ unsafe fn draw_window(idx: usize, focused: bool) {
         fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
         return;
     }
+    if w.title == "system" {
+        draw_sysmon(w);
+        fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
+        return;
+    }
     // body text (one line per \n)
     let mut ly = w.y + 42;
     let mut start = 0usize;
@@ -1647,7 +1754,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 7.4.0 — ZikD terminal");
+        term_push("ZikriyonOS 7.5.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
