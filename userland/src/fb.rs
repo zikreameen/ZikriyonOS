@@ -194,6 +194,15 @@ static mut PPM_CACHE_N: usize = 0;
 static mut PPM_CACHE_LOGO: bool = false;
 
 pub unsafe fn fb_ppm(x: u32, y: u32, scale: u32, path: &str) -> bool {
+    fb_ppm_inner(x, y, scale, path, false)
+}
+
+/// Draw a PPM while leaving black and near-black pixels untouched.
+pub unsafe fn fb_ppm_transparent_black(x: u32, y: u32, scale: u32, path: &str) -> bool {
+    fb_ppm_inner(x, y, scale, path, true)
+}
+
+unsafe fn fb_ppm_inner(x: u32, y: u32, scale: u32, path: &str, key_black: bool) -> bool {
     let mut buf = [0u8; 65536];
     let n: isize;
     if path == "/usr/share/zikos/logo.ppm" {
@@ -233,7 +242,9 @@ pub unsafe fn fb_ppm(x: u32, y: u32, scale: u32, path: &str) -> bool {
             let r: u8 = toks.next().and_then(|t| t.parse().ok()).unwrap_or(0);
             let g: u8 = toks.next().and_then(|t| t.parse().ok()).unwrap_or(0);
             let b: u8 = toks.next().and_then(|t| t.parse().ok()).unwrap_or(0);
-            fb_rect(x + px * scale, y + py * scale, scale, scale, r, g, b);
+            if !key_black || r > 20 || g > 20 || b > 20 {
+                fb_rect(x + px * scale, y + py * scale, scale, scale, r, g, b);
+            }
             px += 1;
         }
         py += 1;

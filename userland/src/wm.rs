@@ -126,7 +126,6 @@ fn c_indigo() -> (u8, u8, u8) { if unsafe { THEME_DARK } { (72, 148, 255) } else
 fn c_text() -> (u8, u8, u8) { if unsafe { THEME_DARK } { (232, 232, 244) } else { (17, 24, 39) } }
 fn c_dim() -> (u8, u8, u8) { if unsafe { THEME_DARK } { (130, 132, 160) } else { (71, 85, 105) } }
 fn c_winbg() -> (u8, u8, u8) { if unsafe { THEME_DARK } { (20, 18, 44) } else { (255, 255, 255) } }
-fn c_wintitle() -> (u8, u8, u8) { if unsafe { THEME_DARK } { (34, 26, 74) } else { (240, 245, 252) } }
 fn wp_top(i: usize) -> (u8, u8, u8) {
     if unsafe { THEME_DARK } { [(22, 16, 56), (6, 26, 46), (44, 18, 48)][i % 3] } else { [(220, 232, 248), (228, 240, 252), (214, 228, 246)][i % 3] }
 }
@@ -382,7 +381,8 @@ unsafe fn draw_dock() {
                 fb_rect(px, dy + 8, 68, 28, if active { 214 } else { 255 }, if active { 230 } else { 255 }, if active { 248 } else { 255 });
                 fb_text(px + 6, dy + 17, short, 1, c_text().0, c_text().1, c_text().2);
                 if active {
-                    fb_rect(px, dy + 38, 68, 2, c_amber().0, c_amber().1, c_amber().2);
+                    let indicator = if THEME_DARK { c_amber() } else { (0, 103, 192) };
+                    fb_rect(px, dy + 38, 68, 2, indicator.0, indicator.1, indicator.2);
                 }
                 px += 76;
             }
@@ -436,8 +436,11 @@ unsafe fn draw_dock() {
         }
     }
     let tx = FB_W.saturating_sub(220);
-    fb_text(tx, dy + 16, "NET", 1, if net_on { 120 } else { c_dim().0 }, if net_on { 230 } else { c_dim().1 }, if net_on { 150 } else { c_dim().2 });
-    fb_text(tx + 40, dy + 16, "VOL", 1, c_dim().0, c_dim().1, c_dim().2);
+    let tray_text = if THEME_DARK { c_dim() } else { (17, 24, 39) };
+    let net_dot = if net_on { (34, 197, 94) } else { (148, 163, 184) };
+    fb_rect(tx.saturating_sub(8), dy + 18, 4, 4, net_dot.0, net_dot.1, net_dot.2);
+    fb_text(tx, dy + 16, "NET", 1, tray_text.0, tray_text.1, tray_text.2);
+    fb_text(tx + 40, dy + 16, "VOL", 1, tray_text.0, tray_text.1, tray_text.2);
     let mut bat_s = [0u8; 8];
     bat_s[0] = b'B';
     bat_s[1] = b'A';
@@ -447,9 +450,9 @@ unsafe fn draw_dock() {
         bat_s[4] = b'0' + (bat / 10) as u8;
         bat_s[5] = b'0' + (bat % 10) as u8;
         bat_s[6] = b'%';
-        fb_text(tx + 88, dy + 16, core::str::from_utf8(&bat_s[..7]).unwrap_or("BAT"), 1, c_amber().0, c_amber().1, c_amber().2);
+        fb_text(tx + 88, dy + 16, core::str::from_utf8(&bat_s[..7]).unwrap_or("BAT"), 1, tray_text.0, tray_text.1, tray_text.2);
     } else {
-        fb_text(tx + 88, dy + 16, "BAT AC", 1, c_dim().0, c_dim().1, c_dim().2);
+        fb_text(tx + 88, dy + 16, "BAT AC", 1, tray_text.0, tray_text.1, tray_text.2);
     }
     // clock on the right
     let t = realtime_secs();
@@ -1628,17 +1631,6 @@ unsafe fn draw_term_body(w: &Win) {
     fb_rect(w.x + 24 + TERM_INLEN as u32 * 8, ly, 7, 8, c_amber().0, c_amber().1, c_amber().2);
 }
 
-/// Wallpaper gradient colour at row Y (for rounded window corners).
-unsafe fn bg_at(y: u32) -> (u8, u8, u8) {
-    let t = (y * 255 / (FB_H - 1)) as u32;
-    let wt = wp_top(WP % 3);
-    let wb = wp_bot(WP % 3);
-    let r = (wt.0 as u32 * (255 - t) + wb.0 as u32 * t) / 255;
-    let g = (wt.1 as u32 * (255 - t) + wb.1 as u32 * t) / 255;
-    let b = (wt.2 as u32 * (255 - t) + wb.2 as u32 * t) / 255;
-    (r as u8, g as u8, b as u8)
-}
-
 /// Draw the Noor desktop: gradient canvas, left rail, top clock pill.
 static mut WALLBUF: [u8; 1280 * 800 * 4] = [0; 1280 * 800 * 4];
 static mut WALL_READY: bool = false;
@@ -1691,19 +1683,17 @@ unsafe fn draw_desktop() {
         }
     }
     // faint Z emblem on the right
-    fb_ppm(FB_W.saturating_sub(260), FB_H / 2 - 130, 3, "/usr/share/zikos/logo.ppm");
+    fb_ppm_transparent_black(FB_W.saturating_sub(260), FB_H / 2 - 130, 3, "/usr/share/zikos/logo.ppm");
     // desktop icons: Files, Zinkyte, Settings (double-click / click opens)
     {
         let names = ["Files", "Zinkyte", "Settings"];
         let glyphs = ["F", "Z", "S"];
+        let fills = [(37, 99, 235), (124, 58, 237), (5, 150, 105)];
         let mut k = 0usize;
         while k < 3 {
-            let ix = 20u32;
+            let ix = 80u32;
             let iy = 96 + k as u32 * 92;
-            fb_rect(ix + 2, iy + 3, 52, 52, 176, 190, 210);
-            fb_rect(ix, iy, 52, 52, 255, 255, 255);
-            fb_rect(ix, iy, 52, 2, c_amber().0, c_amber().1, c_amber().2);
-            fb_text(ix + 18, iy + 16, glyphs[k], 2, c_text().0, c_text().1, c_text().2);
+            draw_icon_tile(ix, iy, fills[k], glyphs[k]);
             fb_text(ix - 4, iy + 58, names[k], 1, c_text().0, c_text().1, c_text().2);
             k += 1;
         }
@@ -1741,18 +1731,21 @@ unsafe fn draw_desktop() {
 unsafe fn draw_widgets(clock: &str, date: &str) {
     let cw = 236u32;
     let cx = FB_W.saturating_sub(cw + 24);
+    let card = if THEME_DARK { (26, 20, 62) } else { (255, 255, 255) };
+    let edge = if THEME_DARK { (72, 64, 112) } else { (203, 213, 225) };
+    let shadow = if THEME_DARK { (4, 4, 14) } else { (148, 163, 184) };
     // --- clock + date card ---
-    fb_rect(cx + 4, 24, cw, 92, 4, 4, 14);
-    fb_rect(cx, 20, cw, 92, 26, 20, 62);
-    fb_rect(cx, 20, cw, 2, c_amber().0, c_amber().1, c_amber().2);
+    fb_rect(cx + 3, 23, cw, 92, shadow.0, shadow.1, shadow.2);
+    fb_rect(cx, 20, cw, 92, card.0, card.1, card.2);
+    draw_outline(cx, 20, cw, 92, edge);
     fb_text(cx + 16, 34, clock, 3, c_text().0, c_text().1, c_text().2);
     fb_text(cx + 16, 82, date, 1, c_dim().0, c_dim().1, c_dim().2);
     fb_text(cx + 120, 82, "ZikriyonOS", 1, c_amber().0, c_amber().1, c_amber().2);
     // --- system card: RAM %, load, uptime ---
     let sy = 124u32;
-    fb_rect(cx + 4, sy + 4, cw, 104, 4, 4, 14);
-    fb_rect(cx, sy, cw, 104, 26, 20, 62);
-    fb_rect(cx, sy, cw, 2, c_indigo().0, c_indigo().1, c_indigo().2);
+    fb_rect(cx + 3, sy + 3, cw, 104, shadow.0, shadow.1, shadow.2);
+    fb_rect(cx, sy, cw, 104, card.0, card.1, card.2);
+    draw_outline(cx, sy, cw, 104, edge);
     let mut mb = [0u8; 512];
     let mut mem_pct = 0u32;
     let n = crate::shell::read_file("/proc/meminfo", &mut mb);
@@ -1830,6 +1823,45 @@ unsafe fn draw_widgets(clock: &str, date: &str) {
     fb_text(cx + 90, sy + 76, core::str::from_utf8(&tb2[..7]).unwrap_or("0h 00m"), 1, c_dim().0, c_dim().1, c_dim().2);
 }
 
+unsafe fn draw_outline(x: u32, y: u32, w: u32, h: u32, color: (u8, u8, u8)) {
+    fb_rect(x, y, w, 1, color.0, color.1, color.2);
+    fb_rect(x, y + h - 1, w, 1, color.0, color.1, color.2);
+    fb_rect(x, y, 1, h, color.0, color.1, color.2);
+    fb_rect(x + w - 1, y, 1, h, color.0, color.1, color.2);
+}
+
+unsafe fn draw_icon_tile(x: u32, y: u32, base: (u8, u8, u8), glyph: &str) {
+    let insets = [3u32, 2, 1, 1, 0, 0, 0, 0];
+    let mut row = 0u32;
+    while row < 56 {
+        let edge = if row < 8 { row } else if row >= 48 { 55 - row } else { 8 };
+        let inset = insets[if edge < 8 { edge as usize } else { 7 }];
+        fb_rect(x + 3 + inset, y + 4 + row, 52 - inset * 2, 1, 92, 108, 132);
+        row += 1;
+    }
+    row = 0;
+    while row < 52 {
+        let edge = if row < 8 { row } else if row >= 44 { 51 - row } else { 8 };
+        let inset = insets[if edge < 8 { edge as usize } else { 7 }];
+        fb_rect(x + inset, y + row, 52 - inset * 2, 1, 25, 48, 87);
+        row += 1;
+    }
+    row = 0;
+    while row < 50 {
+        let edge = if row < 7 { row } else if row >= 43 { 49 - row } else { 8 };
+        let inset = insets[if edge < 8 { edge as usize } else { 7 }];
+        let lighten = if row < 18 { 18 - row } else { 0 };
+        let darken = if row > 38 { (row - 38) / 2 } else { 0 };
+        let r = (base.0 as u32 + lighten).saturating_sub(darken).min(255) as u8;
+        let g = (base.1 as u32 + lighten).saturating_sub(darken).min(255) as u8;
+        let b = (base.2 as u32 + lighten).saturating_sub(darken).min(255) as u8;
+        fb_rect(x + 1 + inset, y + 1 + row, 50 - inset * 2, 1, r, g, b);
+        row += 1;
+    }
+    fb_rect(x + 7, y + 6, 38, 1, 255, 255, 255);
+    fb_text(x + 18, y + 16, glyph, 2, 255, 255, 255);
+}
+
 fn parse_kb(line: &str) -> u64 {
     let mut v = 0u64;
     for c in line.bytes() {
@@ -1847,54 +1879,38 @@ unsafe fn draw_bar(x: u32, y: u32, w: u32, h: u32, pct: u32) {
     fb_rect(x, y, fill, h, c_amber().0, c_amber().1, c_amber().2);
 }
 
-/// Angular window frame: cut top-right corner, amber title tab, focus border.
+/// Aero-style window frame with a soft title gradient and multi-step shadow.
 unsafe fn draw_window(idx: usize, focused: bool) {
     let w = &WINS[idx];
     let cut = 16u32;
-    // shadow
-    fb_rect(w.x + 6, w.y + 8, w.w, w.h, 4, 4, 10);
     let hh = if MINI[idx] { 30 } else { w.h };
+    // The full-frame compositor redraws this expanded shadow area on every move.
+    fb_rect(w.x.saturating_sub(3), w.y.saturating_sub(1), w.w + 6, hh + 5, 217, 225, 236);
+    fb_rect(w.x.saturating_sub(2), w.y + 1, w.w + 4, hh + 5, 207, 217, 231);
+    fb_rect(w.x + 1, w.y + 3, w.w + 2, hh + 3, 197, 209, 225);
     // body
     fb_rect(w.x, w.y, w.w, hh, c_winbg().0, c_winbg().1, c_winbg().2);
-    // cut the top-right corner (paint background wedge)
-    let mut k = 0u32;
-    while k < cut {
-        fb_rect(w.x + w.w - cut + k, w.y, cut - k, 1, BG_BOT.0, BG_BOT.1, BG_BOT.2);
-        k += 1;
-    }
-    // rounded corners: cut all four corners with the desktop colour at that row
-    {
-        let r = 8u32;
-        let mut k = 0u32;
-        while k < r {
-            let c = bg_at(w.y + k);
-            fb_rect(w.x, w.y + k, r - k, 1, c.0, c.1, c.2);
-            let c2 = bg_at(w.y + hh - 1 - k);
-            fb_rect(w.x, w.y + hh - 1 - k, r - k, 1, c2.0, c2.1, c2.2);
-            fb_rect(w.x + w.w - (r - k), w.y + hh - 1 - k, r - k, 1, c2.0, c2.1, c2.2);
-            k += 1;
-        }
-    }
-    // title bar (gradient: lighter top -> darker bottom = 3D feel)
-    fb_rect(w.x, w.y, w.w - cut, 30, c_wintitle().0, c_wintitle().1, c_wintitle().2);
+    let (title_top, title_bottom) = if THEME_DARK {
+        ((42, 34, 84), (28, 24, 60))
+    } else if focused {
+        ((232, 242, 255), (207, 226, 249))
+    } else {
+        ((248, 250, 252), (232, 239, 247))
+    };
+    // Soft Aero blue for the active title bar; inactive windows stay neutral.
     {
         let mut gy = 0u32;
         while gy < 30 {
-            let t = gy as u32;
-            let rr = c_wintitle().0 as u32 + (36 - t) / 2;
-            let gg = c_wintitle().1 as u32 + (30 - t) / 2;
-            let bb = c_wintitle().2 as u32 + (56 - t);
-            fb_rect(w.x, w.y + gy, w.w - cut, 1, if rr > 255 { 255 } else { rr as u8 }, if gg > 255 { 255 } else { gg as u8 }, if bb > 255 { 255 } else { bb as u8 });
+            let span = 29;
+            let mix = |top: u8, bottom: u8| {
+                (top as u32 * (span - gy) + bottom as u32 * gy) / span
+            };
+            fb_rect(w.x, w.y + gy, w.w, 1, mix(title_top.0, title_bottom.0) as u8, mix(title_top.1, title_bottom.1) as u8, mix(title_top.2, title_bottom.2) as u8);
             gy += 1;
         }
     }
-    // Aero glass: 1px white specular highlight + bottom inner bevel
-    fb_rect(w.x, w.y, w.w - cut, 1, 255, 255, 255);
-    fb_rect(w.x, w.y + 30, w.w, 1, 203, 213, 225);
-    // focus border highlight
-    if focused {
-        fb_rect(w.x, w.y, w.w - cut, 2, c_amber().0, c_amber().1, c_amber().2);
-    }
+    fb_rect(w.x + 1, w.y + 1, w.w.saturating_sub(2), 1, 255, 255, 255);
+    fb_rect(w.x + 1, w.y + 30, w.w.saturating_sub(2), 1, 203, 213, 225);
     if w.title.starts_with("files") {
         let pre: &[u8] = "files \u{2014} ".as_bytes();
         let mut tb = [0u8; 80];
@@ -1912,65 +1928,49 @@ unsafe fn draw_window(idx: usize, focused: bool) {
         }
         TITLE_BUF[..tl].copy_from_slice(&tb[..tl]);
         let t = core::str::from_utf8(&TITLE_BUF[..tl]).unwrap_or("files");
-        fb_text(w.x + 10, w.y + 11, t, 1, if focused { c_amber().0 } else { c_text().0 }, if focused { c_amber().1 } else { c_text().1 }, if focused { c_amber().2 } else { c_text().2 });
+        fb_text(w.x + 10, w.y + 11, t, 1, c_text().0, c_text().1, c_text().2);
     } else {
-        fb_text(w.x + 10, w.y + 11, w.title, 1, if focused { c_amber().0 } else { c_text().0 }, if focused { c_amber().1 } else { c_text().1 }, if focused { c_amber().2 } else { c_text().2 });
+        fb_text(w.x + 10, w.y + 11, w.title, 1, c_text().0, c_text().1, c_text().2);
     }
-    // border
-    let bcol = if focused { AMBER } else { (52, 52, 88) };
-    fb_rect(w.x, w.y, w.w - cut, 1, bcol.0, bcol.1, bcol.2);
-    fb_rect(w.x, w.y, 1, w.h, bcol.0, bcol.1, bcol.2);
-    fb_rect(w.x, w.y + hh - 1, w.w, 1, bcol.0, bcol.1, bcol.2);
-    fb_rect(w.x + w.w - 1, w.y + cut, 1, hh - cut, bcol.0, bcol.1, bcol.2);
-    // window buttons: minimise (—) and close (x) inside the title bar
+    // Crisp one-pixel frame and standard minimise/maximise/close controls.
+    let bcol = if THEME_DARK { (72, 64, 112) } else { (203, 213, 225) };
+    draw_outline(w.x, w.y, w.w, hh, bcol);
     let bx = w.x + w.w - cut - 22;
     let mx = bx - 20;
-    fb_rect(mx, w.y + 8, 14, 14, 44, 44, 78);
-    fb_rect(mx + 3, w.y + 14, 8, 2, c_text().0, c_text().1, c_text().2);
-    fb_rect(bx, w.y + 8, 14, 14, 88, 40, 48);
-    fb_text(bx + 3, w.y + 10, "x", 1, c_text().0, c_text().1, c_text().2);
+    let zx = mx - 20;
+    draw_title_button(zx, w.y + 8, 0);
+    draw_title_button(mx, w.y + 8, 1);
+    draw_title_button(bx, w.y + 8, 2);
     if MINI[idx] {
         return;
-    }
-    // diagonal of the cut corner
-    let mut k = 0u32;
-    while k < cut {
-        fb_put(w.x + w.w - cut + k, w.y + k, bcol.0, bcol.1, bcol.2);
-        k += 1;
     }
     // editor window
     if w.title == "notes" {
         draw_notes_body(w);
-        fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
         return;
     }
     // calculator window
     if w.title == "calc" {
         draw_calc_body(w);
-        fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
         return;
     }
     // settings window: interactive rows
     if w.title == "settings" {
         draw_settings_body(w);
-        fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
         return;
     }
     // files window: directory listing
     if w.title.starts_with("files") {
         draw_files_body(w);
-        fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
         return;
     }
     // terminal window draws its own live content
     if w.title == "zik-sh — terminal" {
         draw_term_body(w);
-        fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
         return;
     }
     if w.title == "system" {
         draw_sysmon(w);
-        fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
         return;
     }
     // body text (one line per \n)
@@ -1988,8 +1988,33 @@ unsafe fn draw_window(idx: usize, focused: bool) {
         }
         i += 1;
     }
-    // focus dot
-    fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
+}
+
+unsafe fn draw_title_button(x: u32, y: u32, kind: u8) {
+    let fill = if THEME_DARK {
+        (49, 42, 82)
+    } else if kind == 2 {
+        (254, 226, 226)
+    } else {
+        (255, 255, 255)
+    };
+    let edge = if THEME_DARK { (100, 92, 132) } else { (148, 163, 184) };
+    let glyph = if kind == 2 && !THEME_DARK { (153, 27, 27) } else { c_text() };
+    fb_rect(x, y, 14, 14, fill.0, fill.1, fill.2);
+    draw_outline(x, y, 14, 14, edge);
+    if kind == 0 {
+        fb_rect(x + 4, y + 9, 6, 1, glyph.0, glyph.1, glyph.2);
+    } else if kind == 1 {
+        fb_rect(x + 4, y + 4, 6, 6, glyph.0, glyph.1, glyph.2);
+        fb_rect(x + 5, y + 5, 4, 4, fill.0, fill.1, fill.2);
+    } else {
+        let mut i = 0u32;
+        while i < 6 {
+            fb_put(x + 4 + i, y + 4 + i, glyph.0, glyph.1, glyph.2);
+            fb_put(x + 9 - i, y + 4 + i, glyph.0, glyph.1, glyph.2);
+            i += 1;
+        }
+    }
 }
 
 /// Move window IDX to the top of the z-order and focus it.
