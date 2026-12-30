@@ -199,7 +199,7 @@ fn banner() {
     put("\n");
     put(BANNER_ART);
     put("\n");
-    out!("  ZikriyonOS 6.0.2  —  Kernel: ZIKOS\n");
+    out!("  ZikriyonOS 6.0.3  —  Kernel: ZIKOS\n");
     out!("  Linux {} {} {}\n", cstr(&u.release), cstr(&u.machine), cstr(&u.sysname));
     out!("  PID 1: zik-init (Rust, static, no BusyBox)\n");
     put("  Type 'help' for the built-in commands.\n\n");
@@ -345,11 +345,26 @@ pub extern "C" fn zik_start() -> ! {
     banner();
     run_rc();
     shell::boot_persist();
-    // optional GUI autostart: `gui on` writes /etc/autogui
+    // optional GUI autostart: `gui on` writes /etc/autogui; the GRUB "Desktop" entry
+    // passes zikgui on the kernel command line (direct desktop, no shell first).
     {
-        let fd = unsafe { openat(b"/etc/autogui\0".as_ptr(), O_RDONLY, 0) };
-        if fd >= 0 {
-            unsafe { close(fd) };
+        let mut cmdline = [0u8; 512];
+        let n = unsafe { shell::read_file("/proc/cmdline", &mut cmdline) };
+        let mut want = false;
+        if n > 0 {
+            let t = core::str::from_utf8(&cmdline[..n as usize]).unwrap_or("");
+            if t.contains("zikgui") {
+                want = true;
+            }
+        }
+        if !want {
+            let fd = unsafe { openat(b"/etc/autogui\0".as_ptr(), O_RDONLY, 0) };
+            if fd >= 0 {
+                unsafe { close(fd) };
+                want = true;
+            }
+        }
+        if want {
             shell::run("gui");
         }
     }

@@ -345,7 +345,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 6.0.2", &mut n);
+    push("version: ZikriyonOS 6.0.3", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1243,7 +1243,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 6.0.2 — ZikD terminal");
+        term_push("ZikriyonOS 6.0.3 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -1538,11 +1538,15 @@ pub fn gui_run() {
                     let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
                     if etype == 2 {
                         // EV_REL: 0 = X, 1 = Y
+                        // VirtualBox ka PS/2 mouse bade deltas bhejta hai -> pointer bahut
+                        // tez bhagta hai. Half speed (sirf value/2) + per-event clamp.
+                        let dv = if value > 0 { (value + 1) / 2 } else { value / 2 };
+                        let dv = if dv > 24 { 24 } else if dv < -24 { -24 } else { dv };
                         if code == 0 {
-                            let nx = CUR_X as i32 + value;
+                            let nx = CUR_X as i32 + dv;
                             CUR_X = if nx < 0 { 0 } else if nx as u32 >= FB_W { FB_W - 1 } else { nx as u32 };
                         } else if code == 1 {
-                            let ny = CUR_Y as i32 + value;
+                            let ny = CUR_Y as i32 + dv;
                             CUR_Y = if ny < 0 { 0 } else if ny as u32 >= FB_H { FB_H - 1 } else { ny as u32 };
                         }
                         if DRAG >= 0 {

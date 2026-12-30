@@ -10,7 +10,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-6.0.2}"
+VERSION="${1:-6.0.3}"
 KERNEL="$ROOT/build/linux/arch/x86/boot/bzImage"
 INITRD="$ROOT/initramfs/initramfs.cpio.gz"
 ISO="$ROOT/build/ZikriyonOS-v${VERSION}.iso"
@@ -71,6 +71,14 @@ menuentry "ZikriyonOS ${VERSION} (Safe Console / nomodeset)" {
 menuentry "ZikriyonOS ${VERSION} (VirtualBox / safe graphics 1280x800)" {
     set gfxpayload=1280x800x32,1024x768x32,800x600x32
     linux /boot/bzImage console=ttyS0,115200 console=tty0 nomodeset quiet
+    initrd /boot/initramfs.cpio.gz
+}
+
+# Desktop entry: kernel cmdline pe zikgui -> zik-init shell se pehle seedha ZikD desktop
+# kholta hai (Windows jaisa boot-to-desktop). Framebuffer modes ka fallback list.
+menuentry "ZikriyonOS ${VERSION} (Desktop — direct ZikD)" {
+    set gfxpayload=1280x800x32,1024x768x32,800x600x32
+    linux /boot/bzImage console=ttyS0,115200 console=tty0 nomodeset quiet zikgui
     initrd /boot/initramfs.cpio.gz
 }
 
