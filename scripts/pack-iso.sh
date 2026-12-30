@@ -48,7 +48,7 @@ insmod all_video
 set gfxpayload=text
 
 # DEFAULT (no choosing): boot straight into the ZikD desktop (Windows-like).
-# `zikgui` on the kernel cmdline -> zik-init opens the desktop before the shell.
+# \`zikgui\` on the kernel cmdline -> zik-init opens the desktop before the shell.
 menuentry "ZikriyonOS ${VERSION} (Desktop — direct ZikD)" {
     set gfxpayload=1280x800x32,1024x768x32,800x600x32
     linux /boot/bzImage console=ttyS0,115200 console=tty0 nomodeset quiet zikgui
