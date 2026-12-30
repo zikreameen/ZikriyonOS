@@ -99,6 +99,8 @@ static mut KEYS: bool = false;
 static mut POWER: bool = false;
 static mut POWER_SEL: usize = 0;
 static mut LAUNCHER: bool = false;
+static mut LQ: [u8; 24] = [0; 24];
+static mut LQLEN: usize = 0;
 static mut LAUNCH_SEL: usize = 0;
 static mut FILE_LINES: [[u8; 58]; 8] = [[0; 58]; 8];
 static mut FILE_LEN: [usize; 8] = [0; 8];
@@ -416,7 +418,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 7.1.0", &mut n);
+    push("version: ZikriyonOS 7.2.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -679,23 +681,87 @@ unsafe fn draw_settings_body(w: &Win) {
 }
 
 /// The launcher overlay (opens from the Z emblem or F1).
+/// Launcher search: does app `i` match the typed query (case-insensitive prefix)?
+fn lq_match(i: usize) -> bool {
+    if unsafe { LQLEN } == 0 {
+        return true;
+    }
+    let name = LAUNCH_ITEMS[i].as_bytes();
+    let q = unsafe { &LQ[..LQLEN] };
+    if name.len() < q.len() {
+        return false;
+    }
+    let mut k = 0usize;
+    while k < q.len() {
+        let a = name[k] | 0x20;
+        let b = q[k] | 0x20;
+        if a != b {
+            return false;
+        }
+        k += 1;
+    }
+    true
+}
+
+fn lq_count() -> usize {
+    let mut n = 0usize;
+    let mut i = 0usize;
+    while i < 8 {
+        if lq_match(i) {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+}
+
+/// nth visible (matching) item -> item index (-1 when out of range)
+fn lq_nth(n: usize) -> i32 {
+    let mut k = 0usize;
+    let mut i = 0usize;
+    while i < 8 {
+        if lq_match(i) {
+            if k == n {
+                return i as i32;
+            }
+            k += 1;
+        }
+        i += 1;
+    }
+    -1
+}
+
 unsafe fn draw_launcher() {
     let px = 72u32;
     let py = 90u32;
     let pw = 240u32;
-    let ph = 8 * 30 + 18;
+    let ph = 8 * 30 + 46;
     fb_rect(px + 5, py + 6, pw, ph, 4, 4, 10);
     fb_rect(px, py, pw, ph, 22, 20, 46);
     fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
     fb_text(px + 10, py + 8, "ZikriyonOS — apps", 1, AMBER.0, AMBER.1, AMBER.2);
+    // search field
+    fb_rect(px + 10, py + 26, pw - 20, 20, 14, 12, 34);
+    if LQLEN == 0 {
+        fb_text(px + 16, py + 32, "type to search...", 1, DIM.0, DIM.1, DIM.2);
+    } else {
+        fb_text(px + 16, py + 32, core::str::from_utf8(&LQ[..LQLEN]).unwrap_or(""), 1, TEXT.0, TEXT.1, TEXT.2);
+    }
     let mut i = 0usize;
+    let mut j = 0usize;
     while i < 8 {
-        let iy = py + 26 + i as u32 * 30;
-        if i == LAUNCH_SEL {
-            fb_rect(px + 6, iy - 4, pw - 12, 26, 44, 38, 88);
+        if lq_match(i) {
+            let iy = py + 54 + j as u32 * 30;
+            if i == LAUNCH_SEL {
+                fb_rect(px + 6, iy - 4, pw - 12, 26, 44, 38, 88);
+            }
+            fb_text(px + 16, iy + 4, LAUNCH_ITEMS[i], 1, TEXT.0, TEXT.1, TEXT.2);
+            j += 1;
         }
-        fb_text(px + 16, iy + 4, LAUNCH_ITEMS[i], 1, TEXT.0, TEXT.1, TEXT.2);
         i += 1;
+    }
+    if j == 0 {
+        fb_text(px + 16, py + 60, "no match", 1, DIM.0, DIM.1, DIM.2);
     }
 }
 
@@ -1487,7 +1553,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 7.1.0 — ZikD terminal");
+        term_push("ZikriyonOS 7.2.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -1563,11 +1629,57 @@ pub fn gui_run() {
                     }
                     if LAUNCHER {
                         match code {
-                            103 => LAUNCH_SEL = (LAUNCH_SEL + 7) % 8,
-                            108 => LAUNCH_SEL = (LAUNCH_SEL + 1) % 8,
+                            103 => {
+                                let mut k = 0usize;
+                                while k < 8 {
+                                    let c = if LAUNCH_SEL == 0 { 7 } else { LAUNCH_SEL - 1 };
+                                    LAUNCH_SEL = c;
+                                    if lq_match(c) {
+                                        break;
+                                    }
+                                    k += 1;
+                                }
+                            }
+                            108 => {
+                                let mut k = 0usize;
+                                while k < 8 {
+                                    LAUNCH_SEL = (LAUNCH_SEL + 1) % 8;
+                                    if lq_match(LAUNCH_SEL) {
+                                        break;
+                                    }
+                                    k += 1;
+                                }
+                            }
                             28 => launch_choose(),
-                            1 => LAUNCHER = false,
-                            _ => {}
+                            1 => {
+                                if LQLEN > 0 {
+                                    LQLEN = 0;
+                                } else {
+                                    LAUNCHER = false;
+                                }
+                            }
+                            14 => {
+                                if LQLEN > 0 {
+                                    LQLEN -= 1;
+                                }
+                            }
+                            _ => {
+                                if let Some(c) = key_char(code) {
+                                    if LQLEN < 20 && (c.is_ascii_alphanumeric() || c == b' ' || c == b'-') {
+                                        LQ[LQLEN] = c;
+                                        LQLEN += 1;
+                                        // select the first match
+                                        let mut k = 0usize;
+                                        while k < 8 {
+                                            if lq_match(k) {
+                                                LAUNCH_SEL = k;
+                                                break;
+                                            }
+                                            k += 1;
+                                        }
+                                    }
+                                }
+                            }
                         }
                         draw_all();
                         continue;
@@ -1904,10 +2016,11 @@ pub fn gui_run() {
                             draw_all();
                             continue;
                         }
-                        if value == 1 && LAUNCHER && CUR_X >= 72 && CUR_X < 312 && CUR_Y >= 116 && CUR_Y < 116 + 240 {
-                            let sel = ((CUR_Y - 116) / 30) as usize;
-                            if sel < 8 {
-                                LAUNCH_SEL = sel;
+                        if value == 1 && LAUNCHER && CUR_X >= 72 && CUR_X < 312 && CUR_Y >= 144 && CUR_Y < 144 + 240 {
+                            let vis = ((CUR_Y - 144) / 30) as usize;
+                            let sel = lq_nth(vis);
+                            if sel >= 0 {
+                                LAUNCH_SEL = sel as usize;
                                 launch_choose();
                             }
                             draw_all();
