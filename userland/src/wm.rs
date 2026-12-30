@@ -1784,10 +1784,27 @@ unsafe fn draw_desktop() {
             WALL_READY = true;
             WALL_WP = WP % 3;
         }
-        // blit the cached wallpaper into the current target (back buffer or FB)
+        // Copy only packed XRGB framebuffers; other formats go through fb_put so
+        // pixel size, scanline padding, and FB_LEN are honored.
         let dst = if !crate::fb::FB_TARGET.is_null() { crate::fb::FB_TARGET } else { crate::fb::FB };
         if !dst.is_null() {
-            core::ptr::copy_nonoverlapping(WALLBUF.as_ptr(), dst, need);
+            let packed_stride = FB_W as usize * 4;
+            if FB_BPP == 32 && FB_STRIDE as usize == packed_stride && FB_LEN >= need {
+                let src = core::ptr::addr_of!(WALLBUF).cast::<u8>();
+                core::ptr::copy_nonoverlapping(src, dst, need);
+            } else {
+                let mut y = 0u32;
+                while y < FB_H {
+                    let row = y as usize * packed_stride;
+                    let mut x = 0u32;
+                    while x < FB_W {
+                        let offset = row + x as usize * 4;
+                        fb_put(x, y, WALLBUF[offset + 2], WALLBUF[offset + 1], WALLBUF[offset]);
+                        x += 1;
+                    }
+                    y += 1;
+                }
+            }
         }
     } else {
         let mut y = 0u32;
