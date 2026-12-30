@@ -101,6 +101,8 @@ static mut ABOUT: bool = false;
 static mut QS: bool = false;
 static mut NOTIF: bool = false;
 static mut CAL: bool = false;
+static mut LAST_CLICK_MS: u64 = 0;
+static mut LAST_CLICK_WIN: usize = 99;
 static mut QS_TZ: [u8; 16] = [0; 16];
 static mut QS_TZ_LEN: usize = 0;
 static mut OV: bool = false;
@@ -544,7 +546,7 @@ unsafe fn draw_notif() {
     fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
     let (mem_pct, _load, up_min) = sys_stats();
     let mut n1 = [0u8; 32];
-    let a = b"ZikriyonOS 18.0.0 - boot complete";
+    let a = b"ZikriyonOS 19.0.0 - boot complete";
     n1[..a.len()].copy_from_slice(a);
     let mut n2 = [0u8; 32];
     n2[..16].copy_from_slice(b"RAM used: ");
@@ -784,7 +786,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 18.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 19.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -1016,7 +1018,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 18.0.0", &mut n);
+    push("version: ZikriyonOS 19.0.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -2284,7 +2286,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 18.0.0 — ZikD terminal");
+        term_push("ZikriyonOS 19.0.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -3109,9 +3111,18 @@ pub fn gui_run() {
                                 }
                                 raise_window(hi);
                                 if CUR_Y >= w.y && CUR_Y < w.y + 30 && !MINI[hi] {
-                                    DRAG = hit;
-                                    DRAG_DX = CUR_X as i32 - w.x as i32;
-                                    DRAG_DY = CUR_Y as i32 - w.y as i32;
+                                    // double-click on the title bar = maximise / restore (Windows)
+                                    let now = mono_ms();
+                                    if LAST_CLICK_WIN == hi && now.saturating_sub(LAST_CLICK_MS) < 400 {
+                                        toggle_max(hi);
+                                        LAST_CLICK_WIN = 99;
+                                    } else {
+                                        LAST_CLICK_MS = now;
+                                        LAST_CLICK_WIN = hi;
+                                        DRAG = hit;
+                                        DRAG_DX = CUR_X as i32 - w.x as i32;
+                                        DRAG_DY = CUR_Y as i32 - w.y as i32;
+                                    }
                                 }
                             }
                             draw_all();
