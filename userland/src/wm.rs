@@ -101,6 +101,8 @@ static mut ABOUT: bool = false;
 static mut QS: bool = false;
 static mut NOTIF: bool = false;
 static mut CAL: bool = false;
+static mut QS_TZ: [u8; 16] = [0; 16];
+static mut QS_TZ_LEN: usize = 0;
 static mut OV: bool = false;
 static mut STORE: bool = false;
 static mut ZK: bool = false;
@@ -542,7 +544,7 @@ unsafe fn draw_notif() {
     fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
     let (mem_pct, _load, up_min) = sys_stats();
     let mut n1 = [0u8; 32];
-    let a = b"ZikriyonOS 17.0.0 - boot complete";
+    let a = b"ZikriyonOS 18.0.0 - boot complete";
     n1[..a.len()].copy_from_slice(a);
     let mut n2 = [0u8; 32];
     n2[..16].copy_from_slice(b"RAM used: ");
@@ -582,16 +584,55 @@ unsafe fn draw_qs_btn() {
     fb_text(bx + 14, 20, "QS", 1, TEXT.0, TEXT.1, TEXT.2);
 }
 
-unsafe fn qs_labels() -> ([&'static str; 4], [&'static str; 4]) {
-    let names = ["Wallpaper", "About ZikriyonOS", "Settings", "Power"];
-    let mut vals = ["", "", "", ""];
+unsafe fn qs_labels() -> ([&'static str; 5], [&'static str; 5]) {
+    let names = ["Wallpaper", "Timezone", "About ZikriyonOS", "Settings", "Power"];
+    let mut vals = ["", "", "", "", ""];
     vals[0] = WP_NAMES[WP % 3];
+    let mut tz = [0u8; 32];
+    let t = crate::shell::read_file("/etc/timezone", &mut tz);
+    let src: &[u8] = if t > 0 { &tz[..t as usize] } else { b"+05:30\n" };
+    let mut n = 0usize;
+    while n < src.len() && n < 15 && src[n] != b'\n' && src[n] != b'\r' && src[n] != b' ' {
+        QS_TZ[n] = src[n];
+        n += 1;
+    }
+    QS_TZ_LEN = n;
+    vals[1] = core::str::from_utf8(&QS_TZ[..QS_TZ_LEN]).unwrap_or("+05:30");
     (names, vals)
+}
+
+/// Cycle /etc/timezone through TZ_LIST (quick settings row).
+unsafe fn tz_cycle() {
+    let mut tz = [0u8; 32];
+    let t = crate::shell::read_file("/etc/timezone", &mut tz);
+    let cur = if t > 0 { core::str::from_utf8(&tz[..t as usize]).unwrap_or("+05:30").trim() } else { "+05:30" };
+    let mut idx = 0usize;
+    let mut i = 0usize;
+    while i < 5 {
+        if TZ_LIST[i] == cur {
+            idx = i;
+        }
+        i += 1;
+    }
+    let next = TZ_LIST[(idx + 1) % 5];
+    let p = PathBuf::from("/etc/timezone");
+    let fd = unsafe { openat(p.as_ptr(), O_WRONLY | O_CREAT | O_TRUNC, 0o644) };
+    if fd >= 0 {
+        let mut buf = [0u8; 16];
+        let mut k = 0usize;
+        for &c in next.as_bytes() {
+            buf[k] = c;
+            k += 1;
+        }
+        buf[k] = b'\n';
+        unsafe { write(fd, buf.as_ptr(), k + 1) };
+        unsafe { close(fd) };
+    }
 }
 
 unsafe fn draw_qs() {
     let pw = 320u32;
-    let ph = 4 * 34 + 56;
+    let ph = 5 * 34 + 56;
     let px = FB_W.saturating_sub(pw + 16);
     let py = 46u32;
     fb_rect(px + 5, py + 6, pw, ph, 4, 4, 12);
@@ -600,13 +641,13 @@ unsafe fn draw_qs() {
     fb_text(px + 14, py + 12, "Quick settings", 1, AMBER.0, AMBER.1, AMBER.2);
     let (names, vals) = qs_labels();
     let mut i = 0usize;
-    while i < 4 {
+    while i < 5 {
         let iy = py + 36 + i as u32 * 34;
         let sel = i == QS_SEL;
         fb_rect(px + 10, iy, pw - 20, 30, if sel { 56 } else { 30 }, if sel { 44 } else { 24 }, if sel { 112 } else { 74 });
         fb_text(px + 20, iy + 10, names[i], 1, TEXT.0, TEXT.1, TEXT.2);
-        if i == 0 {
-            fb_text(px + 150, iy + 10, vals[0], 1, AMBER.0, AMBER.1, AMBER.2);
+        if i == 0 || i == 1 {
+            fb_text(px + 150, iy + 10, vals[i], 1, AMBER.0, AMBER.1, AMBER.2);
         }
         i += 1;
     }
@@ -616,9 +657,10 @@ unsafe fn draw_qs() {
 unsafe fn qs_choose() {
     match QS_SEL {
         0 => { WP = (WP + 1) % 3; }
-        1 => { QS = false; ABOUT = true; }
-        2 => { QS = false; LAUNCHER = true; LAUNCH_SEL = 4; LQLEN = 0; }
-        3 => { QS = false; POWER = true; POWER_SEL = 0; }
+        1 => { tz_cycle(); }
+        2 => { QS = false; ABOUT = true; }
+        3 => { QS = false; LAUNCHER = true; LAUNCH_SEL = 4; LQLEN = 0; }
+        4 => { QS = false; POWER = true; POWER_SEL = 0; }
         _ => {}
     }
     draw_all();
@@ -742,7 +784,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 17.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 18.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -974,7 +1016,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 17.0.0", &mut n);
+    push("version: ZikriyonOS 18.0.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -2242,7 +2284,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 17.0.0 — ZikD terminal");
+        term_push("ZikriyonOS 18.0.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -2418,8 +2460,8 @@ pub fn gui_run() {
                     }
                     if QS {
                         match code {
-                            103 => { QS_SEL = if QS_SEL == 0 { 3 } else { QS_SEL - 1 }; draw_all(); }
-                            108 => { QS_SEL = (QS_SEL + 1) % 4; draw_all(); }
+                            103 => { QS_SEL = if QS_SEL == 0 { 4 } else { QS_SEL - 1 }; draw_all(); }
+                            108 => { QS_SEL = (QS_SEL + 1) % 5; draw_all(); }
                             28 => qs_choose(),
                             1 => { QS = false; draw_all(); }
                             _ => {}
@@ -2930,7 +2972,7 @@ pub fn gui_run() {
                             let pw = 320u32;
                             let px = FB_W.saturating_sub(pw + 16);
                             let py = 46u32;
-                            if CUR_X >= px && CUR_X < px + pw && CUR_Y >= py + 36 && CUR_Y < py + 36 + 4 * 34 {
+                            if CUR_X >= px && CUR_X < px + pw && CUR_Y >= py + 36 && CUR_Y < py + 36 + 5 * 34 {
                                 QS_SEL = ((CUR_Y - py - 36) / 34) as usize;
                                 qs_choose();
                                 continue;
