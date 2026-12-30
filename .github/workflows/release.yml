@@ -81,10 +81,10 @@ jobs:
           ZIKOS_GIT_SHA: ${{ github.sha }}
           ZIKOS_TARGET: x86_64-unknown-linux-gnu
         run: |
-          scripts/build-userland.sh
-          scripts/build-kernel.sh
-          initramfs/build-initramfs.sh
-          scripts/pack-iso.sh "$ZIKOS_VERSION"
+          bash scripts/build-userland.sh
+          bash scripts/build-kernel.sh
+          bash initramfs/build-initramfs.sh
+          bash scripts/pack-iso.sh "$ZIKOS_VERSION"
       - name: Package ISO, initramfs, source archive and checksums
         shell: bash
         run: |
