@@ -96,6 +96,8 @@ static mut FILE_PATH: [u8; 64] = [0; 64];
 static mut FILE_PATH_LEN: usize = 0;
 static mut TITLE_BUF: [u8; 80] = [0; 80];
 static mut KEYS: bool = false;
+static mut POWER: bool = false;
+static mut POWER_SEL: usize = 0;
 static mut LAUNCHER: bool = false;
 static mut LAUNCH_SEL: usize = 0;
 static mut FILE_LINES: [[u8; 58]; 8] = [[0; 58]; 8];
@@ -204,6 +206,38 @@ unsafe fn draw_view() {
         ly += 14;
         i += 1;
     }
+}
+
+/// Power menu (Cosmic): clock pill pe click -> Shut down / Restart / Cancel.
+const POWER_ITEMS: [&str; 3] = ["Shut down", "Restart", "Cancel"];
+
+unsafe fn draw_power() {
+    let pw = 300u32;
+    let ph = 196u32;
+    let px = (FB_W - pw) / 2;
+    let py = 120u32;
+    fb_rect(px + 5, py + 6, pw, ph, 4, 4, 12);
+    fb_rect(px, py, pw, ph, 24, 18, 60);
+    fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
+    fb_text(px + 18, py + 16, "Power", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 18, py + 44, "ZikriyonOS 7.1.0", 1, DIM.0, DIM.1, DIM.2);
+    let mut i = 0usize;
+    while i < 3 {
+        let iy = py + 70 + i as u32 * 36;
+        let sel = i == POWER_SEL;
+        fb_rect(px + 14, iy, pw - 28, 30, if sel { 60 } else { 30 }, if sel { 46 } else { 24 }, if sel { 120 } else { 74 });
+        fb_text(px + 30, iy + 10, POWER_ITEMS[i], 1, if sel { 255 } else { TEXT.0 }, if sel { 255 } else { TEXT.1 }, if sel { 255 } else { TEXT.2 });
+        i += 1;
+    }
+}
+
+unsafe fn power_choose() {
+    match POWER_SEL {
+        0 => { POWER = false; crate::shell::run("poweroff"); }
+        1 => { POWER = false; crate::shell::run("reboot"); }
+        _ => { POWER = false; }
+    }
+    draw_all();
 }
 
 /// Shortcut keys overlay (F12).
@@ -382,7 +416,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 7.0.0", &mut n);
+    push("version: ZikriyonOS 7.1.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1163,6 +1197,9 @@ unsafe fn draw_all() {
     if KEYS {
         draw_keys();
     }
+    if POWER {
+        draw_power();
+    }
     // mouse cursor: small amber arrow (7x11)
     let cx = CUR_X;
     let cy = CUR_Y;
@@ -1450,7 +1487,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 7.0.0 — ZikD terminal");
+        term_push("ZikriyonOS 7.1.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -1486,6 +1523,16 @@ pub fn gui_run() {
                     let code = u16::from_le_bytes([ev[18], ev[19]]);
                     let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
                     if etype != 1 || value != 1 {
+                        continue;
+                    }
+                    if POWER {
+                        match code {
+                            103 => { POWER_SEL = if POWER_SEL == 0 { 2 } else { POWER_SEL - 1 }; draw_all(); }
+                            108 => { POWER_SEL = (POWER_SEL + 1) % 3; draw_all(); }
+                            28 => power_choose(),
+                            1 => { POWER = false; draw_all(); }
+                            _ => {}
+                        }
                         continue;
                     }
                     if KEYS {
@@ -1834,6 +1881,26 @@ pub fn gui_run() {
                             // the Z emblem: toggle the launcher
                             LAUNCHER = !LAUNCHER;
                             LAUNCH_SEL = 0;
+                            draw_all();
+                            continue;
+                        }
+                        if value == 1 && POWER {
+                            let pw = 300u32;
+                            let px = (FB_W - pw) / 2;
+                            let py = 120u32;
+                            if CUR_X >= px && CUR_X < px + pw && CUR_Y >= py + 70 && CUR_Y < py + 70 + 3 * 36 {
+                                POWER_SEL = ((CUR_Y - py - 70) / 36) as usize;
+                                power_choose();
+                                continue;
+                            }
+                            POWER = false;
+                            draw_all();
+                            continue;
+                        }
+                        if value == 1 && CUR_X >= (FB_W - 150) / 2 && CUR_X < (FB_W + 150) / 2 && CUR_Y >= 10 && CUR_Y < 40 {
+                            // the top clock pill: open the power menu
+                            POWER = true;
+                            POWER_SEL = 0;
                             draw_all();
                             continue;
                         }
