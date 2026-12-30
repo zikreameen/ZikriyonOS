@@ -100,6 +100,7 @@ static mut POWER: bool = false;
 static mut ABOUT: bool = false;
 static mut QS: bool = false;
 static mut NOTIF: bool = false;
+static mut CAL: bool = false;
 static mut OV: bool = false;
 static mut STORE: bool = false;
 static mut ZK: bool = false;
@@ -452,6 +453,60 @@ unsafe fn draw_zk() {
     fb_text(px + 16, py + ph - 20, "Enter = search/open  |  Esc = band  |  Backspace = delete", 1, DIM.0, DIM.1, DIM.2);
 }
 
+
+/// Calendar flyout (Win11): dock clock pe click -> current month grid, today highlighted.
+unsafe fn draw_cal() {
+    let pw = 300u32;
+    let ph = 240u32;
+    let px = FB_W.saturating_sub(pw + 16);
+    let py = FB_H.saturating_sub(44 + ph + 10);
+    fb_rect(px + 5, py + 6, pw, ph, 4, 4, 12);
+    fb_rect(px, py, pw, ph, 24, 18, 60);
+    fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
+    let t = realtime_secs();
+    let days = t.div_euclid(86400) + 5 * 3600 / 86400; // rough IST day shift
+    let (yy, mo, dd) = crate::shell::civil_from_days(days);
+    let months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    let mn = months[if mo >= 1 && mo <= 12 { (mo - 1) as usize } else { 0 }];
+    fb_text(px + 14, py + 12, mn, 1, AMBER.0, AMBER.1, AMBER.2);
+    fb_text(px + 14 + mn.len() as u32 * 8 + 8, py + 12, core::str::from_utf8(&yy_digits(yy)).unwrap_or("2026"), 1, DIM.0, DIM.1, DIM.2);
+    let hdr = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+    let mut i = 0usize;
+    while i < 7 {
+        fb_text(px + 16 + i as u32 * 38, py + 40, hdr[i], 1, DIM.0, DIM.1, DIM.2);
+        i += 1;
+    }
+    // weekday of the 1st: 1970-01-01 was a Thursday (4 with Monday = 0)
+    let first = days - (dd as i64 - 1);
+    let wd = ((first + 3).rem_euclid(7)) as u32;
+    // days in month
+    let mut dim = 31u32;
+    if mo == 4 || mo == 6 || mo == 9 || mo == 11 { dim = 30; }
+    if mo == 2 { dim = if (yy % 4 == 0 && yy % 100 != 0) || yy % 400 == 0 { 29 } else { 28 }; }
+    let mut d = 1u32;
+    while d <= dim {
+        let cell = wd + d - 1;
+        let col = cell % 7;
+        let row = cell / 7;
+        let cx = px + 16 + col * 38;
+        let cy = py + 60 + row * 26;
+        if d == dd {
+            fb_rect(cx - 4, cy - 4, 30, 22, 92, 70, 180);
+        }
+        let mut db = [0u8; 4];
+        db[0] = b'0' + (d / 10) as u8;
+        db[1] = b'0' + (d % 10) as u8;
+        fb_text(cx, cy, core::str::from_utf8(&db[..2]).unwrap_or("1"), 1, TEXT.0, TEXT.1, TEXT.2);
+        d += 1;
+    }
+    fb_text(px + 14, py + ph - 18, "Esc / click = band", 1, DIM.0, DIM.1, DIM.2);
+}
+
+fn yy_digits(yy: i64) -> [u8; 4] {
+    let y = if yy < 0 { 0 } else { yy as u32 };
+    [b'0' + (y / 1000) as u8, b'0' + ((y / 100) % 10) as u8, b'0' + ((y / 10) % 10) as u8, b'0' + (y % 10) as u8]
+}
+
 unsafe fn draw_bell_btn() {
     let bx = FB_W.saturating_sub(110);
     fb_rect(bx, 10, 44, 28, 30, 24, 70);
@@ -471,7 +526,7 @@ unsafe fn draw_notif() {
     fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
     let (mem_pct, _load, up_min) = sys_stats();
     let mut n1 = [0u8; 32];
-    let a = b"ZikriyonOS 14.0.0 - boot complete";
+    let a = b"ZikriyonOS 15.0.0 - boot complete";
     n1[..a.len()].copy_from_slice(a);
     let mut n2 = [0u8; 32];
     n2[..16].copy_from_slice(b"RAM used: ");
@@ -671,7 +726,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 14.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 15.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -903,7 +958,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 14.0.0", &mut n);
+    push("version: ZikriyonOS 15.0.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1830,6 +1885,9 @@ unsafe fn draw_now() {
     if NOTIF {
         draw_notif();
     }
+    if CAL {
+        draw_cal();
+    }
     if OV {
         draw_ov();
     }
@@ -2168,7 +2226,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 14.0.0 — ZikD terminal");
+        term_push("ZikriyonOS 15.0.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -2326,6 +2384,13 @@ pub fn gui_run() {
                         OV = !OV;
                         OV_SEL = FOCUS;
                         draw_all();
+                        continue;
+                    }
+                    if CAL {
+                        if code == 1 || code == 28 || code == 88 {
+                            CAL = false;
+                            draw_all();
+                        }
                         continue;
                     }
                     if NOTIF {
@@ -2821,6 +2886,16 @@ pub fn gui_run() {
                                 continue;
                             }
                             OV = false;
+                            draw_all();
+                            continue;
+                        }
+                        if value == 1 && CAL {
+                            CAL = false;
+                            draw_all();
+                            continue;
+                        }
+                        if value == 1 && CUR_Y >= FB_H.saturating_sub(44) && CUR_X >= FB_W.saturating_sub(80) {
+                            CAL = !CAL;
                             draw_all();
                             continue;
                         }
