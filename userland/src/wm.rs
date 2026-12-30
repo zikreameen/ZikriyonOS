@@ -596,7 +596,7 @@ unsafe fn draw_notif() {
     fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
     let (mem_pct, _load, up_min) = sys_stats();
     let mut n1 = [0u8; 32];
-    let a = b"ZikriyonOS 25.0.0 - boot complete";
+    let a = b"ZikriyonOS 26.0.0 - boot complete";
     n1[..a.len()].copy_from_slice(a);
     let mut n2 = [0u8; 32];
     n2[..16].copy_from_slice(b"RAM used: ");
@@ -836,7 +836,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 25.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 26.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -967,14 +967,24 @@ unsafe fn ctx_choose() {
 }
 
 unsafe fn draw_files_body(w: &Win) {
+    // sidebar: quick locations
+    fb_rect(w.x, w.y + 30, 64, w.h - 30, 26, 22, 58);
+    fb_rect(w.x + 64, w.y + 30, 1, w.h - 30, 60, 56, 110);
+    let names = ["Home", "Root", "/etc", "/tmp"];
+    let mut k = 0usize;
+    while k < 4 {
+        let sy = w.y + 38 + k as u32 * 18;
+        fb_text(w.x + 8, sy, names[k], 1, TEXT.0, TEXT.1, TEXT.2);
+        k += 1;
+    }
     let mut ly = w.y + 42;
     let mut i = 0usize;
     while i < FILE_N {
         if i == FILE_SEL {
-            fb_rect(w.x + 6, ly - 3, w.w - 12, 14, 44, 38, 88);
+            fb_rect(w.x + 70, ly - 3, w.w - 76, 14, 44, 38, 88);
         }
         if let Ok(t) = core::str::from_utf8(&FILE_LINES[i][..FILE_LEN[i]]) {
-            fb_text(w.x + 12, ly, t, 1, TEXT.0, TEXT.1, TEXT.2);
+            fb_text(w.x + 76, ly, t, 1, TEXT.0, TEXT.1, TEXT.2);
         }
         ly += 14;
         i += 1;
@@ -1077,7 +1087,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 25.0.0", &mut n);
+    push("version: ZikriyonOS 26.0.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -2348,7 +2358,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 25.0.0 — ZikD terminal");
+        term_push("ZikriyonOS 26.0.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -3036,6 +3046,16 @@ pub fn gui_run() {
                                 continue;
                             }
                             OV = false;
+                            draw_all();
+                            continue;
+                        }
+                        if value == 1 && !CLOSED[3] && CUR_X >= WINS[3].x && CUR_X < WINS[3].x + 64 && CUR_Y >= WINS[3].y + 38 && CUR_Y < WINS[3].y + 38 + 4 * 18 {
+                            // files sidebar: Home / Root / /etc / /tmp
+                            let paths = ["/root", "/", "/etc", "/tmp"];
+                            let k = ((CUR_Y - WINS[3].y - 38) / 18) as usize;
+                            files_load(paths[k]);
+                            FOCUS = 3;
+                            raise_window(3);
                             draw_all();
                             continue;
                         }
