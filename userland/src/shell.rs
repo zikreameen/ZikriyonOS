@@ -3328,6 +3328,81 @@ fn z_url_encode(q: &str, out: &mut [u8; 256]) -> usize {
     n
 }
 
+
+/// Zinkyte HTML view: print /tmp/zk.out with tags stripped and basic entities decoded.
+fn zk_show_html() {
+    let mut b = [0u8; 16384];
+    let n = unsafe { read_file("/tmp/zk.out", &mut b) };
+    if n <= 0 {
+        out!("Zinkyte: koi page nahi mila\n");
+        return;
+    }
+    let raw = &b[..n as usize];
+    let mut line = [0u8; 120];
+    let mut ll = 0usize;
+    let mut in_tag = false;
+    let mut lines_out = 0usize;
+    let mut i = 0usize;
+    while i < raw.len() && lines_out < 60 {
+        let c = raw[i];
+        if c == b'<' {
+            in_tag = true;
+            i += 1;
+            continue;
+        }
+        if c == b'>' {
+            in_tag = false;
+            i += 1;
+            continue;
+        }
+        if in_tag {
+            i += 1;
+            continue;
+        }
+        if c == b'\n' || c == b'\r' {
+            if ll > 0 {
+                out!("{}\n", core::str::from_utf8(&line[..ll]).unwrap_or(""));
+                lines_out += 1;
+                ll = 0;
+            }
+            i += 1;
+            continue;
+        }
+        if c == b'&' {
+            // skip entities: &...;
+            let mut j = i + 1;
+            let mut k = 0usize;
+            while j < raw.len() && k < 8 && raw[j] != b';' {
+                j += 1;
+                k += 1;
+            }
+            if j < raw.len() && raw[j] == b';' {
+                let e = &raw[i + 1..j];
+                let ch: u8 = if e == b"amp" { b'&' } else if e == b"lt" { b'<' } else if e == b"gt" { b'>' } else if e == b"quot" { b'"' } else if e == b"nbsp" { b' ' } else { b' ' };
+                if ll < 118 {
+                    line[ll] = ch;
+                    ll += 1;
+                }
+                i = j + 1;
+                continue;
+            }
+        }
+        if c >= 0x20 && c < 0x7f {
+            if ll < 118 {
+                line[ll] = c;
+                ll += 1;
+            }
+        }
+        i += 1;
+    }
+    if ll > 0 {
+        out!("{}\n", core::str::from_utf8(&line[..ll]).unwrap_or(""));
+    }
+    if lines_out == 0 && ll == 0 {
+        out!("Zinkyte: page khali hai\n");
+    }
+}
+
 /// `zinkyte` — the Zinkyte browser: search or open a URL.
 ///   zinkyte <query|https://url>   search with the current engine / open the page
 ///   zinkyte engine [name]         show or switch the search engine
@@ -3381,7 +3456,8 @@ fn cmd_zinkyte(arg: Option<&str>, arg2: Option<&str>) {
         Some(q) => {
             if q.starts_with("http://") || q.starts_with("https://") {
                 out!("Zinkyte: open {}\n", q);
-                cmd_wget(Some(q), None);
+                cmd_wget(Some(q), Some("/tmp/zk.out"));
+                zk_show_html();
                 return;
             }
             let mut url = [0u8; 300];
@@ -3395,7 +3471,8 @@ fn cmd_zinkyte(arg: Option<&str>, arg2: Option<&str>) {
             if idx == 0 {
                 out!("Zinkyte search server abhi live nahi hai — 'zinkyte engine google' se switch karo.\n");
             }
-            cmd_wget(Some(u), None);
+            cmd_wget(Some(u), Some("/tmp/zk.out"));
+            zk_show_html();
         }
     }
 }
@@ -4126,7 +4203,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 21.0.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 22.0.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
