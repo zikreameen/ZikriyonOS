@@ -185,9 +185,28 @@ pub unsafe fn fb_text(x: u32, y: u32, s: &str, scale: u32, r: u8, g: u8, b: u8) 
 }
 
 /// Draw an 80x80 P3 PPM (the ZikriyonOS logo) scaled by SCALE at (X, Y).
+static mut PPM_CACHE: [u8; 65536] = [0; 65536];
+static mut PPM_CACHE_N: usize = 0;
+static mut PPM_CACHE_LOGO: bool = false;
+
 pub unsafe fn fb_ppm(x: u32, y: u32, scale: u32, path: &str) -> bool {
     let mut buf = [0u8; 65536];
-    let n = crate::shell::read_file(path, &mut buf);
+    let n: isize;
+    if path == "/usr/share/zikos/logo.ppm" {
+        // cache the OS logo (read from disk once, then reuse)
+        if !PPM_CACHE_LOGO || PPM_CACHE_N == 0 {
+            let r = crate::shell::read_file(path, &mut PPM_CACHE);
+            if r <= 0 {
+                return false;
+            }
+            PPM_CACHE_N = r as usize;
+            PPM_CACHE_LOGO = true;
+        }
+        buf[..PPM_CACHE_N].copy_from_slice(&PPM_CACHE[..PPM_CACHE_N]);
+        n = PPM_CACHE_N as isize;
+    } else {
+        n = crate::shell::read_file(path, &mut buf);
+    }
     if n <= 0 {
         return false;
     }
