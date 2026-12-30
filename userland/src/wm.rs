@@ -97,6 +97,7 @@ static mut FILE_PATH_LEN: usize = 0;
 static mut TITLE_BUF: [u8; 80] = [0; 80];
 static mut KEYS: bool = false;
 static mut POWER: bool = false;
+static mut ABOUT: bool = false;
 static mut POWER_SEL: usize = 0;
 static mut LAUNCHER: bool = false;
 static mut LQ: [u8; 24] = [0; 24];
@@ -208,6 +209,40 @@ unsafe fn draw_view() {
         ly += 14;
         i += 1;
     }
+}
+
+/// About ZikriyonOS panel (Cosmic): system widget pe click.
+unsafe fn draw_about() {
+    let pw = 520u32;
+    let ph = 300u32;
+    let px = (FB_W - pw) / 2;
+    let py = 160u32;
+    fb_rect(px + 6, py + 8, pw, ph, 4, 4, 12);
+    fb_rect(px, py, pw, ph, 24, 18, 60);
+    fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
+    fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
+    fb_text(px + 200, py + 24, "ZikriyonOS 7.3.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
+    let u = crate::sys::uname();
+    fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(px + 110, py + 140, core::str::from_utf8(cstr_bytes(&u.release)).unwrap_or("7.3.11-ZIKOS"), 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 20, py + 162, "Machine", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(px + 110, py + 162, core::str::from_utf8(cstr_bytes(&u.machine)).unwrap_or("x86_64"), 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 20, py + 184, "Hostname", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(px + 110, py + 184, core::str::from_utf8(cstr_bytes(&u.nodename)).unwrap_or("ZIKOS"), 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 20, py + 206, "Init", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(px + 110, py + 206, "zik-init (Rust, static, no_std/no_libc)", 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 20, py + 228, "Display", 1, DIM.0, DIM.1, DIM.2);
+    fb_text(px + 110, py + 228, "ZikD + ZikWM (Noor) - fbdev framebuffer", 1, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 20, py + 262, "Esc / click = band", 1, DIM.0, DIM.1, DIM.2);
+}
+
+fn cstr_bytes(b: &[u8]) -> &[u8] {
+    let mut n = 0usize;
+    while n < b.len() && b[n] != 0 {
+        n += 1;
+    }
+    &b[..n]
 }
 
 /// Power menu (Cosmic): clock pill pe click -> Shut down / Restart / Cancel.
@@ -418,7 +453,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 7.2.0", &mut n);
+    push("version: ZikriyonOS 7.3.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1266,6 +1301,9 @@ unsafe fn draw_all() {
     if POWER {
         draw_power();
     }
+    if ABOUT {
+        draw_about();
+    }
     // mouse cursor: small amber arrow (7x11)
     let cx = CUR_X;
     let cy = CUR_Y;
@@ -1553,7 +1591,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 7.2.0 — ZikD terminal");
+        term_push("ZikriyonOS 7.3.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -1589,6 +1627,13 @@ pub fn gui_run() {
                     let code = u16::from_le_bytes([ev[18], ev[19]]);
                     let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
                     if etype != 1 || value != 1 {
+                        continue;
+                    }
+                    if ABOUT {
+                        if code == 1 || code == 88 || code == 28 {
+                            ABOUT = false;
+                            draw_all();
+                        }
                         continue;
                     }
                     if POWER {
@@ -1995,6 +2040,20 @@ pub fn gui_run() {
                             LAUNCH_SEL = 0;
                             draw_all();
                             continue;
+                        }
+                        if value == 1 && ABOUT {
+                            ABOUT = false;
+                            draw_all();
+                            continue;
+                        }
+                        if value == 1 {
+                            let cw = 236u32;
+                            let cx = FB_W.saturating_sub(cw + 24);
+                            if CUR_X >= cx && CUR_X < cx + cw && CUR_Y >= 124 && CUR_Y < 124 + 104 {
+                                ABOUT = true;
+                                draw_all();
+                                continue;
+                            }
                         }
                         if value == 1 && POWER {
                             let pw = 300u32;
