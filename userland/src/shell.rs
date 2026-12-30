@@ -1062,6 +1062,7 @@ fn cmd_help() {
     out!("  zikdm [on|off]    ZikDM login screen before the desktop (user + password)\n");
     out!("  setup             first-boot setup wizard (hostname, timezone, gui autostart, login)\n");
     out!("  splash            boot splash (logo) dikhao\n");
+    out!("  zinkyte <query>   Zinkyte browser — search / open a URL (zinkyte engine google)\n");
     out!("  zikfetch          show ZikriyonOS system info\n");
     out!("  ls -R [dir]       recursive directory listing\n");
     out!("  find PATTERN [DIR]  find files by name (glob * and ?)\n");
@@ -3278,6 +3279,127 @@ fn dns_resolve_a(name: &str, server: [u8; 4]) -> Option<[u8; 4]> {
 }
 
 /// `wget http://HOST[:PORT]/PATH [OUTFILE]` — HTTP/1.0 GET over a TCP socket.
+// ---------- v8.0.0: Zinkyte — browser (search + open) ----------
+
+/// Search engines: (name, search URL prefix). "zinkyte" is the default.
+const Z_ENGINES: [(&str, &str); 5] = [
+    ("zinkyte", "https://zinkyte.com/search?q="),
+    ("google", "https://www.google.com/search?q="),
+    ("bing", "https://www.bing.com/search?q="),
+    ("duckduckgo", "https://html.duckduckgo.com/html/?q="),
+    ("brevo", "https://www.brevo.com/?s="),
+];
+
+fn z_engine_idx() -> usize {
+    let mut b = [0u8; 64];
+    let n = unsafe { read_file("/etc/zinkte.conf", &mut b) };
+    if n <= 0 {
+        return 0;
+    }
+    let t = core::str::from_utf8(&b[..n as usize]).unwrap_or("");
+    let mut i = 0usize;
+    while i < Z_ENGINES.len() {
+        if t.contains(Z_ENGINES[i].0) {
+            return i;
+        }
+        i += 1;
+    }
+    0
+}
+
+fn z_url_encode(q: &str, out: &mut [u8; 256]) -> usize {
+    let mut n = 0usize;
+    for &c in q.as_bytes() {
+        if c == b' ' {
+            out[n] = b'+';
+            n += 1;
+        } else if c.is_ascii_alphanumeric() || c == b'-' || c == b'_' || c == b'.' || c == b'~' || c == b':' || c == b'/' {
+            out[n] = c;
+            n += 1;
+        } else if n + 3 < 256 {
+            out[n] = b'%';
+            let hi = b"0123456789ABCDEF"[(c >> 4) as usize];
+            let lo = b"0123456789ABCDEF"[(c & 15) as usize];
+            out[n + 1] = hi;
+            out[n + 2] = lo;
+            n += 3;
+        }
+    }
+    n
+}
+
+/// `zinkyte` — the Zinkyte browser: search or open a URL.
+///   zinkyte <query|https://url>   search with the current engine / open the page
+///   zinkyte engine [name]         show or switch the search engine
+///   zinkyte                       help + engine list
+fn cmd_zinkyte(arg: Option<&str>, arg2: Option<&str>) {
+    let idx = z_engine_idx();
+    match arg {
+        None => {
+            out!("Zinkyte — browser (search + open)\n");
+            out!("  zinkyte <query>            search\n");
+            out!("  zinkyte https://host/path  open a page\n");
+            out!("  zinkyte engine [name]      switch the search engine\n");
+            out!("engines:");
+            let mut i = 0usize;
+            while i < Z_ENGINES.len() {
+                out!("  {}{}", Z_ENGINES[i].0, if i == idx { " *" } else { "" });
+                i += 1;
+            }
+            out!("\nnote: Zinkyte search server abhi live nahi hai (zinkyte.com band) —\n");
+            out!("      tab tak google / bing / duckduckgo se search karo.\n");
+            return;
+        }
+        Some("engine") => {
+            match arg2 {
+                None => {
+                    out!("engine: {} (zinkyte, google, bing, duckduckgo, brevo)\n", Z_ENGINES[idx].0);
+                }
+                Some(name) => {
+                    let mut i = 0usize;
+                    let mut hit = 99usize;
+                    while i < Z_ENGINES.len() {
+                        if Z_ENGINES[i].0 == name {
+                            hit = i;
+                        }
+                        i += 1;
+                    }
+                    if hit == 99 {
+                        out!("zinkyte: unknown engine '{}' (zinkyte, google, bing, duckduckgo, brevo)\n", name);
+                        return;
+                    }
+                    let mut buf = [0u8; 32];
+                    let pre = b"engine ";
+                    buf[..7].copy_from_slice(pre);
+                    buf[7..7 + name.len()].copy_from_slice(name.as_bytes());
+                    buf[7 + name.len()] = b'\n';
+                    let ok = write_text("/etc/zinkte.conf", core::str::from_utf8(&buf[..8 + name.len()]).unwrap_or("engine zinkyte\n"));
+                    out!("engine: {}{}\n", name, if ok { "" } else { " (saving failed)" });
+                }
+            }
+        }
+        Some(q) => {
+            if q.starts_with("http://") || q.starts_with("https://") {
+                out!("Zinkyte: open {}\n", q);
+                cmd_wget(Some(q), None);
+                return;
+            }
+            let mut url = [0u8; 300];
+            let pre = Z_ENGINES[idx].1.as_bytes();
+            url[..pre.len()].copy_from_slice(pre);
+            let mut qb = [0u8; 256];
+            let qn = z_url_encode(q, &mut qb);
+            url[pre.len()..pre.len() + qn].copy_from_slice(&qb[..qn]);
+            let u = core::str::from_utf8(&url[..pre.len() + qn]).unwrap_or("");
+            out!("Zinkyte: search \"{}\" via {}\n", q, Z_ENGINES[idx].0);
+            if idx == 0 {
+                out!("Zinkyte search server abhi live nahi hai — 'zinkyte engine google' se switch karo.\n");
+            }
+            cmd_wget(Some(u), None);
+        }
+    }
+}
+
 fn cmd_wget(arg: Option<&str>, arg2: Option<&str>) {
     let url = match arg {
         Some(u) => u,
@@ -4004,7 +4126,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 7.9.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 8.0.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -6494,6 +6616,7 @@ fn run_simple(line: &str) {
         "nslookup" => cmd_nslookup(arg, arg2),
         "dhcp" => cmd_dhcp(arg),
         "wget" => cmd_wget(arg, arg2),
+        "zinkyte" => cmd_zinkyte(arg, arg2),
         "true" => set_status(0),
         "false" => set_status(1),
         "source" => cmd_source(arg),
