@@ -464,7 +464,7 @@ unsafe fn draw_notif() {
     fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
     let (mem_pct, _load, up_min) = sys_stats();
     let mut n1 = [0u8; 32];
-    let a = b"ZikriyonOS 9.0.0 - boot complete";
+    let a = b"ZikriyonOS 9.1.0 - boot complete";
     n1[..a.len()].copy_from_slice(a);
     let mut n2 = [0u8; 32];
     n2[..16].copy_from_slice(b"RAM used: ");
@@ -658,7 +658,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 9.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 9.1.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -890,7 +890,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 9.0.0", &mut n);
+    push("version: ZikriyonOS 9.1.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1569,8 +1569,23 @@ unsafe fn draw_window(idx: usize, focused: bool) {
         fb_rect(w.x + w.w - cut + k, w.y, cut - k, 1, BG_BOT.0, BG_BOT.1, BG_BOT.2);
         k += 1;
     }
-    // title bar
+    // title bar (gradient: lighter top -> darker bottom = 3D feel)
     fb_rect(w.x, w.y, w.w - cut, 30, WIN_TITLE.0, WIN_TITLE.1, WIN_TITLE.2);
+    {
+        let mut gy = 0u32;
+        while gy < 30 {
+            let t = gy as u32;
+            let rr = WIN_TITLE.0 as u32 + (36 - t) / 2;
+            let gg = WIN_TITLE.1 as u32 + (30 - t) / 2;
+            let bb = WIN_TITLE.2 as u32 + (56 - t);
+            fb_rect(w.x, w.y + gy, w.w - cut, 1, if rr > 255 { 255 } else { rr as u8 }, if gg > 255 { 255 } else { gg as u8 }, if bb > 255 { 255 } else { bb as u8 });
+            gy += 1;
+        }
+    }
+    // focus border highlight
+    if focused {
+        fb_rect(w.x, w.y, w.w - cut, 1, AMBER.0, AMBER.1, AMBER.2);
+    }
     if w.title.starts_with("files") {
         let pre: &[u8] = "files \u{2014} ".as_bytes();
         let mut tb = [0u8; 80];
@@ -1764,15 +1779,52 @@ unsafe fn draw_all() {
     if ZK {
         draw_zk();
     }
-    // mouse cursor: small amber arrow (7x11)
+    // mouse cursor: classic arrow with a dark outline + drop shadow (3D look)
     let cx = CUR_X;
     let cy = CUR_Y;
-    let mut r = 0u32;
-    while r < 11 {
-        let w = if r < 3 { 2 } else if r < 8 { r - 3 + 2 } else { 2 };
-        let mut c = 0u32;
-        while c < w {
-            fb_put(cx + c, cy + r, 245, 179, 66);
+    const CURSOR: [&str; 17] = [
+        "X...........",
+        "XX..........",
+        "X#X.........",
+        "X##X........",
+        "X###X.......",
+        "X####X......",
+        "X#####X.....",
+        "X######X....",
+        "X#######X...",
+        "X########X..",
+        "X#########X.",
+        "X##########X",
+        "X#####XXXXX.",
+        "X##X##X.....",
+        "X#X.X##X....",
+        "XX..X##X....",
+        "X....X##X...",
+    ];
+    // drop shadow first (offset +2,+2)
+    let mut r = 0usize;
+    while r < CURSOR.len() {
+        let row = CURSOR[r].as_bytes();
+        let mut c = 0usize;
+        while c < row.len() {
+            if row[c] == b'X' || row[c] == b'#' {
+                fb_put(cx + c as u32 + 2, cy + r as u32 + 2, 6, 6, 14);
+            }
+            c += 1;
+        }
+        r += 1;
+    }
+    // outline (dark) + fill (white)
+    r = 0;
+    while r < CURSOR.len() {
+        let row = CURSOR[r].as_bytes();
+        let mut c = 0usize;
+        while c < row.len() {
+            if row[c] == b'X' {
+                fb_put(cx + c as u32, cy + r as u32, 16, 14, 34);
+            } else if row[c] == b'#' {
+                fb_put(cx + c as u32, cy + r as u32, 250, 250, 255);
+            }
             c += 1;
         }
         r += 1;
@@ -2051,7 +2103,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 9.0.0 — ZikD terminal");
+        term_push("ZikriyonOS 9.1.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
