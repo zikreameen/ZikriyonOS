@@ -101,9 +101,15 @@ def main() -> int:
                     return
                 buf += d
 
-    end = time.time() + 120
+    end = time.time() + 45
     while time.time() < end and PROMPT not in buf:
         drain(0.2)
+    if PROMPT not in buf:
+        # default entry boots the ZikD desktop; 'q' on the console closes it
+        os.write(master, b"q\n")
+        end = time.time() + 60
+        while time.time() < end and PROMPT not in buf:
+            drain(0.2)
     if PROMPT not in buf:
         print("gui_smoke: FAIL — no shell prompt after boot")
         proc.kill()

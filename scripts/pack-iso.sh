@@ -10,7 +10,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-8.1.0}"
+VERSION="${1:-9.0.0}"
 KERNEL="$ROOT/build/linux/arch/x86/boot/bzImage"
 INITRD="$ROOT/initramfs/initramfs.cpio.gz"
 ISO="$ROOT/build/ZikriyonOS-v${VERSION}.iso"
@@ -35,7 +35,7 @@ cp "$KERNEL" "$STAGE/boot/bzImage"
 cp "$INITRD" "$STAGE/boot/initramfs.cpio.gz"
 
 cat > "$STAGE/boot/grub/grub.cfg" <<EOF
-set timeout=10
+set timeout=2
 set default=0
 
 # The UEFI loader is a grub-mkstandalone image whose root starts at (memdisk);
@@ -47,7 +47,15 @@ search --no-floppy --set=root --file /boot/bzImage
 insmod all_video
 set gfxpayload=text
 
-# Default: DRM graphics (i915 / amdgpu / simpledrm / bochs / vboxvideo / vmwgfx).
+# DEFAULT (no choosing): boot straight into the ZikD desktop (Windows-like).
+# `zikgui` on the kernel cmdline -> zik-init opens the desktop before the shell.
+menuentry "ZikriyonOS ${VERSION} (Desktop — direct ZikD)" {
+    set gfxpayload=1280x800x32,1024x768x32,800x600x32
+    linux /boot/bzImage console=ttyS0,115200 console=tty0 nomodeset quiet zikgui
+    initrd /boot/initramfs.cpio.gz
+}
+
+# Console entries (shell prompt first) — for debugging / safe mode.
 menuentry "ZikriyonOS ${VERSION} (ZIKOS kernel 7.3.11)" {
     linux /boot/bzImage console=ttyS0,115200 console=tty0 quiet
     initrd /boot/initramfs.cpio.gz
@@ -71,14 +79,6 @@ menuentry "ZikriyonOS ${VERSION} (Safe Console / nomodeset)" {
 menuentry "ZikriyonOS ${VERSION} (VirtualBox / safe graphics 1280x800)" {
     set gfxpayload=1280x800x32,1024x768x32,800x600x32
     linux /boot/bzImage console=ttyS0,115200 console=tty0 nomodeset quiet
-    initrd /boot/initramfs.cpio.gz
-}
-
-# Desktop entry: kernel cmdline pe zikgui -> zik-init shell se pehle seedha ZikD desktop
-# kholta hai (Windows jaisa boot-to-desktop). Framebuffer modes ka fallback list.
-menuentry "ZikriyonOS ${VERSION} (Desktop — direct ZikD)" {
-    set gfxpayload=1280x800x32,1024x768x32,800x600x32
-    linux /boot/bzImage console=ttyS0,115200 console=tty0 nomodeset quiet zikgui
     initrd /boot/initramfs.cpio.gz
 }
 

@@ -102,6 +102,12 @@ static mut QS: bool = false;
 static mut NOTIF: bool = false;
 static mut OV: bool = false;
 static mut STORE: bool = false;
+static mut ZK: bool = false;
+static mut ZK_IN: [u8; 96] = [0; 96];
+static mut ZK_INLEN: usize = 0;
+static mut ZK_OUT: [[u8; 100]; 10] = [[0; 100]; 10];
+static mut ZK_N: usize = 0;
+static mut ZK_LEN: [usize; 10] = [0; 10];
 static mut STORE_SEL: usize = 0;
 static mut OV_SEL: usize = 0;
 static mut QS_SEL: usize = 0;
@@ -377,6 +383,68 @@ unsafe fn draw_dock() {
     fb_text(FB_W - 70, dy + 16, core::str::from_utf8(&cb[..5]).unwrap_or("--:--"), 1, TEXT.0, TEXT.1, TEXT.2);
 }
 
+
+/// Zinkyte browser (GUI panel, F7): address/search input + result text.
+unsafe fn zk_run() {
+    let mut cmd = [0u8; 140];
+    let pre = b"zinkyte ";
+    cmd[..8].copy_from_slice(pre);
+    let q = &ZK_IN[..ZK_INLEN];
+    cmd[8..8 + q.len()].copy_from_slice(q);
+    let c = core::str::from_utf8(&cmd[..8 + q.len()]).unwrap_or("zinkyte");
+    crate::shell::run_capture(c, "/tmp/zinkte.out");
+    ZK_N = 0;
+    let mut b = [0u8; 2048];
+    let n = crate::shell::read_file("/tmp/zinkte.out", &mut b);
+    if n > 0 {
+        let t = core::str::from_utf8(&b[..n as usize]).unwrap_or("");
+        for line in t.split('\n') {
+            if ZK_N >= 10 {
+                break;
+            }
+            let lb = line.as_bytes();
+            let ln = if lb.len() > 99 { 99 } else { lb.len() };
+            ZK_OUT[ZK_N][..ln].copy_from_slice(&lb[..ln]);
+            ZK_LEN[ZK_N] = ln;
+            ZK_N += 1;
+        }
+    }
+}
+
+unsafe fn draw_zk() {
+    let pw = 760u32;
+    let ph = 460u32;
+    let px = (FB_W - pw) / 2;
+    let py = 90u32;
+    fb_rect(px + 6, py + 8, pw, ph, 4, 4, 12);
+    fb_rect(px, py, pw, ph, 22, 18, 52);
+    fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
+    fb_text(px + 16, py + 12, "Zinkyte", 2, TEXT.0, TEXT.1, TEXT.2);
+    let mut eb = [0u8; 32];
+    let n = crate::shell::read_file("/etc/zinkte.conf", &mut eb);
+    let eng = if n > 0 { core::str::from_utf8(&eb[..n as usize]).unwrap_or("engine zinkyte") } else { "engine zinkyte" };
+    fb_text(px + 130, py + 18, eng.trim(), 1, DIM.0, DIM.1, DIM.2);
+    // input field
+    fb_rect(px + 14, py + 48, pw - 28, 28, 14, 12, 34);
+    if ZK_INLEN == 0 {
+        fb_text(px + 22, py + 58, "type a search or https://address, Enter = go", 1, DIM.0, DIM.1, DIM.2);
+    } else {
+        fb_text(px + 22, py + 58, core::str::from_utf8(&ZK_IN[..ZK_INLEN]).unwrap_or(""), 1, TEXT.0, TEXT.1, TEXT.2);
+    }
+    // output
+    let mut i = 0usize;
+    while i < ZK_N {
+        let ly = py + 92 + i as u32 * 26;
+        fb_text(px + 16, ly, core::str::from_utf8(&ZK_OUT[i][..ZK_LEN[i]]).unwrap_or(""), 1, TEXT.0, TEXT.1, TEXT.2);
+        i += 1;
+    }
+    if ZK_N == 0 {
+        fb_text(px + 16, py + 96, "Search: Zinkyte (default), Google, Bing, DuckDuckGo, Brevo", 1, DIM.0, DIM.1, DIM.2);
+        fb_text(px + 16, py + 122, "switch engine:  zinkyte engine google   (terminal)", 1, DIM.0, DIM.1, DIM.2);
+    }
+    fb_text(px + 16, py + ph - 20, "Enter = search/open  |  Esc = band  |  Backspace = delete", 1, DIM.0, DIM.1, DIM.2);
+}
+
 unsafe fn draw_bell_btn() {
     let bx = FB_W.saturating_sub(110);
     fb_rect(bx, 10, 44, 28, 30, 24, 70);
@@ -396,7 +464,7 @@ unsafe fn draw_notif() {
     fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
     let (mem_pct, _load, up_min) = sys_stats();
     let mut n1 = [0u8; 32];
-    let a = b"ZikriyonOS 8.1.0 - boot complete";
+    let a = b"ZikriyonOS 9.0.0 - boot complete";
     n1[..a.len()].copy_from_slice(a);
     let mut n2 = [0u8; 32];
     n2[..16].copy_from_slice(b"RAM used: ");
@@ -590,7 +658,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 8.1.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 9.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -822,7 +890,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 8.1.0", &mut n);
+    push("version: ZikriyonOS 9.0.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1693,6 +1761,9 @@ unsafe fn draw_all() {
     if STORE {
         draw_store();
     }
+    if ZK {
+        draw_zk();
+    }
     // mouse cursor: small amber arrow (7x11)
     let cx = CUR_X;
     let cy = CUR_Y;
@@ -1980,7 +2051,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 8.1.0 — ZikD terminal");
+        term_push("ZikriyonOS 9.0.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -2002,6 +2073,30 @@ pub fn gui_run() {
                 pf[1].fd = -1;
             }
             let pr = poll(pf.as_mut_ptr(), nfd, 400);
+            // console (serial) input: 'q' or Ctrl+C exits the desktop (back to the shell)
+            {
+                let mut k2 = 0usize;
+                while k2 < 2 {
+                    let cfd = crate::shell::IN_FDS[k2];
+                    if cfd >= 0 {
+                        let mut cpf = [PollFd { fd: cfd as i32, events: 1, revents: 0 }];
+                        if poll(cpf.as_mut_ptr(), 1, 0) > 0 && cpf[0].revents & 1 != 0 {
+                            let mut cb = [0u8; 64];
+                            let cn = read(cfd, cb.as_mut_ptr(), 64);
+                            if cn > 0 {
+                                let mut k = 0usize;
+                                while k < cn as usize {
+                                    if cb[k] == b'q' || cb[k] == 3 {
+                                        return;
+                                    }
+                                    k += 1;
+                                }
+                            }
+                        }
+                    }
+                    k2 += 1;
+                }
+            }
             if pr <= 0 {
                 continue;
             }
@@ -2016,6 +2111,30 @@ pub fn gui_run() {
                     let code = u16::from_le_bytes([ev[18], ev[19]]);
                     let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
                     if etype != 1 || value != 1 {
+                        continue;
+                    }
+                    if ZK {
+                        match code {
+                            1 => { ZK = false; }
+                            14 => { if ZK_INLEN > 0 { ZK_INLEN -= 1; } }
+                            28 => { zk_run(); }
+                            _ => {
+                                if let Some(c) = key_char(code) {
+                                    if ZK_INLEN < 90 && (c >= 0x20 && c < 0x7f) {
+                                        ZK_IN[ZK_INLEN] = c;
+                                        ZK_INLEN += 1;
+                                    }
+                                }
+                            }
+                        }
+                        draw_all();
+                        continue;
+                    }
+                    if code == 65 {
+                        // F7: Zinkyte browser
+                        ZK = !ZK;
+                        ZK_N = 0;
+                        draw_all();
                         continue;
                     }
                     if STORE {
@@ -2494,6 +2613,16 @@ pub fn gui_run() {
                                 else if slot == 3 { STORE = !STORE; STORE_SEL = 0; }
                             }
                             draw_all();
+                            continue;
+                        }
+                        if value == 1 && ZK {
+                            let pw = 760u32;
+                            let px = (FB_W - pw) / 2;
+                            let py = 90u32;
+                            if !(CUR_X >= px && CUR_X < px + pw && CUR_Y >= py && CUR_Y < py + 460) {
+                                ZK = false;
+                                draw_all();
+                            }
                             continue;
                         }
                         if value == 1 && STORE {

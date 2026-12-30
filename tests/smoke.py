@@ -103,10 +103,14 @@ def main() -> int:
             drain(0.2)
         return marker in buf
 
-    if not wait_for(PROMPT, 120):
-        print("smoke: FAIL — no shell prompt after boot")
-        proc.kill()
-        return 1
+    # The ISO default entry boots straight into the ZikD desktop (zikgui). Send 'q'
+    # over the console to close the desktop and get the shell prompt.
+    if not wait_for(PROMPT, 45):
+        os.write(master, b"q\n")
+        if not wait_for(PROMPT, 60):
+            print("smoke: FAIL — no shell prompt after boot")
+            proc.kill()
+            return 1
 
     failed = 0
     for cmd, expect in TESTS:

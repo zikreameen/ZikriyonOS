@@ -121,7 +121,7 @@ pub fn put(s: &str) {
 
 /// Input fds: fd 0 plus an optional second console (the serial tty), so typing works
 /// on the screen keyboard and on the serial console.
-static mut IN_FDS: [isize; 2] = [0, -1];
+pub static mut IN_FDS: [isize; 2] = [0, -1];
 
 pub fn add_in_fd(fd: isize) {
     unsafe {
@@ -4126,7 +4126,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 8.1.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 9.0.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
