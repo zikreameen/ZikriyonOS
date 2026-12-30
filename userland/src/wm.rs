@@ -99,6 +99,7 @@ static mut KEYS: bool = false;
 static mut POWER: bool = false;
 static mut ABOUT: bool = false;
 static mut QS: bool = false;
+static mut NOTIF: bool = false;
 static mut QS_SEL: usize = 0;
 static mut POWER_SEL: usize = 0;
 static mut LAUNCHER: bool = false;
@@ -214,6 +215,58 @@ unsafe fn draw_view() {
 }
 
 /// Quick settings (Cosmic): top-right button -> wallpaper, about, settings, power.
+unsafe fn draw_bell_btn() {
+    let bx = FB_W.saturating_sub(110);
+    fb_rect(bx, 10, 44, 28, 30, 24, 70);
+    fb_rect(bx, 10, 44, 1, AMBER.0, AMBER.1, AMBER.2);
+    fb_text(bx + 18, 20, "!", 1, TEXT.0, TEXT.1, TEXT.2);
+}
+
+/// Notification center (Cosmic): bell button -> system notifications.
+unsafe fn draw_notif() {
+    let pw = 340u32;
+    let ph = 4 * 40 + 52;
+    let px = FB_W.saturating_sub(pw + 16);
+    let py = 46u32;
+    fb_rect(px + 5, py + 6, pw, ph, 4, 4, 12);
+    fb_rect(px, py, pw, ph, 24, 18, 60);
+    fb_rect(px, py, pw, 2, AMBER.0, AMBER.1, AMBER.2);
+    fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
+    let (mem_pct, _load, up_min) = sys_stats();
+    let mut n1 = [0u8; 32];
+    let a = b"ZikriyonOS 7.6.0 - boot complete";
+    n1[..a.len()].copy_from_slice(a);
+    let mut n2 = [0u8; 32];
+    n2[..16].copy_from_slice(b"RAM used: ");
+    n2[16] = b'0' + (mem_pct / 10) as u8;
+    n2[17] = b'0' + (mem_pct % 10) as u8;
+    n2[18] = b'%';
+    let mut n3 = [0u8; 32];
+    n3[..12].copy_from_slice(b"Uptime: ");
+    n3[12] = b'0' + (up_min / 60 / 10) as u8;
+    n3[13] = b'0' + ((up_min / 60) % 10) as u8;
+    n3[14] = b'h';
+    n3[15] = b' ';
+    n3[16] = b'0' + ((up_min % 60) / 10) as u8;
+    n3[17] = b'0' + ((up_min % 60) % 10) as u8;
+    n3[18] = b'm';
+    let items: [&str; 4] = [
+        core::str::from_utf8(&n1).unwrap_or("ZikriyonOS"),
+        core::str::from_utf8(&n2[..19]).unwrap_or("RAM"),
+        core::str::from_utf8(&n3[..19]).unwrap_or("Uptime"),
+        "No other notifications",
+    ];
+    let mut i = 0usize;
+    while i < 4 {
+        let iy = py + 40 + i as u32 * 40;
+        fb_rect(px + 10, iy, pw - 20, 34, 30, 24, 74);
+        fb_rect(px + 10, iy, 3, 34, AMBER.0, AMBER.1, AMBER.2);
+        fb_text(px + 22, iy + 12, items[i], 1, TEXT.0, TEXT.1, TEXT.2);
+        i += 1;
+    }
+    fb_text(px + 14, py + ph - 16, "Esc / click = band", 1, DIM.0, DIM.1, DIM.2);
+}
+
 unsafe fn draw_qs_btn() {
     let bx = FB_W.saturating_sub(56);
     fb_rect(bx, 10, 44, 28, 30, 24, 70);
@@ -375,7 +428,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 7.5.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 7.6.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -607,7 +660,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 7.5.0", &mut n);
+    push("version: ZikriyonOS 7.6.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1464,8 +1517,12 @@ unsafe fn draw_all() {
         draw_about();
     }
     draw_qs_btn();
+    draw_bell_btn();
     if QS {
         draw_qs();
+    }
+    if NOTIF {
+        draw_notif();
     }
     // mouse cursor: small amber arrow (7x11)
     let cx = CUR_X;
@@ -1754,7 +1811,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 7.5.0 — ZikD terminal");
+        term_push("ZikriyonOS 7.6.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -1790,6 +1847,13 @@ pub fn gui_run() {
                     let code = u16::from_le_bytes([ev[18], ev[19]]);
                     let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
                     if etype != 1 || value != 1 {
+                        continue;
+                    }
+                    if NOTIF {
+                        if code == 1 || code == 28 || code == 88 {
+                            NOTIF = false;
+                            draw_all();
+                        }
                         continue;
                     }
                     if QS {
@@ -2211,6 +2275,17 @@ pub fn gui_run() {
                             // the Z emblem: toggle the launcher
                             LAUNCHER = !LAUNCHER;
                             LAUNCH_SEL = 0;
+                            draw_all();
+                            continue;
+                        }
+                        if value == 1 && NOTIF {
+                            NOTIF = false;
+                            draw_all();
+                            continue;
+                        }
+                        if value == 1 && CUR_X >= FB_W.saturating_sub(110) && CUR_X < FB_W.saturating_sub(66) && CUR_Y >= 10 && CUR_Y < 38 {
+                            NOTIF = !NOTIF;
+                            QS = false;
                             draw_all();
                             continue;
                         }
