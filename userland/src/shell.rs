@@ -4203,7 +4203,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 30.0.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 31.0.0 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
