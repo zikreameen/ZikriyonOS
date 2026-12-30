@@ -470,7 +470,7 @@ unsafe fn draw_notif() {
     fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
     let (mem_pct, _load, up_min) = sys_stats();
     let mut n1 = [0u8; 32];
-    let a = b"ZikriyonOS 10.0.0 - boot complete";
+    let a = b"ZikriyonOS 11.0.0 - boot complete";
     n1[..a.len()].copy_from_slice(a);
     let mut n2 = [0u8; 32];
     n2[..16].copy_from_slice(b"RAM used: ");
@@ -670,7 +670,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 10.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 11.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -902,7 +902,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 10.0.0", &mut n);
+    push("version: ZikriyonOS 11.0.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1401,6 +1401,21 @@ unsafe fn draw_desktop() {
     }
     // faint Z emblem on the right
     fb_ppm(FB_W.saturating_sub(260), FB_H / 2 - 130, 3, "/usr/share/zikos/logo.ppm");
+    // desktop icons: Files, Zinkyte, Settings (double-click / click opens)
+    {
+        let names = ["Files", "Zinkyte", "Settings"];
+        let glyphs = ["F", "Z", "S"];
+        let mut k = 0usize;
+        while k < 3 {
+            let ix = 80u32;
+            let iy = 96 + k as u32 * 92;
+            fb_rect(ix, iy, 52, 52, 34, 28, 76);
+            fb_rect(ix, iy, 52, 1, AMBER.0, AMBER.1, AMBER.2);
+            fb_text(ix + 18, iy + 16, glyphs[k], 2, TEXT.0, TEXT.1, TEXT.2);
+            fb_text(ix - 4, iy + 58, names[k], 1, TEXT.0, TEXT.1, TEXT.2);
+            k += 1;
+        }
+    }
 
     // left rail (width 62)
     let rw = 62u32;
@@ -2120,7 +2135,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 10.0.0 — ZikD terminal");
+        term_push("ZikriyonOS 11.0.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
@@ -2243,6 +2258,27 @@ pub fn gui_run() {
                     }
                     if code == 56 {
                         ALT_DOWN = true;
+                        continue;
+                    }
+                    if ALT_DOWN && (code == 105 || code == 106) {
+                        // Alt+Left / Alt+Right: snap the focused window to half the screen
+                        let w = &mut WINS[FOCUS];
+                        MAXED[FOCUS] = false;
+                        let area_x = 70u32;
+                        let area_w = FB_W - area_x - 12;
+                        let half = (area_w - 6) / 2;
+                        w.y = 46;
+                        w.h = FB_H - 46 - 56;
+                        w.w = half;
+                        w.x = if code == 105 { area_x } else { area_x + half + 6 };
+                        draw_all();
+                        continue;
+                    }
+                    if ALT_DOWN && code == 103 {
+                        // Alt+Up: maximise
+                        toggle_max(FOCUS);
+                        raise_window(FOCUS);
+                        draw_all();
                         continue;
                     }
                     if code == 15 && ALT_DOWN {
@@ -2825,6 +2861,14 @@ pub fn gui_run() {
                                 LAUNCH_SEL = sel as usize;
                                 launch_choose();
                             }
+                            draw_all();
+                            continue;
+                        }
+                        if value == 1 && CUR_X >= 76 && CUR_X < 136 && CUR_Y >= 92 && CUR_Y < 92 + 3 * 92 {
+                            let k = ((CUR_Y - 92) / 92) as usize;
+                            if k == 0 { CLOSED[3] = false; MINI[3] = false; FOCUS = 3; raise_window(3); }
+                            else if k == 1 { ZK = !ZK; ZK_N = 0; }
+                            else if k == 2 { CLOSED[4] = false; MINI[4] = false; FOCUS = 4; raise_window(4); }
                             draw_all();
                             continue;
                         }
