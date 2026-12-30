@@ -34,33 +34,29 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Calculate version, create annotated tag and push
+      - name: Calculate and push the next annotated version tag
         id: bump
         shell: bash
         run: |
           set -euo pipefail
-          CURRENT=$(sed -n '1p' VERSION | tr -d 'v')
+          git fetch --tags --force
+          CURRENT=$(git tag --list 'v[0-9]*' --sort=-version:refname | head -1 | sed 's/^v//')
+          if [ -z "$CURRENT" ]; then CURRENT=$(awk -F '"' '/^version =/ {print $2; exit}' userland/Cargo.toml); fi
           IFS=. read -r MAJOR MINOR PATCH <<< "$CURRENT"
           case "${{ inputs.bump }}" in
             patch) PATCH=$((PATCH + 1));;
             minor) MINOR=$((MINOR + 1)); PATCH=0;;
             major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0;;
-            *) echo "Invalid bump"; exit 1;;
+            *) echo "Invalid version bump"; exit 1;;
           esac
-          NEXT="$MAJOR.$MINOR.$PATCH"
-          echo "$NEXT" > VERSION
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add VERSION
-          git commit -m "chore(release): v$NEXT"
-          git tag -a "v$NEXT" -m "ZikriyonOS v$NEXT"
-          git push origin HEAD:main "v$NEXT"
-          echo "tag=v$NEXT" >> "$GITHUB_OUTPUT"
+          NEXT="v$MAJOR.$MINOR.$PATCH"
+          git tag -a "$NEXT" "$GITHUB_SHA" -m "ZikriyonOS $NEXT"
+          git push origin "$NEXT"
+          echo "tag=$NEXT" >> "$GITHUB_OUTPUT"
 
   release:
-    if: always() && (needs.tag.result == 'success' || github.event_name == 'push')
     needs: [tag]
+    if: always() && (github.event_name == 'push' || needs.tag.result == 'success')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -75,9 +71,10 @@ jobs:
             dwarves cpio gzip xorriso grub-pc-bin grub-efi-amd64-bin grub-common mtools
       - name: Resolve release version
         id: version
+        shell: bash
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          TAG="${{ needs.tag.outputs.tag || github.ref_name }}"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
       - name: Build userland, kernel, initramfs and ISO
         env:
           ZIKOS_VERSION: ${{ steps.version.outputs.version }}
@@ -88,21 +85,23 @@ jobs:
           scripts/build-kernel.sh
           initramfs/build-initramfs.sh
           scripts/pack-iso.sh "$ZIKOS_VERSION"
-      - name: Package release assets and checksums
+      - name: Package ISO, initramfs, source archive and checksums
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release-assets
-          cp build/ZikriyonOS-v${{ steps.version.outputs.version }}.iso release-assets/
+          cp "build/ZikriyonOS-v${{ steps.version.outputs.version }}.iso" release-assets/
           cp initramfs/initramfs.cpio.gz release-assets/
-          git archive --format=tar.gz --prefix=ZikriyonOS-v${{ steps.version.outputs.version }}/ HEAD > release-assets/ZikriyonOS-v${{ steps.version.outputs.version }}-source.tar.gz
-          (cd release-assets && sha256sum ZikriyonOS-v${{ steps.version.outputs.version }}.iso initramfs.cpio.gz > SHA256SUMS)
-          (cd release-assets && sha256sum -c SHA256SUMS)
+          git archive --format=tar.gz --prefix=ZikriyonOS-${GITHUB_REF_NAME}/ HEAD > "release-assets/ZikriyonOS-${GITHUB_REF_NAME}-source.tar.gz"
+          (cd release-assets && sha256sum *.iso initramfs.cpio.gz > SHA256SUMS && sha256sum -c SHA256SUMS)
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
         run: |
+          ARGS=()
+          if [ "${{ inputs.prerelease }}" = "true" ]; then ARGS+=(--prerelease); fi
           gh release create "${GITHUB_REF_NAME}" release-assets/* \
             --title "ZikriyonOS ${GITHUB_REF_NAME}" \
             --notes "Automated ZikriyonOS release. Verify SHA256SUMS before installation." \
-            ${{ inputs.prerelease && '--prerelease' || '' }}
+            "${ARGS[@]}"
