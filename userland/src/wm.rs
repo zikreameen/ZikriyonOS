@@ -345,7 +345,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 6.0.0", &mut n);
+    push("version: ZikriyonOS 6.0.1", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1116,7 +1116,7 @@ fn mouse_open() -> isize {
 pub fn login_screen() -> bool {
     unsafe {
         if !fb_open() {
-            crate::shell::put("ZikDM: cannot open /dev/fb0\n");
+            crate::shell::put("ZikDM: cannot open /dev/fb0 — GRUB menu se 'VirtualBox / safe graphics 1280x800' chuno\n");
             return false;
         }
         let kfd = evdev_open();
@@ -1234,7 +1234,7 @@ unsafe fn draw_dm_card(user: &str, pwlen: usize, msg: &str) {
 pub fn gui_run() {
     unsafe {
         if !fb_open() {
-            crate::shell::put("gui: cannot open /dev/fb0 (boot with a VGA device)\n");
+            crate::shell::put("gui: cannot open /dev/fb0 — koi framebuffer nahi. VirtualBox me GRUB menu se\n"); crate::shell::put("     'VirtualBox / safe graphics 1280x800' entry chuno (nomodeset + 1280x800 fb).\n");
             return;
         }
         KFD = evdev_open();
@@ -1243,7 +1243,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 6.0.0 — ZikD terminal");
+        term_push("ZikriyonOS 6.0.1 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);

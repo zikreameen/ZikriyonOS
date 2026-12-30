@@ -550,3 +550,37 @@ kernel's own entry stub. The crate is `#![no_std]` and links with
 `-nostdlib -nostartfiles -static`, so the output is the same static, libc-free ELF
 either way — CI still verifies `file` says “statically linked” and that there is no
 `INTERP` segment or `NEEDED` entry.
+
+## 9. v6.0.1 — VirtualBox me GUI (ZikD desktop) ke liye entry
+
+VirtualBox ka default display **VMSVGA** hai: vmwgfx DRM driver VirtualBox ke andar
+load nahi hota ("drm:vmwgfx unsupported hypervisor") — isliye v1.2.4 se **Safe Console
+(nomodeset)** entry hai, par usme sirf text console hota hai (koi /dev/fb0 nahi) —
+toh `gui` (ZikD desktop) nahi khulta.
+
+**v6.0.1 me GRUB menu me naya entry hai:**
+
+```
+ZikriyonOS 6.0.1 (VirtualBox / safe graphics 1280x800)
+```
+
+Ye entry `set gfxpayload=1280x800x32` (GRUB VBE/GOP se 1280x800 framebuffer mode set)
++ `nomodeset` (DRM drivers off) karta hai → **vesafb (BIOS) / efifb (UEFI)** /dev/fb0
+ka owner banta hai. Iske baad:
+
+```
+fb info     -> fb: 1280x800 bpp 32 stride 5120
+gui         -> ZikD desktop (ZikWM, Noor) — launcher, windows, terminal, files ...
+```
+
+**Kya choose karein:**
+
+| VM setting | GRUB entry |
+|---|---|
+| Display VMSVGA (default) | **VirtualBox / safe graphics 1280x800** (GUI ke liye) |
+| Display VMSVGA + sirf terminal | Safe Console / nomodeset |
+| Display VBoxSVGA / VBoxVGA + 3D off | default entry (bochs DRM) bhi try kar sakte ho |
+| Real hardware (Intel/AMD) | default entry (i915 / amdgpu) |
+
+Agar `gui` bole "cannot open /dev/fb0" — iska matlab galat entry se boot hua; reboot
+karke GRUB menu se **VirtualBox / safe graphics 1280x800** chuno.

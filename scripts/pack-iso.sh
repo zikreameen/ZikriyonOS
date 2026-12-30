@@ -10,7 +10,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-6.0.0}"
+VERSION="${1:-6.0.1}"
 KERNEL="$ROOT/build/linux/arch/x86/boot/bzImage"
 INITRD="$ROOT/initramfs/initramfs.cpio.gz"
 ISO="$ROOT/build/ZikriyonOS-v${VERSION}.iso"
@@ -61,6 +61,15 @@ menuentry "ZikriyonOS ${VERSION} (ZIKOS kernel 7.3.11)" {
 #   drm:vmwgfx unsupported hypervisor  /  drm:vbox_hw_init vbva_enable failed
 #   reboot: System halted
 menuentry "ZikriyonOS ${VERSION} (Safe Console / nomodeset)" {
+    linux /boot/bzImage console=ttyS0,115200 console=tty0 nomodeset quiet
+    initrd /boot/initramfs.cpio.gz
+}
+
+# VirtualBox (VMSVGA) / safe graphics: GRUB sets a 1280x800 framebuffer mode via VBE
+# (BIOS) or GOP (UEFI); nomodeset keeps the DRM drivers off, so vesafb/efifb owns
+# /dev/fb0 -> ZikD (gui) works in VirtualBox too.
+menuentry "ZikriyonOS ${VERSION} (VirtualBox / safe graphics 1280x800)" {
+    set gfxpayload=1280x800x32
     linux /boot/bzImage console=ttyS0,115200 console=tty0 nomodeset quiet
     initrd /boot/initramfs.cpio.gz
 }

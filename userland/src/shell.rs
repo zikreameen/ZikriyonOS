@@ -4003,7 +4003,7 @@ fn cmd_zikfetch() {
     out!("  /____|_|_|_|\\_\\_|_|   \\_, |\\___/ \\___/|____/ \n");
     out!("                         |__/                  \n");
     out!("\n");
-    out!("  OS:      ZikriyonOS 6.0.0 (ZIKOS kernel)\n");
+    out!("  OS:      ZikriyonOS 6.0.1 (ZIKOS kernel)\n");
     out!("  Kernel:  {} {}\n", cstr(&u.release), cstr(&u.machine));
     out!("  Shell:   zik-sh (Rust, no_std, static, no BusyBox)\n");
     let mut b = [0u8; 128];
@@ -4589,7 +4589,8 @@ fn cmd_fb(arg: Option<&str>, arg2: Option<&str>, arg3: Option<&str>, arg4: Optio
         if unsafe { crate::fb::fb_open() } {
             out!("fb: {}x{} bpp {} stride {} ({} bytes)\n", unsafe { crate::fb::FB_W }, unsafe { crate::fb::FB_H }, unsafe { crate::fb::FB_BPP }, unsafe { crate::fb::FB_STRIDE }, unsafe { crate::fb::FB_LEN });
         } else {
-            out!("fb: cannot open /dev/fb0 (no framebuffer — boot with a VGA device)\n");
+            out!("fb: cannot open /dev/fb0 — koi framebuffer nahi. VirtualBox me GRUB menu se\n");
+            out!("    'VirtualBox / safe graphics 1280x800' entry chuno (nomodeset + 1280x800 fb)\n");
             set_status(1);
         }
         return;
