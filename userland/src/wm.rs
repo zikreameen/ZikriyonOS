@@ -317,6 +317,52 @@ unsafe fn draw_dock() {
         fb_text(bx + 14, dy + 14, labels[i], 1, if active { 255 } else { TEXT.0 }, if active { 255 } else { TEXT.1 }, if active { 255 } else { TEXT.2 });
         i += 1;
     }
+    // system tray: net / volume / battery
+    let mut rb = [0u8; 256];
+    let mut net_on = false;
+    let n = crate::shell::read_file("/proc/net/route", &mut rb);
+    if n > 0 {
+        let t = core::str::from_utf8(&rb[..n as usize]).unwrap_or("");
+        let mut lines = t.split('\n');
+        lines.next();
+        for line in lines {
+            let mut it = line.split_whitespace();
+            let _iface = it.next();
+            if it.next() == Some("00000000") {
+                net_on = true;
+            }
+        }
+    }
+    let mut bb = [0u8; 32];
+    let mut bat_ok = false;
+    let bn = crate::shell::read_file("/sys/class/power_supply/BAT0/capacity", &mut bb);
+    let mut bat = 0u32;
+    if bn > 0 {
+        for c in bb[..bn as usize].iter() {
+            if *c >= b'0' && *c <= b'9' {
+                bat = bat * 10 + (*c - b'0') as u32;
+                bat_ok = true;
+            } else if bat_ok {
+                break;
+            }
+        }
+    }
+    let tx = FB_W.saturating_sub(220);
+    fb_text(tx, dy + 16, "NET", 1, if net_on { 120 } else { DIM.0 }, if net_on { 230 } else { DIM.1 }, if net_on { 150 } else { DIM.2 });
+    fb_text(tx + 40, dy + 16, "VOL", 1, DIM.0, DIM.1, DIM.2);
+    let mut bat_s = [0u8; 8];
+    bat_s[0] = b'B';
+    bat_s[1] = b'A';
+    bat_s[2] = b'T';
+    bat_s[3] = b' ';
+    if bat_ok {
+        bat_s[4] = b'0' + (bat / 10) as u8;
+        bat_s[5] = b'0' + (bat % 10) as u8;
+        bat_s[6] = b'%';
+        fb_text(tx + 88, dy + 16, core::str::from_utf8(&bat_s[..7]).unwrap_or("BAT"), 1, AMBER.0, AMBER.1, AMBER.2);
+    } else {
+        fb_text(tx + 88, dy + 16, "BAT AC", 1, DIM.0, DIM.1, DIM.2);
+    }
     // clock on the right
     let t = realtime_secs();
     let secs = t.rem_euclid(86400);
@@ -350,7 +396,7 @@ unsafe fn draw_notif() {
     fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
     let (mem_pct, _load, up_min) = sys_stats();
     let mut n1 = [0u8; 32];
-    let a = b"ZikriyonOS 8.0.0 - boot complete";
+    let a = b"ZikriyonOS 8.1.0 - boot complete";
     n1[..a.len()].copy_from_slice(a);
     let mut n2 = [0u8; 32];
     n2[..16].copy_from_slice(b"RAM used: ");
@@ -544,7 +590,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 8.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 8.1.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -776,7 +822,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 8.0.0", &mut n);
+    push("version: ZikriyonOS 8.1.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1934,7 +1980,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 8.0.0 — ZikD terminal");
+        term_push("ZikriyonOS 8.1.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
