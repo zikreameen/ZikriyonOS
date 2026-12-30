@@ -12,3 +12,6 @@ keymap paste v
 set OS ZikriyonOS
 set VERSION 32.0.0
 alias ll=ls -l
+
+# Desktop theme: paper-glass is the default; use "theme noor-dark" for the dark theme.
+theme paper-glass
