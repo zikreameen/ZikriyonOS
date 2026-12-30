@@ -1025,7 +1025,7 @@ unsafe fn draw_about() {
     fb_rect(px + 6, py + 8, pw, ph, t.panel_shadow.0, t.panel_shadow.1, t.panel_shadow.2);
     fb_rect(px, py, pw, ph, t.panel.0, t.panel.1, t.panel.2);
     fb_rect(px, py, pw, 2, c_indigo().0, c_indigo().1, c_indigo().2);
-    fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
+    fb_ppm_transparent_black(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
     fb_text(px + 200, py + 24, "ZikriyonOS 32.0.0", 2, c_text().0, c_text().1, c_text().2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, c_amber().0, c_amber().1, c_amber().2);
     let u = crate::sys::uname();
@@ -2509,7 +2509,7 @@ unsafe fn draw_dm_card(user: &str, pwlen: usize, msg: &str) {
     fb_rect(cx, cy, cw, ch, t.panel.0, t.panel.1, t.panel.2);
     fb_rect(cx, cy, cw, 2, c_amber().0, c_amber().1, c_amber().2);
     // logo
-    fb_ppm(cx + (cw - 160) / 2, cy + 24, 2, "/usr/share/zikos/logo.ppm");
+    fb_ppm_transparent_black(cx + (cw - 160) / 2, cy + 24, 2, "/usr/share/zikos/logo.ppm");
     fb_text(cx + 128, cy + 200, "ZikriyonOS", 2, c_text().0, c_text().1, c_text().2);
     // user row
     fb_text(cx + 40, cy + 250, "user", 1, c_dim().0, c_dim().1, c_dim().2);
@@ -3540,7 +3540,7 @@ pub fn splash() {
         let lw = 240u32;
         let lx = (FB_W - lw) / 2;
         let ly = (FB_H - lw) / 2 - 40;
-        fb_ppm(lx, ly, 3, "/usr/share/zikos/logo.ppm");
+        fb_ppm_transparent_black(lx, ly, 3, "/usr/share/zikos/logo.ppm");
         fb_text(lx + 40, ly + lw + 24, "ZikriyonOS", 3, c_text().0, c_text().1, c_text().2);
         fb_text(lx + 46, ly + lw + 70, "ZikOS kernel 7.3.11", 1, c_dim().0, c_dim().1, c_dim().2);
         // progress bar

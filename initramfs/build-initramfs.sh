@@ -21,6 +21,18 @@ cp "$ROOT/initramfs/init" "$STAGE/bin/zik-sh"
 chmod 755 "$STAGE/bin/zik-sh"
 cp "$ROOT/initramfs/os-release" "$STAGE/etc/os-release"
 chmod 644 "$STAGE/etc/os-release"
+# Build identity is embedded in the image, never read from a previously published ISO.
+VERSION="${ZIKOS_VERSION:-32.0.0}"
+GIT_SHA="${ZIKOS_GIT_SHA:-$(git -C "$ROOT" rev-parse HEAD)}"
+TARGET="${ZIKOS_TARGET:-x86_64-unknown-linux-gnu}"
+cat > "$STAGE/etc/zikos-release" <<EOF
+NAME="ZikriyonOS"
+ID=zikriyonos
+VERSION="$VERSION"
+GIT_SHA="$GIT_SHA"
+TARGET="$TARGET"
+EOF
+chmod 644 "$STAGE/etc/zikos-release"
 # rc hook: zik-init runs these builtins before the interactive shell starts
 cp "$ROOT/initramfs/zikrc" "$STAGE/etc/zikrc"
 chmod 644 "$STAGE/etc/zikrc"

@@ -1,0 +1,122 @@
+name: ZikriyonOS Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Semantic version bump
+        required: true
+        type: choice
+        options: [patch, minor, major]
+      prerelease:
+        description: Mark this release as a prerelease
+        required: true
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: zikriyonos-release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.bump.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Calculate and push the next annotated version tag
+        id: bump
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --tags --force
+          CURRENT=$(git tag --list 'v[0-9]*' --sort=-version:refname | head -1 | sed 's/^v//')
+          if [ -z "$CURRENT" ]; then CURRENT=$(awk -F '"' '/^version =/ {print $2; exit}' userland/Cargo.toml); fi
+          IFS=. read -r MAJOR MINOR PATCH <<< "$CURRENT"
+          case "${{ inputs.bump }}" in
+            patch) PATCH=$((PATCH + 1));;
+            minor) MINOR=$((MINOR + 1)); PATCH=0;;
+            major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0;;
+            *) echo "Invalid version bump"; exit 1;;
+          esac
+          VERSION="$MAJOR.$MINOR.$PATCH"
+          NEXT="v$VERSION"
+          BRANCH="release/$NEXT"
+          git switch -c "$BRANCH"
+          sed -i -E "0,/^version = \"[0-9]+\\.[0-9]+\\.[0-9]+\"/s//version = \"$VERSION\"/" userland/Cargo.toml
+          printf '%s\\n' "$VERSION" > VERSION
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add userland/Cargo.toml VERSION
+          git commit -m "chore(release): $NEXT"
+          git push origin "$BRANCH"
+          git tag -a "$NEXT" HEAD -m "ZikriyonOS $NEXT"
+          git push origin "$NEXT"
+          gh pr create --base main --head "$BRANCH" --title "Release $NEXT" --body "Automated version bump for ZikriyonOS $NEXT." || true
+          echo "tag=$NEXT" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: [tag]
+    if: always() && (github.event_name == 'push' || needs.tag.result == 'success')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.tag.outputs.tag || github.ref }}
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev \
+            dwarves cpio gzip xorriso grub-pc-bin grub-efi-amd64-bin grub-common mtools
+      - name: Resolve release version
+        id: version
+        shell: bash
+        run: |
+          TAG="${{ needs.tag.outputs.tag || github.ref_name }}"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Build userland, kernel, initramfs and ISO
+        env:
+          ZIKOS_VERSION: ${{ steps.version.outputs.version }}
+          ZIKOS_GIT_SHA: ${{ steps.version.outputs.sha }}
+          ZIKOS_TARGET: x86_64-unknown-linux-gnu
+        run: |
+          bash scripts/build-userland.sh
+          bash scripts/build-kernel.sh
+          bash initramfs/build-initramfs.sh
+          bash scripts/pack-iso.sh "$ZIKOS_VERSION"
+      - name: Package ISO, initramfs, source archive and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          cp "build/ZikriyonOS-v${{ steps.version.outputs.version }}.iso" release-assets/
+          cp initramfs/initramfs.cpio.gz release-assets/
+          git archive --format=tar.gz --prefix=ZikriyonOS-${GITHUB_REF_NAME}/ HEAD > "release-assets/ZikriyonOS-${GITHUB_REF_NAME}-source.tar.gz"
+          (cd release-assets && sha256sum *.iso initramfs.cpio.gz > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          ARGS=()
+          if [ "${{ inputs.prerelease }}" = "true" ]; then ARGS+=(--prerelease); fi
+          gh release create "${GITHUB_REF_NAME}" release-assets/* \
+            --title "ZikriyonOS ${GITHUB_REF_NAME}" \
+            --notes "Automated ZikriyonOS release. Verify SHA256SUMS before installation." \
+            "${ARGS[@]}"
