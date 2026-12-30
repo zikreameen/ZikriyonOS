@@ -133,6 +133,63 @@ pub unsafe fn fb_put(x: u32, y: u32, r: u8, g: u8, b: u8) {
     }
 }
 
+/// Blit a tightly packed B, G, R, X source through the active framebuffer target.
+/// Packed 32-bpp output is copied directly; other supported modes use fb_put, which
+/// handles conversion, scanline padding, and framebuffer-length bounds.
+pub unsafe fn fb_blit_bgrx(src: *const u8, width: u32, height: u32) -> bool {
+    if src.is_null() || width == 0 || height == 0 || width > FB_W || height > FB_H {
+        return false;
+    }
+    if FB_BPP != 16 && FB_BPP != 24 && FB_BPP != 32 {
+        return false;
+    }
+
+    let Some(src_stride) = (width as usize).checked_mul(4) else {
+        return false;
+    };
+    let Some(src_len) = src_stride.checked_mul(height as usize) else {
+        return false;
+    };
+    let bytes_per_pixel = (FB_BPP / 8) as usize;
+    let Some(row_bytes) = (width as usize).checked_mul(bytes_per_pixel) else {
+        return false;
+    };
+    if (FB_STRIDE as usize) < row_bytes {
+        return false;
+    }
+    let Some(last_row) = (height as usize - 1).checked_mul(FB_STRIDE as usize) else {
+        return false;
+    };
+    let Some(required_len) = last_row.checked_add(row_bytes) else {
+        return false;
+    };
+    if required_len > FB_LEN {
+        return false;
+    }
+
+    let dst = if FB_TARGET.is_null() { FB } else { FB_TARGET };
+    if dst.is_null() {
+        return false;
+    }
+
+    if FB_BPP == 32 && FB_W == width && FB_STRIDE as usize == src_stride && FB_LEN >= src_len {
+        core::ptr::copy_nonoverlapping(src, dst, src_len);
+        return true;
+    }
+
+    let mut y = 0u32;
+    while y < height {
+        let mut x = 0u32;
+        while x < width {
+            let pixel = src.add(y as usize * src_stride + x as usize * 4);
+            fb_put(x, y, *pixel.add(2), *pixel.add(1), *pixel);
+            x += 1;
+        }
+        y += 1;
+    }
+    true
+}
+
 pub unsafe fn fb_fill(r: u8, g: u8, b: u8) {
     let mut y = 0;
     while y < FB_H {
@@ -194,6 +251,15 @@ static mut PPM_CACHE_N: usize = 0;
 static mut PPM_CACHE_LOGO: bool = false;
 
 pub unsafe fn fb_ppm(x: u32, y: u32, scale: u32, path: &str) -> bool {
+    fb_ppm_inner(x, y, scale, path, false)
+}
+
+/// Draw a PPM while leaving black and near-black pixels untouched.
+pub unsafe fn fb_ppm_transparent_black(x: u32, y: u32, scale: u32, path: &str) -> bool {
+    fb_ppm_inner(x, y, scale, path, true)
+}
+
+unsafe fn fb_ppm_inner(x: u32, y: u32, scale: u32, path: &str, key_black: bool) -> bool {
     let mut buf = [0u8; 65536];
     let n: isize;
     if path == "/usr/share/zikos/logo.ppm" {
@@ -233,7 +299,9 @@ pub unsafe fn fb_ppm(x: u32, y: u32, scale: u32, path: &str) -> bool {
             let r: u8 = toks.next().and_then(|t| t.parse().ok()).unwrap_or(0);
             let g: u8 = toks.next().and_then(|t| t.parse().ok()).unwrap_or(0);
             let b: u8 = toks.next().and_then(|t| t.parse().ok()).unwrap_or(0);
-            fb_rect(x + px * scale, y + py * scale, scale, scale, r, g, b);
+            if !key_black || r > 20 || g > 20 || b > 20 {
+                fb_rect(x + px * scale, y + py * scale, scale, scale, r, g, b);
+            }
             px += 1;
         }
         py += 1;

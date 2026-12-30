@@ -3,21 +3,184 @@
 //! Sab kuch apna: framebuffer (/dev/fb0), evdev input (/dev/input/event*), compositor,
 //! window frames, panel. Koi X11, Wayland, KDE, GTK nahi.
 //!
-//! Design "Noor": deep indigo canvas, amber (sona) accents, angular (cut-corner) window
-//! frames, left vertical rail with the Z emblem, floating top pill with the clock.
+//! Design "Paper Glass": bright layered wallpaper, frosted panels, and crisp native
+//! framebuffer window chrome. Noor Dark remains available from /etc/zikrc.
 
 use crate::fb::*;
 use crate::shell::PathBuf;
 use crate::sys::*;
 
-const BG_TOP: (u8, u8, u8) = (220, 232, 248);
-const BG_BOT: (u8, u8, u8) = (203, 221, 245);
-const AMBER: (u8, u8, u8) = (0, 103, 192); // Aero Light: cobalt accent
-const INDIGO: (u8, u8, u8) = (0, 103, 192); // Aero Light: cobalt
-const TEXT: (u8, u8, u8) = (17, 24, 39);
-const DIM: (u8, u8, u8) = (71, 85, 105);
-const WIN_BG: (u8, u8, u8) = (255, 255, 255);
-const WIN_TITLE: (u8, u8, u8) = (240, 245, 252);
+type Rgb = (u8, u8, u8);
+
+#[derive(Clone, Copy)]
+struct Wallpaper {
+    top: Rgb,
+    middle: Rgb,
+    bottom: Rgb,
+}
+
+#[derive(Clone, Copy)]
+struct Theme {
+    text: Rgb,
+    muted: Rgb,
+    accent: Rgb,
+    selection: Rgb,
+    window: Rgb,
+    border: Rgb,
+    highlight: Rgb,
+    panel: Rgb,
+    panel_shadow: Rgb,
+    panel_item: Rgb,
+    panel_selected: Rgb,
+    input: Rgb,
+    login_input: Rgb,
+    sidebar: Rgb,
+    divider: Rgb,
+    file_selected: Rgb,
+    folder: Rgb,
+    folder_tab: Rgb,
+    folder_highlight: Rgb,
+    dock: Rgb,
+    dock_border: Rgb,
+    chip: Rgb,
+    launcher_tile: Rgb,
+    launcher_tile_selected: Rgb,
+    cursor_shadow: Rgb,
+    cursor_outline: Rgb,
+    cursor_fill: Rgb,
+    icon_glyph: Rgb,
+    gear_body: Rgb,
+    gear_inner: Rgb,
+    gear_hole: Rgb,
+    close_bg: Rgb,
+    close_glyph: Rgb,
+    progress_track: Rgb,
+    ribbon_tints: [Rgb; 3],
+    arc_line: Rgb,
+    icon_rim: Rgb,
+    icon_shadow: Rgb,
+    title_top: Rgb,
+    title_bottom: Rgb,
+    shadow: [Rgb; 4],
+    icon_colors: [Rgb; 4],
+    wallpapers: [Wallpaper; 3],
+    title_height: u32,
+    dock_height: u32,
+    icon_size: u32,
+    shadow_pad: u32,
+}
+
+const PAPER_GLASS: Theme = Theme {
+    text: (15, 23, 42),
+    muted: (71, 85, 105),
+    accent: (29, 78, 216),
+    selection: (226, 237, 250),
+    window: (255, 255, 255),
+    border: (203, 213, 225),
+    highlight: (255, 255, 255),
+    panel: (255, 255, 255),
+    panel_shadow: (196, 210, 226),
+    panel_item: (248, 250, 252),
+    panel_selected: (226, 237, 250),
+    input: (248, 250, 252),
+    login_input: (248, 250, 252),
+    sidebar: (248, 250, 252),
+    divider: (226, 232, 240),
+    file_selected: (232, 241, 249),
+    folder: (117, 173, 216),
+    folder_tab: (103, 158, 203),
+    folder_highlight: (143, 192, 226),
+    dock: (246, 249, 253),
+    dock_border: (203, 213, 225),
+    chip: (248, 250, 252),
+    launcher_tile: (248, 250, 252),
+    launcher_tile_selected: (226, 237, 250),
+    cursor_shadow: (203, 213, 225),
+    cursor_outline: (15, 23, 42),
+    cursor_fill: (255, 255, 255),
+    icon_glyph: (255, 255, 255),
+    gear_body: (74, 91, 119),
+    gear_inner: (203, 213, 225),
+    gear_hole: (74, 91, 119),
+    close_bg: (254, 235, 235),
+    close_glyph: (153, 27, 27),
+    progress_track: (226, 232, 240),
+    ribbon_tints: [(255, 255, 255), (199, 220, 242), (255, 255, 255)],
+    arc_line: (190, 207, 225),
+    icon_rim: (148, 163, 184),
+    icon_shadow: (203, 213, 225),
+    title_top: (249, 252, 255),
+    title_bottom: (228, 239, 250),
+    shadow: [(236, 241, 247), (224, 232, 241), (211, 222, 235), (196, 210, 226)],
+    icon_colors: [(111, 177, 224), (194, 210, 174), (53, 69, 84), (166, 175, 198)],
+    wallpapers: [
+        Wallpaper { top: (246, 248, 252), middle: (230, 238, 248), bottom: (220, 232, 248) },
+        Wallpaper { top: (248, 249, 250), middle: (234, 241, 248), bottom: (224, 235, 248) },
+        Wallpaper { top: (244, 248, 250), middle: (228, 239, 246), bottom: (218, 232, 244) },
+    ],
+    title_height: 32,
+    dock_height: 46,
+    icon_size: 60,
+    shadow_pad: 8,
+};
+
+const NOOR_DARK: Theme = Theme {
+    text: (232, 232, 244),
+    muted: (130, 132, 160),
+    accent: (139, 108, 255),
+    selection: (56, 44, 96),
+    window: (20, 18, 44),
+    border: (72, 64, 112),
+    highlight: (100, 92, 132),
+    panel: (24, 22, 48),
+    panel_shadow: (8, 6, 22),
+    panel_item: (34, 30, 64),
+    panel_selected: (56, 44, 96),
+    input: (14, 12, 34),
+    login_input: (30, 28, 58),
+    sidebar: (26, 22, 58),
+    divider: (60, 56, 110),
+    file_selected: (40, 34, 78),
+    folder: (117, 173, 216),
+    folder_tab: (103, 158, 203),
+    folder_highlight: (143, 192, 226),
+    dock: (24, 22, 48),
+    dock_border: (72, 64, 112),
+    chip: (34, 30, 64),
+    launcher_tile: (34, 30, 64),
+    launcher_tile_selected: (56, 44, 96),
+    cursor_shadow: (12, 10, 28),
+    cursor_outline: (232, 232, 244),
+    cursor_fill: (20, 18, 44),
+    icon_glyph: (255, 255, 255),
+    gear_body: (74, 91, 119),
+    gear_inner: (203, 213, 225),
+    gear_hole: (74, 91, 119),
+    close_bg: (74, 30, 48),
+    close_glyph: (255, 150, 170),
+    progress_track: (30, 28, 58),
+    ribbon_tints: [(255, 255, 255), (199, 220, 242), (255, 255, 255)],
+    arc_line: (190, 207, 225),
+    icon_rim: (100, 92, 132),
+    icon_shadow: (12, 10, 28),
+    title_top: (42, 34, 84),
+    title_bottom: (28, 24, 60),
+    shadow: [(30, 27, 54), (24, 21, 47), (18, 15, 39), (12, 10, 30)],
+    icon_colors: [(49, 73, 126), (83, 61, 123), (53, 52, 75), (70, 67, 100)],
+    wallpapers: [
+        Wallpaper { top: (22, 16, 56), middle: (14, 11, 39), bottom: (8, 6, 22) },
+        Wallpaper { top: (6, 26, 46), middle: (4, 18, 33), bottom: (3, 10, 18) },
+        Wallpaper { top: (44, 18, 48), middle: (24, 13, 33), bottom: (12, 8, 16) },
+    ],
+    title_height: 32,
+    dock_height: 46,
+    icon_size: 60,
+    shadow_pad: 8,
+};
+
+fn theme() -> Theme {
+    unsafe { if THEME_DARK { NOOR_DARK } else { PAPER_GLASS } }
+}
 
 struct Win {
     x: u32,
@@ -29,10 +192,10 @@ struct Win {
 }
 
 static mut WINS: [Win; 7] = [
-    Win { x: 150, y: 150, w: 470, h: 250, title: "zik-sh — terminal", body: "" },
+    Win { x: 354, y: 150, w: 590, h: 350, title: "zik-sh — terminal", body: "" },
     Win { x: 620, y: 210, w: 400, h: 200, title: "zos", body: "hello    1.0  installed\nsysinfo  1.0  installed\nmotd     1.0  -\nzikcalc  1.0  -" },
     Win { x: 400, y: 470, w: 380, h: 170, title: "system", body: "kernel  7.3.11-ZIKOS\nshell   zik-sh\nserver  ZikD\nwm      ZikWM (Noor)" },
-    Win { x: 880, y: 470, w: 320, h: 190, title: "files — /etc", body: "" },
+    Win { x: 650, y: 330, w: 470, h: 286, title: "files — /home", body: "" },
     Win { x: 200, y: 430, w: 300, h: 150, title: "settings", body: "" },
     Win { x: 980, y: 120, w: 280, h: 220, title: "notes", body: "" },
     Win { x: 640, y: 560, w: 260, h: 150, title: "calc", body: "" },
@@ -48,9 +211,7 @@ static mut CALC_LEN: usize = 0;
 static mut CALC_RES: [u8; 40] = [0; 40];
 static mut CALC_RLEN: usize = 0;
 static mut WP: usize = 0;
-const WP_NAMES: [&str; 3] = ["Noor", "Qamar", "Sahar"];
-const WP_TOP: [(u8, u8, u8); 3] = [(220, 232, 248), (228, 240, 252), (214, 228, 246)];
-const WP_BOT: [(u8, u8, u8); 3] = [(203, 221, 245), (203, 223, 245), (196, 214, 240)];
+const WP_NAMES: [&str; 3] = ["Paper", "Cloud", "Frost"];
 const TZ_LIST: [&str; 5] = ["+05:30", "+00:00", "+03:00", "+09:00", "-05:00"];
 static mut FOCUS: usize = 0;
 static mut KFD: isize = -1;
@@ -62,7 +223,7 @@ static mut T_MINY: i32 = 0;
 static mut T_MAXY: i32 = 1;
 static mut CUR_X: u32 = 640;
 static mut CUR_Y: u32 = 400;
-static mut ORDER: [usize; 7] = [1, 2, 3, 4, 5, 6, 0];
+static mut ORDER: [usize; 7] = [1, 2, 4, 5, 6, 0, 3];
 static mut MAXED: [bool; 7] = [false; 7];
 static mut SAVE_RECT: [(u32, u32, u32, u32); 7] = [(0, 0, 0, 0); 7];
 static mut RESIZE: i32 = -1;
@@ -88,7 +249,7 @@ static mut CTX_X: u32 = 0;
 static mut CTX_Y: u32 = 0;
 static mut CTX_SEL: usize = 0;
 const CTX_ITEMS: [&str; 3] = ["Terminal", "Files", "Close menu"];
-static mut CLOSED: [bool; 7] = [false, true, true, true, true, true, true];
+static mut CLOSED: [bool; 7] = [false, true, true, false, true, true, true];
 static mut MINI: [bool; 7] = [false; 7];
 static mut HSAVE: [u32; 7] = [0; 7];
 static mut FILE_SEL: usize = 0;
@@ -118,21 +279,13 @@ static mut ZK_OUT: [[u8; 100]; 10] = [[0; 100]; 10];
 static mut ZK_N: usize = 0;
 static mut ZK_LEN: [usize; 10] = [0; 10];
 
-// ---------- v32.0.0: theme (aero-light default / noor-dark via /etc/zikrc) ----------
+// Theme selection is read from /etc/zikrc before the compositor starts.
 static mut THEME_DARK: bool = false;
 
-fn c_amber() -> (u8, u8, u8) { if unsafe { THEME_DARK } { (139, 108, 255) } else { (0, 103, 192) } }
-fn c_indigo() -> (u8, u8, u8) { if unsafe { THEME_DARK } { (72, 148, 255) } else { (0, 103, 192) } }
-fn c_text() -> (u8, u8, u8) { if unsafe { THEME_DARK } { (232, 232, 244) } else { (17, 24, 39) } }
-fn c_dim() -> (u8, u8, u8) { if unsafe { THEME_DARK } { (130, 132, 160) } else { (71, 85, 105) } }
-fn c_winbg() -> (u8, u8, u8) { if unsafe { THEME_DARK } { (20, 18, 44) } else { (255, 255, 255) } }
-fn c_wintitle() -> (u8, u8, u8) { if unsafe { THEME_DARK } { (34, 26, 74) } else { (240, 245, 252) } }
-fn wp_top(i: usize) -> (u8, u8, u8) {
-    if unsafe { THEME_DARK } { [(22, 16, 56), (6, 26, 46), (44, 18, 48)][i % 3] } else { [(220, 232, 248), (228, 240, 252), (214, 228, 246)][i % 3] }
-}
-fn wp_bot(i: usize) -> (u8, u8, u8) {
-    if unsafe { THEME_DARK } { [(8, 6, 22), (3, 10, 18), (12, 8, 16)][i % 3] } else { [(203, 221, 245), (203, 223, 245), (196, 214, 240)][i % 3] }
-}
+fn c_amber() -> Rgb { theme().accent }
+fn c_indigo() -> Rgb { theme().accent }
+fn c_text() -> Rgb { theme().text }
+fn c_dim() -> Rgb { theme().muted }
 
 static mut DRAW_PENDING: bool = false;
 static mut FRAC_X: i32 = 0;
@@ -159,6 +312,7 @@ unsafe fn files_load(dir: &str) {
     FILE_PATH[..n].copy_from_slice(&dir.as_bytes()[..n]);
     FILE_PATH_LEN = n;
     FILE_SEL = 0;
+    FILE_N = 0;
     let mut pb = PathBuf::from(dir);
     let fd = openat(pb.as_ptr(), O_RDONLY | O_DIRECTORY, 0);
     if fd < 0 {
@@ -235,12 +389,13 @@ unsafe fn view_file(path: &str, name: &str) {
 
 /// The file viewer overlay.
 unsafe fn draw_view() {
+    let t = theme();
     let px = (FB_W / 2).saturating_sub(260);
     let py = 120u32;
     let pw = 520u32;
     let ph = 14 * 14 + 60;
-    fb_rect(px + 5, py + 6, pw, ph, 4, 4, 10);
-    fb_rect(px, py, pw, ph, 18, 18, 34);
+    fb_rect(px + 5, py + 6, pw, ph, t.panel_shadow.0, t.panel_shadow.1, t.panel_shadow.2);
+    fb_rect(px, py, pw, ph, t.panel.0, t.panel.1, t.panel.2);
     fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
     let t = core::str::from_utf8(&VIEW_NAME[..VIEW_NAME_LEN]).unwrap_or("file");
     fb_text(px + 12, py + 10, t, 1, c_amber().0, c_amber().1, c_amber().2);
@@ -262,12 +417,13 @@ const STORE_ITEMS: [&str; 4] = ["hello", "motd", "sysinfo", "zikcalc"];
 
 /// Zikriyon Store (Cosmic): F6 -> zos repo packages, Enter installs.
 unsafe fn draw_store() {
+    let t = theme();
     let pw = 420u32;
     let ph = 4 * 36 + 70;
     let px = (FB_W - pw) / 2;
     let py = 140u32;
-    fb_rect(px + 6, py + 8, pw, ph, 4, 4, 12);
-    fb_rect(px, py, pw, ph, 24, 18, 60);
+    fb_rect(px + 6, py + 8, pw, ph, t.panel_shadow.0, t.panel_shadow.1, t.panel_shadow.2);
+    fb_rect(px, py, pw, ph, t.panel.0, t.panel.1, t.panel.2);
     fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
     fb_text(px + 16, py + 12, "Zikriyon Store", 2, c_text().0, c_text().1, c_text().2);
     fb_text(px + 16, py + 40, "zos packages (offline repo /zos/repo)", 1, c_dim().0, c_dim().1, c_dim().2);
@@ -279,7 +435,8 @@ unsafe fn draw_store() {
         ip.push(STORE_ITEMS[i]);
         let mut fb2 = [0u8; 64];
         let inst = crate::shell::read_file(ip.as_str(), &mut fb2) >= 0;
-        fb_rect(px + 10, iy, pw - 20, 32, if sel { 56 } else { 26 }, if sel { 44 } else { 20 }, if sel { 112 } else { 62 });
+        let row = if sel { t.panel_selected } else { t.panel_item };
+        fb_rect(px + 10, iy, pw - 20, 32, row.0, row.1, row.2);
         fb_text(px + 20, iy + 11, STORE_ITEMS[i], 1, c_text().0, c_text().1, c_text().2);
         fb_text(px + pw - 110, iy + 11, if inst { "installed" } else { "install (Enter)" }, 1, if inst { c_amber().0 } else { c_dim().0 }, if inst { c_amber().1 } else { c_dim().1 }, if inst { c_amber().2 } else { c_dim().2 });
         i += 1;
@@ -299,12 +456,13 @@ unsafe fn store_choose() {
 }
 
 unsafe fn draw_ov() {
+    let t = theme();
     let pw = 420u32;
     let ph = 7 * 34 + 64;
     let px = (FB_W - pw) / 2;
     let py = 120u32;
-    fb_rect(px + 6, py + 8, pw, ph, 4, 4, 12);
-    fb_rect(px, py, pw, ph, 24, 18, 60);
+    fb_rect(px + 6, py + 8, pw, ph, t.panel_shadow.0, t.panel_shadow.1, t.panel_shadow.2);
+    fb_rect(px, py, pw, ph, t.panel.0, t.panel.1, t.panel.2);
     fb_rect(px, py, pw, 2, c_indigo().0, c_indigo().1, c_indigo().2);
     fb_text(px + 16, py + 12, "Workspace overview", 1, c_amber().0, c_amber().1, c_amber().2);
     let mut i = 0usize;
@@ -312,7 +470,8 @@ unsafe fn draw_ov() {
         let iy = py + 40 + i as u32 * 34;
         let open = !CLOSED[i];
         let sel = i == OV_SEL;
-        fb_rect(px + 10, iy, pw - 20, 30, if sel { 56 } else { 26 }, if sel { 44 } else { 20 }, if sel { 112 } else { 62 });
+        let row = if sel { t.panel_selected } else { t.panel_item };
+        fb_rect(px + 10, iy, pw - 20, 30, row.0, row.1, row.2);
         fb_text(px + 20, iy + 10, WINS[i].title, 1, if open { c_text().0 } else { c_dim().0 }, if open { c_text().1 } else { c_dim().1 }, if open { c_text().2 } else { c_dim().2 });
         if i == FOCUS {
             fb_text(px + pw - 90, iy + 10, "focused", 1, c_amber().0, c_amber().1, c_amber().2);
@@ -335,77 +494,41 @@ unsafe fn ov_choose() {
     draw_all();
 }
 
-/// Bottom dock (Cosmic): emblem (launcher), pinned apps, clock.
+/// Paper Glass bottom dock: launchers on the left and high-contrast status chips.
 unsafe fn draw_dock() {
-    let dh = 46u32;
+    let t = theme();
+    let dh = t.dock_height;
     let dy = FB_H - dh;
-    fb_rect(0, dy, FB_W, dh, 236, 242, 251);
-    fb_rect(0, dy, FB_W, 1, 255, 255, 255);
-    fb_rect(0, dy + 1, FB_W, 1, 203, 213, 225);
-    // Windows 11 style: start button + pinned apps centered
-    let gx = (FB_W - 224) / 2;
-    fb_rect(gx, dy + 5, 36, 34, 30, 24, 70);
-    fb_text(gx + 12, dy + 14, "Z", 2, c_amber().0, c_amber().1, c_amber().2);
-    // pinned apps: terminal, files, settings, store
-    let pinned: [usize; 4] = [0, 3, 4, 99];
-    let labels = ["T", "F", "S", "!"];
+    fb_rect(0, dy, FB_W, dh, t.dock.0, t.dock.1, t.dock.2);
+    fb_rect(0, dy, FB_W, 1, t.highlight.0, t.highlight.1, t.highlight.2);
+    fb_rect(0, dy + 1, FB_W, 1, t.dock_border.0, t.dock_border.1, t.dock_border.2);
+    let start_x = 16u32;
+    fb_rect(start_x, dy + 6, 36, 32, t.window.0, t.window.1, t.window.2);
+    draw_outline(start_x, dy + 6, 36, 32, t.dock_border);
+    fb_text(start_x + 12, dy + 12, "Z", 2, t.accent.0, t.accent.1, t.accent.2);
+    fb_rect(62, dy + 8, 1, 28, t.divider.0, t.divider.1, t.divider.2);
+    let pinned = [" >_", "F", "Z", "S", "[]"];
     let mut i = 0usize;
-    while i < 4 {
-        let bx = gx + 44 + i as u32 * 46;
-        let active = i < 3 && FOCUS == pinned[i];
-        fb_rect(bx, dy + 6, 36, 34, if active { 214 } else { 255 }, if active { 230 } else { 255 }, if active { 248 } else { 255 });
+    while i < pinned.len() {
+        let bx = 72 + i as u32 * 44;
+        let active = match i {
+            0 => FOCUS == 0 && !CLOSED[0],
+            1 => FOCUS == 3 && !CLOSED[3],
+            2 => ZK,
+            3 => FOCUS == 4 && !CLOSED[4],
+            _ => STORE,
+        };
+        let fill = if active { t.window } else { t.dock };
+        fb_rect(bx, dy + 5, 36, 34, fill.0, fill.1, fill.2);
         if active {
-            fb_rect(bx, dy + 40, 36, 2, c_amber().0, c_amber().1, c_amber().2);
+            fb_rect(bx, dy + 40, 36, 2, t.accent.0, t.accent.1, t.accent.2);
         }
-        fb_text(bx + 14, dy + 14, labels[i], 1, if active { 255 } else { c_text().0 }, if active { 255 } else { c_text().1 }, if active { 255 } else { c_text().2 });
+        let glyph = pinned[i];
+        let gw = glyph.len() as u32 * 8;
+        fb_text(bx + (36u32.saturating_sub(gw)) / 2, dy + 14, glyph, 1, t.text.0, t.text.1, t.text.2);
         i += 1;
     }
-    // active window pills (open windows) after the pinned apps
-    {
-        let mut px = gx + 44 + 4 * 46 + 12;
-        let mut i = 0usize;
-        while i < 7 && px + 72 < FB_W.saturating_sub(228) {
-            if !CLOSED[i] {
-                let t = WINS[i].title;
-                // byte-safe truncation (titles have multi-byte chars like the em dash)
-                let mut sb = [0u8; 8];
-                let mut sl = 0usize;
-                for &c in t.as_bytes() {
-                    if sl >= 8 || c >= 0x80 {
-                        break;
-                    }
-                    sb[sl] = c;
-                    sl += 1;
-                }
-                let short = core::str::from_utf8(&sb[..sl]).unwrap_or("");
-                let active = i == FOCUS;
-                fb_rect(px, dy + 8, 68, 28, if active { 214 } else { 255 }, if active { 230 } else { 255 }, if active { 248 } else { 255 });
-                fb_text(px + 6, dy + 17, short, 1, c_text().0, c_text().1, c_text().2);
-                if active {
-                    fb_rect(px, dy + 38, 68, 2, c_amber().0, c_amber().1, c_amber().2);
-                }
-                px += 76;
-            }
-            i += 1;
-        }
-    }
-    // hover tooltip over a pinned app tile (Windows 11 style preview name)
-    if CUR_Y >= dy && CUR_Y < FB_H {
-        let gx = (FB_W - 224) / 2;
-        if CUR_X >= gx + 44 && CUR_X < gx + 44 + 4 * 46 {
-            let slot = ((CUR_X - gx - 44) / 46) as usize;
-            if slot < 3 {
-                let t = WINS[pinned[slot]].title;
-                let tw = t.len() as u32 * 8 + 16;
-                let tx = if CUR_X > tw / 2 { CUR_X - tw / 2 } else { 4 };
-                let ty = dy - 26;
-                fb_rect(tx, ty, tw, 20, 30, 24, 72);
-                fb_rect(tx, ty, tw, 1, c_amber().0, c_amber().1, c_amber().2);
-                fb_text(tx + 8, ty + 6, t, 1, c_text().0, c_text().1, c_text().2);
-            }
-        }
-    }
-    // system tray: net / volume / battery
+    // The four capsules share the same border and text colors for consistent contrast.
     let mut rb = [0u8; 256];
     let mut net_on = false;
     let n = crate::shell::read_file("/proc/net/route", &mut rb);
@@ -435,36 +558,60 @@ unsafe fn draw_dock() {
             }
         }
     }
-    let tx = FB_W.saturating_sub(220);
-    fb_text(tx, dy + 16, "NET", 1, if net_on { 120 } else { c_dim().0 }, if net_on { 230 } else { c_dim().1 }, if net_on { 150 } else { c_dim().2 });
-    fb_text(tx + 40, dy + 16, "VOL", 1, c_dim().0, c_dim().1, c_dim().2);
-    let mut bat_s = [0u8; 8];
-    bat_s[0] = b'B';
-    bat_s[1] = b'A';
-    bat_s[2] = b'T';
-    bat_s[3] = b' ';
-    if bat_ok {
-        bat_s[4] = b'0' + (bat / 10) as u8;
-        bat_s[5] = b'0' + (bat % 10) as u8;
-        bat_s[6] = b'%';
-        fb_text(tx + 88, dy + 16, core::str::from_utf8(&bat_s[..7]).unwrap_or("BAT"), 1, c_amber().0, c_amber().1, c_amber().2);
+    let net_label = if net_on { "NET UP" } else { "NET OFF" };
+    let mut bat_s = [0u8; 10];
+    bat_s[..4].copy_from_slice(b"BAT ");
+    let bat_len = if bat_ok {
+        let percent = bat.min(100);
+        if percent == 100 {
+            bat_s[4..8].copy_from_slice(b"100%");
+            8
+        } else {
+            bat_s[4] = b'0' + (percent / 10) as u8;
+            bat_s[5] = b'0' + (percent % 10) as u8;
+            bat_s[6] = b'%';
+            7
+        }
     } else {
-        fb_text(tx + 88, dy + 16, "BAT AC", 1, c_dim().0, c_dim().1, c_dim().2);
-    }
-    // clock on the right
+        bat_s[4..6].copy_from_slice(b"AC");
+        6
+    };
+    let bat_label = core::str::from_utf8(&bat_s[..bat_len]).unwrap_or("BAT");
     let t = realtime_secs();
     let secs = t.rem_euclid(86400);
     let hh = ((secs / 3600) as u32 + 5) % 24;
     let mm = ((secs % 3600) / 60) as u32;
-    let mut cb = [0u8; 8];
+    let mut cb = [0u8; 16];
     cb[0] = b'0' + (hh / 10) as u8;
     cb[1] = b'0' + (hh % 10) as u8;
     cb[2] = b':';
     cb[3] = b'0' + (mm / 10) as u8;
     cb[4] = b'0' + (mm % 10) as u8;
-    fb_text(FB_W - 70, dy + 16, core::str::from_utf8(&cb[..5]).unwrap_or("--:--"), 1, c_text().0, c_text().1, c_text().2);
+    let (_, mo, dd) = crate::shell::civil_from_days(t.div_euclid(86400));
+    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let month = months[if (1..=12).contains(&mo) { (mo - 1) as usize } else { 0 }];
+    cb[5] = b' ';
+    cb[6] = b'0' + (dd / 10) as u8;
+    cb[7] = b'0' + (dd % 10) as u8;
+    cb[8] = b' ';
+    cb[9..12].copy_from_slice(&month.as_bytes()[..3]);
+    let clock_label = core::str::from_utf8(&cb[..12]).unwrap_or("--:-- -- ---");
+    let tray_x = FB_W.saturating_sub(380);
+    let chip_y = dy + 8;
+    draw_status_chip(tray_x, chip_y, 64, net_label);
+    draw_status_chip(tray_x + 72, chip_y, 64, "VOL 80%");
+    draw_status_chip(tray_x + 144, chip_y, 76, bat_label);
+    draw_status_chip(tray_x + 228, chip_y, 136, clock_label);
 }
 
+unsafe fn draw_status_chip(x: u32, y: u32, w: u32, label: &str) {
+    let t = theme();
+    fb_rect(x, y, w, 30, t.chip.0, t.chip.1, t.chip.2);
+    fb_rect(x + 2, y + 1, w.saturating_sub(4), 1, t.highlight.0, t.highlight.1, t.highlight.2);
+    draw_outline(x, y, w, 30, t.dock_border);
+    let text_w = label.len() as u32 * 8;
+    fb_text(x + (w.saturating_sub(text_w)) / 2, y + 11, label, 1, t.text.0, t.text.1, t.text.2);
+}
 
 /// Zinkyte browser (GUI panel, F7): address/search input + result text.
 unsafe fn zk_run() {
@@ -494,12 +641,13 @@ unsafe fn zk_run() {
 }
 
 unsafe fn draw_zk() {
+    let t = theme();
     let pw = 760u32;
     let ph = 460u32;
     let px = (FB_W - pw) / 2;
     let py = 90u32;
-    fb_rect(px + 6, py + 8, pw, ph, 4, 4, 12);
-    fb_rect(px, py, pw, ph, 22, 18, 52);
+    fb_rect(px + 6, py + 8, pw, ph, t.panel_shadow.0, t.panel_shadow.1, t.panel_shadow.2);
+    fb_rect(px, py, pw, ph, t.panel.0, t.panel.1, t.panel.2);
     fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
     fb_text(px + 16, py + 12, "Zinkyte", 2, c_text().0, c_text().1, c_text().2);
     let mut eb = [0u8; 32];
@@ -507,7 +655,7 @@ unsafe fn draw_zk() {
     let eng = if n > 0 { core::str::from_utf8(&eb[..n as usize]).unwrap_or("engine zinkyte") } else { "engine zinkyte" };
     fb_text(px + 130, py + 18, eng.trim(), 1, c_dim().0, c_dim().1, c_dim().2);
     // input field
-    fb_rect(px + 14, py + 48, pw - 28, 28, 14, 12, 34);
+    fb_rect(px + 14, py + 48, pw - 28, 28, t.input.0, t.input.1, t.input.2);
     if ZK_INLEN == 0 {
         fb_text(px + 22, py + 58, "type a search or https://address, Enter = go", 1, c_dim().0, c_dim().1, c_dim().2);
     } else {
@@ -530,12 +678,13 @@ unsafe fn draw_zk() {
 
 /// Calendar flyout (Win11): dock clock pe click -> current month grid, today highlighted.
 unsafe fn draw_cal() {
+    let th = theme();
     let pw = 300u32;
     let ph = 240u32;
     let px = FB_W.saturating_sub(pw + 16);
     let py = FB_H.saturating_sub(44 + ph + 10);
-    fb_rect(px + 5, py + 6, pw, ph, 4, 4, 12);
-    fb_rect(px, py, pw, ph, 24, 18, 60);
+    fb_rect(px + 5, py + 6, pw, ph, th.panel_shadow.0, th.panel_shadow.1, th.panel_shadow.2);
+    fb_rect(px, py, pw, ph, th.panel.0, th.panel.1, th.panel.2);
     fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
     let t = realtime_secs();
     let days = t.div_euclid(86400) + 5 * 3600 / 86400; // rough IST day shift
@@ -565,7 +714,7 @@ unsafe fn draw_cal() {
         let cx = px + 16 + col * 38;
         let cy = py + 60 + row * 26;
         if d == dd {
-            fb_rect(cx - 4, cy - 4, 30, 22, 92, 70, 180);
+            fb_rect(cx - 4, cy - 4, 30, 22, th.panel_selected.0, th.panel_selected.1, th.panel_selected.2);
         }
         let mut db = [0u8; 4];
         db[0] = b'0' + (d / 10) as u8;
@@ -604,12 +753,13 @@ unsafe fn inst_run() {
 }
 
 unsafe fn draw_inst() {
+    let t = theme();
     let pw = 720u32;
     let ph = 380u32;
     let px = (FB_W - pw) / 2;
     let py = 120u32;
-    fb_rect(px + 6, py + 8, pw, ph, 4, 4, 12);
-    fb_rect(px, py, pw, ph, 24, 18, 60);
+    fb_rect(px + 6, py + 8, pw, ph, t.panel_shadow.0, t.panel_shadow.1, t.panel_shadow.2);
+    fb_rect(px, py, pw, ph, t.panel.0, t.panel.1, t.panel.2);
     fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
     fb_text(px + 16, py + 14, "Install ZikriyonOS", 2, c_text().0, c_text().1, c_text().2);
     fb_text(px + 16, py + 52, "Disk: /dev/vda  ->  MBR partition table + ESP (0xEF) at LBA 2048", 1, c_dim().0, c_dim().1, c_dim().2);
@@ -627,21 +777,15 @@ unsafe fn draw_inst() {
     fb_text(px + 16, py + ph - 22, "install ke baad reboot karo: BIOS aur UEFI dono se disk boot hogi", 1, c_dim().0, c_dim().1, c_dim().2);
 }
 
-unsafe fn draw_bell_btn() {
-    let bx = FB_W.saturating_sub(110);
-    fb_rect(bx, 10, 44, 28, 30, 24, 70);
-    fb_rect(bx, 10, 44, 1, c_amber().0, c_amber().1, c_amber().2);
-    fb_text(bx + 18, 20, "!", 1, c_text().0, c_text().1, c_text().2);
-}
-
 /// Notification center (Cosmic): bell button -> system notifications.
 unsafe fn draw_notif() {
+    let t = theme();
     let pw = 340u32;
     let ph = 4 * 40 + 52;
     let px = FB_W.saturating_sub(pw + 16);
     let py = 46u32;
-    fb_rect(px + 5, py + 6, pw, ph, 4, 4, 12);
-    fb_rect(px, py, pw, ph, 24, 18, 60);
+    fb_rect(px + 5, py + 6, pw, ph, t.panel_shadow.0, t.panel_shadow.1, t.panel_shadow.2);
+    fb_rect(px, py, pw, ph, t.panel.0, t.panel.1, t.panel.2);
     fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
     fb_text(px + 14, py + 12, "Notifications", 1, c_amber().0, c_amber().1, c_amber().2);
     let (mem_pct, _load, up_min) = sys_stats();
@@ -671,19 +815,12 @@ unsafe fn draw_notif() {
     let mut i = 0usize;
     while i < 4 {
         let iy = py + 40 + i as u32 * 40;
-        fb_rect(px + 10, iy, pw - 20, 34, 30, 24, 74);
+        fb_rect(px + 10, iy, pw - 20, 34, t.panel_item.0, t.panel_item.1, t.panel_item.2);
         fb_rect(px + 10, iy, 3, 34, c_amber().0, c_amber().1, c_amber().2);
         fb_text(px + 22, iy + 12, items[i], 1, c_text().0, c_text().1, c_text().2);
         i += 1;
     }
     fb_text(px + 14, py + ph - 16, "Esc / click = band", 1, c_dim().0, c_dim().1, c_dim().2);
-}
-
-unsafe fn draw_qs_btn() {
-    let bx = FB_W.saturating_sub(56);
-    fb_rect(bx, 10, 44, 28, 30, 24, 70);
-    fb_rect(bx, 10, 44, 1, c_indigo().0, c_indigo().1, c_indigo().2);
-    fb_text(bx + 14, 20, "QS", 1, c_text().0, c_text().1, c_text().2);
 }
 
 unsafe fn qs_labels() -> ([&'static str; 5], [&'static str; 5]) {
@@ -733,12 +870,13 @@ unsafe fn tz_cycle() {
 }
 
 unsafe fn draw_qs() {
+    let t = theme();
     let pw = 320u32;
     let ph = 5 * 34 + 56;
     let px = FB_W.saturating_sub(pw + 16);
     let py = 46u32;
-    fb_rect(px + 5, py + 6, pw, ph, 4, 4, 12);
-    fb_rect(px, py, pw, ph, 24, 18, 60);
+    fb_rect(px + 5, py + 6, pw, ph, t.panel_shadow.0, t.panel_shadow.1, t.panel_shadow.2);
+    fb_rect(px, py, pw, ph, t.panel.0, t.panel.1, t.panel.2);
     fb_rect(px, py, pw, 2, c_indigo().0, c_indigo().1, c_indigo().2);
     fb_text(px + 14, py + 12, "Quick settings", 1, c_amber().0, c_amber().1, c_amber().2);
     let (names, vals) = qs_labels();
@@ -746,7 +884,8 @@ unsafe fn draw_qs() {
     while i < 5 {
         let iy = py + 36 + i as u32 * 34;
         let sel = i == QS_SEL;
-        fb_rect(px + 10, iy, pw - 20, 30, if sel { 56 } else { 30 }, if sel { 44 } else { 24 }, if sel { 112 } else { 74 });
+        let row = if sel { t.panel_selected } else { t.panel_item };
+        fb_rect(px + 10, iy, pw - 20, 30, row.0, row.1, row.2);
         fb_text(px + 20, iy + 10, names[i], 1, c_text().0, c_text().1, c_text().2);
         if i == 0 || i == 1 {
             fb_text(px + 150, iy + 10, vals[i], 1, c_amber().0, c_amber().1, c_amber().2);
@@ -878,14 +1017,15 @@ unsafe fn draw_sysmon(w: &Win) {
 
 /// About ZikriyonOS panel (Cosmic): system widget pe click.
 unsafe fn draw_about() {
+    let t = theme();
     let pw = 520u32;
     let ph = 300u32;
     let px = (FB_W - pw) / 2;
     let py = 160u32;
-    fb_rect(px + 6, py + 8, pw, ph, 4, 4, 12);
-    fb_rect(px, py, pw, ph, 24, 18, 60);
+    fb_rect(px + 6, py + 8, pw, ph, t.panel_shadow.0, t.panel_shadow.1, t.panel_shadow.2);
+    fb_rect(px, py, pw, ph, t.panel.0, t.panel.1, t.panel.2);
     fb_rect(px, py, pw, 2, c_indigo().0, c_indigo().1, c_indigo().2);
-    fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
+    fb_ppm_transparent_black(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
     fb_text(px + 200, py + 24, "ZikriyonOS 32.0.0", 2, c_text().0, c_text().1, c_text().2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, c_amber().0, c_amber().1, c_amber().2);
     let u = crate::sys::uname();
@@ -914,12 +1054,13 @@ fn cstr_bytes(b: &[u8]) -> &[u8] {
 const POWER_ITEMS: [&str; 3] = ["Shut down", "Restart", "Cancel"];
 
 unsafe fn draw_power() {
+    let t = theme();
     let pw = 300u32;
     let ph = 196u32;
     let px = (FB_W - pw) / 2;
     let py = 120u32;
-    fb_rect(px + 5, py + 6, pw, ph, 4, 4, 12);
-    fb_rect(px, py, pw, ph, 24, 18, 60);
+    fb_rect(px + 5, py + 6, pw, ph, t.panel_shadow.0, t.panel_shadow.1, t.panel_shadow.2);
+    fb_rect(px, py, pw, ph, t.panel.0, t.panel.1, t.panel.2);
     fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
     fb_text(px + 18, py + 16, "Power", 2, c_text().0, c_text().1, c_text().2);
     fb_text(px + 18, py + 44, "ZikriyonOS 7.1.0", 1, c_dim().0, c_dim().1, c_dim().2);
@@ -927,8 +1068,9 @@ unsafe fn draw_power() {
     while i < 3 {
         let iy = py + 70 + i as u32 * 36;
         let sel = i == POWER_SEL;
-        fb_rect(px + 14, iy, pw - 28, 30, if sel { 60 } else { 30 }, if sel { 46 } else { 24 }, if sel { 120 } else { 74 });
-        fb_text(px + 30, iy + 10, POWER_ITEMS[i], 1, if sel { 255 } else { c_text().0 }, if sel { 255 } else { c_text().1 }, if sel { 255 } else { c_text().2 });
+        let row = if sel { t.panel_selected } else { t.panel_item };
+        fb_rect(px + 14, iy, pw - 28, 30, row.0, row.1, row.2);
+        fb_text(px + 30, iy + 10, POWER_ITEMS[i], 1, t.text.0, t.text.1, t.text.2);
         i += 1;
     }
 }
@@ -944,6 +1086,7 @@ unsafe fn power_choose() {
 
 /// Shortcut keys overlay (F12).
 unsafe fn draw_keys() {
+    let t = theme();
     let px = (FB_W - 520) / 2;
     let py = 120u32;
     let pw = 520u32;
@@ -967,8 +1110,8 @@ unsafe fn draw_keys() {
         "Esc / q (terminal not focused) = quit desktop",
     ];
     let ph = lines.len() as u32 * 16 + 44;
-    fb_rect(px + 5, py + 6, pw, ph, 4, 4, 10);
-    fb_rect(px, py, pw, ph, 18, 16, 36);
+    fb_rect(px + 5, py + 6, pw, ph, t.panel_shadow.0, t.panel_shadow.1, t.panel_shadow.2);
+    fb_rect(px, py, pw, ph, t.panel.0, t.panel.1, t.panel.2);
     fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
     fb_text(px + 12, py + 10, "ZikriyonOS shortcut keys", 1, c_amber().0, c_amber().1, c_amber().2);
     let mut i = 0usize;
@@ -982,16 +1125,17 @@ unsafe fn draw_keys() {
 
 /// The desktop right-click menu.
 unsafe fn draw_cc_text() {
+    let t = theme();
     let pw = 170u32;
     let ph = 3 * 28 + 12;
-    fb_rect(CTX_X + 4, CTX_Y + 5, pw, ph, 4, 4, 10);
-    fb_rect(CTX_X, CTX_Y, pw, ph, 24, 22, 48);
+    fb_rect(CTX_X + 4, CTX_Y + 5, pw, ph, t.panel_shadow.0, t.panel_shadow.1, t.panel_shadow.2);
+    fb_rect(CTX_X, CTX_Y, pw, ph, t.panel.0, t.panel.1, t.panel.2);
     fb_rect(CTX_X, CTX_Y, pw, 2, c_amber().0, c_amber().1, c_amber().2);
     let mut i = 0usize;
     while i < 3 {
         let iy = CTX_Y + 12 + i as u32 * 28;
         if i == CTX_SEL {
-            fb_rect(CTX_X + 5, iy - 3, pw - 10, 24, 44, 38, 88);
+            fb_rect(CTX_X + 5, iy - 3, pw - 10, 24, t.panel_selected.0, t.panel_selected.1, t.panel_selected.2);
         }
         fb_text(CTX_X + 14, iy + 4, CTX_ITEMS[i], 1, c_text().0, c_text().1, c_text().2);
         i += 1;
@@ -1017,26 +1161,37 @@ unsafe fn ctx_choose() {
 }
 
 unsafe fn draw_files_body(w: &Win) {
-    // sidebar: quick locations
-    fb_rect(w.x, w.y + 30, 64, w.h - 30, 26, 22, 58);
-    fb_rect(w.x + 64, w.y + 30, 1, w.h - 30, 60, 56, 110);
-    let names = ["Home", "Root", "/etc", "/tmp"];
+    let t = theme();
+    let body_y = w.y + t.title_height;
+    let sidebar_w = 132u32;
+    fb_rect(w.x + 1, body_y, sidebar_w, w.h.saturating_sub(t.title_height + 1), t.sidebar.0, t.sidebar.1, t.sidebar.2);
+    fb_rect(w.x + sidebar_w, body_y, 1, w.h.saturating_sub(t.title_height), t.divider.0, t.divider.1, t.divider.2);
+    let names = ["/home", "/etc", "/root", "/tmp"];
+    fb_text(w.x + sidebar_w + 16, body_y + 12, core::str::from_utf8(&FILE_PATH[..FILE_PATH_LEN]).unwrap_or("/home"), 1, c_text().0, c_text().1, c_text().2);
+    fb_rect(w.x + sidebar_w + 12, body_y + 29, w.w.saturating_sub(sidebar_w + 24), 1, t.divider.0, t.divider.1, t.divider.2);
     let mut k = 0usize;
-    while k < 4 {
-        let sy = w.y + 38 + k as u32 * 18;
-        fb_text(w.x + 8, sy, names[k], 1, c_text().0, c_text().1, c_text().2);
+    while k < names.len() {
+        let sy = body_y + 48 + k as u32 * 30;
+        let selected = core::str::from_utf8(&FILE_PATH[..FILE_PATH_LEN]).unwrap_or("") == names[k];
+        if selected {
+            fb_rect(w.x + 7, sy - 5, sidebar_w - 14, 24, t.selection.0, t.selection.1, t.selection.2);
+        }
+        fb_rect(w.x + 20, sy + 1, 15, 2, t.folder_tab.0, t.folder_tab.1, t.folder_tab.2);
+        fb_rect(w.x + 20, sy + 3, 20, 10, t.folder.0, t.folder.1, t.folder.2);
+        fb_rect(w.x + 22, sy + 1, 7, 3, t.folder_highlight.0, t.folder_highlight.1, t.folder_highlight.2);
+        fb_text(w.x + 48, sy, names[k], 1, c_text().0, c_text().1, c_text().2);
         k += 1;
     }
-    let mut ly = w.y + 42;
+    let mut ly = body_y + 48;
     let mut i = 0usize;
     while i < FILE_N {
         if i == FILE_SEL {
-            fb_rect(w.x + 70, ly - 3, w.w - 76, 14, 44, 38, 88);
+            fb_rect(w.x + sidebar_w + 8, ly - 3, w.w.saturating_sub(sidebar_w + 16), 18, t.file_selected.0, t.file_selected.1, t.file_selected.2);
         }
         if let Ok(t) = core::str::from_utf8(&FILE_LINES[i][..FILE_LEN[i]]) {
-            fb_text(w.x + 76, ly, t, 1, c_text().0, c_text().1, c_text().2);
+            fb_text(w.x + sidebar_w + 16, ly, t, 1, c_text().0, c_text().1, c_text().2);
         }
-        ly += 14;
+        ly += 22;
         i += 1;
     }
 }
@@ -1197,7 +1352,7 @@ unsafe fn settings_toggle() {
 
 /// Editor window: the note text (wrapped at 30 chars per line).
 unsafe fn draw_notes_body(w: &Win) {
-    let mut ly = w.y + 42;
+    let mut ly = w.y + theme().title_height + 10;
     let mut col = 0usize;
     let mut line_start = 0usize;
     let mut i = 0usize;
@@ -1381,7 +1536,7 @@ unsafe fn calc_run() {
 
 /// Settings window body with the 3 toggle rows highlighted.
 unsafe fn draw_settings_body(w: &Win) {
-    let mut ly = w.y + 42;
+    let mut ly = w.y + theme().title_height + 10;
     let mut i = 0usize;
     let text = w.body;
     for line in text.lines() {
@@ -1389,9 +1544,10 @@ unsafe fn draw_settings_body(w: &Win) {
             break;
         }
         if i >= 1 && i <= 3 && (i - 1) == SET_SEL {
-            fb_rect(w.x + 6, ly - 3, w.w - 12, 14, 44, 38, 88);
+            let selection = theme().selection;
+            fb_rect(w.x + 6, ly - 3, w.w - 12, 14, selection.0, selection.1, selection.2);
         }
-        let col = if i >= 1 && i <= 3 { TEXT } else { DIM };
+        let col = if i >= 1 && i <= 3 { c_text() } else { c_dim() };
         fb_text(w.x + 12, ly, line, 1, col.0, col.1, col.2);
         ly += 14;
         i += 1;
@@ -1451,17 +1607,18 @@ fn lq_nth(n: usize) -> i32 {
 }
 
 unsafe fn draw_launcher() {
+    let t = theme();
     // Windows 11 style: search field + 2-column tile grid
     let px = 72u32;
     let py = 90u32;
     let pw = 384u32;
     let ph = 4 * 64 + 62;
-    fb_rect(px + 5, py + 6, pw, ph, 4, 4, 10);
-    fb_rect(px, py, pw, ph, 22, 20, 46);
+    fb_rect(px + 5, py + 6, pw, ph, t.panel_shadow.0, t.panel_shadow.1, t.panel_shadow.2);
+    fb_rect(px, py, pw, ph, t.panel.0, t.panel.1, t.panel.2);
     fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
     fb_text(px + 10, py + 8, "ZikriyonOS — apps", 1, c_amber().0, c_amber().1, c_amber().2);
     // search field
-    fb_rect(px + 10, py + 26, pw - 20, 20, 14, 12, 34);
+    fb_rect(px + 10, py + 26, pw - 20, 20, t.input.0, t.input.1, t.input.2);
     if LQLEN == 0 {
         fb_text(px + 16, py + 32, "type to search...", 1, c_dim().0, c_dim().1, c_dim().2);
     } else {
@@ -1476,11 +1633,13 @@ unsafe fn draw_launcher() {
             let tx = px + 12 + col as u32 * 182;
             let ty = py + 56 + row as u32 * 64;
             let sel = i == LAUNCH_SEL;
-            fb_rect(tx, ty, 172, 56, if sel { 62 } else { 32 }, if sel { 48 } else { 24 }, if sel { 124 } else { 74 });
+            let tile = if sel { t.launcher_tile_selected } else { t.launcher_tile };
+            fb_rect(tx, ty, 172, 56, tile.0, tile.1, tile.2);
             if sel {
                 fb_rect(tx, ty, 172, 2, c_amber().0, c_amber().1, c_amber().2);
             }
-            fb_rect(tx + 10, ty + 12, 32, 32, if sel { 92 } else { 46 }, if sel { 70 } else { 36 }, if sel { 180 } else { 110 });
+            let icon = if sel { t.accent } else { t.icon_colors[i % t.icon_colors.len()] };
+            fb_rect(tx + 10, ty + 12, 32, 32, icon.0, icon.1, icon.2);
             fb_text(tx + 22, ty + 22, LAUNCH_ITEMS[i].split_at(1).0, 1, c_text().0, c_text().1, c_text().2);
             fb_text(tx + 50, ty + 22, LAUNCH_ITEMS[i], 1, c_text().0, c_text().1, c_text().2);
             j += 1;
@@ -1611,7 +1770,7 @@ unsafe fn term_run() {
 
 /// The terminal window body: the output lines plus the input line.
 unsafe fn draw_term_body(w: &Win) {
-    let mut ly = w.y + 42;
+    let mut ly = w.y + theme().title_height + 10;
     let mut i = 8usize.saturating_sub(TERM_N);
     while i < 8 {
         if let Ok(t) = core::str::from_utf8(&TERM_LINES[i][..TERM_LEN[i]]) {
@@ -1628,42 +1787,91 @@ unsafe fn draw_term_body(w: &Win) {
     fb_rect(w.x + 24 + TERM_INLEN as u32 * 8, ly, 7, 8, c_amber().0, c_amber().1, c_amber().2);
 }
 
-/// Wallpaper gradient colour at row Y (for rounded window corners).
-unsafe fn bg_at(y: u32) -> (u8, u8, u8) {
-    let t = (y * 255 / (FB_H - 1)) as u32;
-    let wt = wp_top(WP % 3);
-    let wb = wp_bot(WP % 3);
-    let r = (wt.0 as u32 * (255 - t) + wb.0 as u32 * t) / 255;
-    let g = (wt.1 as u32 * (255 - t) + wb.1 as u32 * t) / 255;
-    let b = (wt.2 as u32 * (255 - t) + wb.2 as u32 * t) / 255;
-    (r as u8, g as u8, b as u8)
+fn lerp_color(a: Rgb, b: Rgb, amount: u32) -> Rgb {
+    let mix = |x: u8, y: u8| ((x as u32 * (255 - amount) + y as u32 * amount) / 255) as u8;
+    (mix(a.0, b.0), mix(a.1, b.1), mix(a.2, b.2))
 }
 
-/// Draw the Noor desktop: gradient canvas, left rail, top clock pill.
-static mut WALLBUF: [u8; 1280 * 800 * 4] = [0; 1280 * 800 * 4];
+fn blend_color(a: Rgb, b: Rgb, alpha: u32) -> Rgb {
+    let mix = |x: u8, y: u8| ((x as u32 * (255 - alpha) + y as u32 * alpha) / 255) as u8;
+    (mix(a.0, b.0), mix(a.1, b.1), mix(a.2, b.2))
+}
+
+fn paper_wallpaper_pixel(x: u32, y: u32, width: u32, height: u32, wallpaper: Wallpaper, t: Theme) -> Rgb {
+    let half = (height / 2).max(1);
+    let base = if y < half {
+        lerp_color(wallpaper.top, wallpaper.middle, y.saturating_mul(255) / half)
+    } else {
+        lerp_color(wallpaper.middle, wallpaper.bottom, (y - half).saturating_mul(255) / half)
+    };
+    if unsafe { THEME_DARK } || width == 0 || height == 0 {
+        return base;
+    }
+
+    let mut color = base;
+    let width64 = width as u64;
+    let x64 = x as u64;
+    let arch = |base_y: u32, amplitude: u32| -> u32 {
+        let curve = 4 * x64 * (width64.saturating_sub(x64)) * amplitude as u64
+            / width64.saturating_mul(width64).max(1);
+        base_y.saturating_add(curve.min(u32::MAX as u64) as u32)
+    };
+    let ribbons = [
+        (arch(height * 57 / 100, height * 13 / 100), t.ribbon_tints[0]),
+        (arch(height * 69 / 100, height * 10 / 100), t.ribbon_tints[1]),
+        (arch(height * 81 / 100, height * 7 / 100), t.ribbon_tints[2]),
+    ];
+    for (curve_y, tint) in ribbons {
+        let distance = y.abs_diff(curve_y);
+        if distance <= 8 {
+            color = blend_color(color, tint, 88u32.saturating_sub(distance * 9));
+        }
+    }
+
+    let center_x = (width * 88 / 100) as i64;
+    let center_y = (height * 16 / 100) as i64;
+    let dx = x as i64 - center_x;
+    let dy = y as i64 - center_y;
+    let radius_sq = dx * dx + dy * dy;
+    let radii = [7u32, 12, 18, 24, 30];
+    for percent in radii {
+        let radius = (width * percent / 100) as i64;
+        let delta = (radius_sq - radius * radius).abs();
+        if delta <= radius * 5 {
+            color = blend_color(color, t.arc_line, 54);
+        }
+    }
+    if (x as i64 - center_x).abs() <= 1 || (y as i64 - center_y).abs() <= 1 {
+        color = blend_color(color, t.arc_line, 42);
+    }
+    color
+}
+
+/// Draw the bright Paper Glass desktop and its four launch icons.
+const WALLBUF_LEN: usize = 1280 * 800 * 4;
+static mut WALLBUF: [u8; WALLBUF_LEN] = [0; WALLBUF_LEN];
 static mut WALL_READY: bool = false;
 static mut WALL_WP: usize = 99;
+static mut WALL_DARK: bool = false;
+static mut WALL_BLIT_ERROR_REPORTED: bool = false;
 
 unsafe fn draw_desktop() {
-    // wallpaper gradient: cached in WALLBUF (recomputed only when the wallpaper changes)
+    let t = theme();
+    let wall = t.wallpapers[WP % 3];
+    let dark = THEME_DARK;
     let need = (FB_W as usize) * (FB_H as usize) * 4;
-    if need <= WALLBUF.len() {
-        if !WALL_READY || WALL_WP != WP % 3 {
+    if need <= WALLBUF_LEN {
+        if !WALL_READY || WALL_WP != WP % 3 || WALL_DARK != dark {
             let stride = (FB_W as usize) * 4;
             let mut y = 0u32;
             while y < FB_H {
-                let t = (y * 255 / (FB_H - 1)) as u32;
-                let wt = wp_top(WP % 3);
-                let wb = wp_bot(WP % 3);
-                let r = (wt.0 as u32 * (255 - t) + wb.0 as u32 * t) / 255;
-                let g = (wt.1 as u32 * (255 - t) + wb.1 as u32 * t) / 255;
-                let b = (wt.2 as u32 * (255 - t) + wb.2 as u32 * t) / 255;
                 let row = (y as usize) * stride;
                 let mut x = 0usize;
                 while x < FB_W as usize {
-                    WALLBUF[row + x * 4] = b as u8;
-                    WALLBUF[row + x * 4 + 1] = g as u8;
-                    WALLBUF[row + x * 4 + 2] = r as u8;
+                    let color = paper_wallpaper_pixel(x as u32, y, FB_W, FB_H, wall, t);
+                    WALLBUF[row + x * 4] = color.2;
+                    WALLBUF[row + x * 4 + 1] = color.1;
+                    WALLBUF[row + x * 4 + 2] = color.0;
                     WALLBUF[row + x * 4 + 3] = 255;
                     x += 1;
                 }
@@ -1671,232 +1879,148 @@ unsafe fn draw_desktop() {
             }
             WALL_READY = true;
             WALL_WP = WP % 3;
+            WALL_DARK = dark;
         }
-        // blit the cached wallpaper into the current target (back buffer or FB)
-        let dst = if !crate::fb::FB_TARGET.is_null() { crate::fb::FB_TARGET } else { crate::fb::FB };
-        if !dst.is_null() {
-            core::ptr::copy_nonoverlapping(WALLBUF.as_ptr(), dst, need);
+        let src = core::ptr::addr_of!(WALLBUF).cast::<u8>();
+        if !fb_blit_bgrx(src, FB_W, FB_H) && !WALL_BLIT_ERROR_REPORTED {
+            crate::shell::put("ZikD: wallpaper framebuffer blit failed\n");
+            WALL_BLIT_ERROR_REPORTED = true;
         }
     } else {
         let mut y = 0u32;
         while y < FB_H {
-            let t = (y * 255 / (FB_H - 1)) as u32;
-            let wt = wp_top(WP % 3);
-            let wb = wp_bot(WP % 3);
-            let r = (wt.0 as u32 * (255 - t) + wb.0 as u32 * t) / 255;
-            let g = (wt.1 as u32 * (255 - t) + wb.1 as u32 * t) / 255;
-            let b = (wt.2 as u32 * (255 - t) + wb.2 as u32 * t) / 255;
-            fb_rect(0, y, FB_W, 1, r as u8, g as u8, b as u8);
+            let mut x = 0u32;
+            while x < FB_W {
+                let color = paper_wallpaper_pixel(x, y, FB_W, FB_H, wall, t);
+                fb_put(x, y, color.0, color.1, color.2);
+                x += 1;
+            }
             y += 1;
         }
     }
-    // faint Z emblem on the right
-    fb_ppm(FB_W.saturating_sub(260), FB_H / 2 - 130, 3, "/usr/share/zikos/logo.ppm");
-    // desktop icons: Files, Zinkyte, Settings (double-click / click opens)
+    // Icon coordinates are shared with the mouse hit-test below.
     {
-        let names = ["Files", "Zinkyte", "Settings"];
-        let glyphs = ["F", "Z", "S"];
+        let names = ["Files", "Zinkyte", "Terminal", "Settings"];
+        let glyphs = ["folder", "Z", ">_", "gear"];
+        let positions = [(80u32, 72u32), (192, 72), (80, 190), (192, 190)];
         let mut k = 0usize;
-        while k < 3 {
-            let ix = 20u32;
-            let iy = 96 + k as u32 * 92;
-            fb_rect(ix + 2, iy + 3, 52, 52, 176, 190, 210);
-            fb_rect(ix, iy, 52, 52, 255, 255, 255);
-            fb_rect(ix, iy, 52, 2, c_amber().0, c_amber().1, c_amber().2);
-            fb_text(ix + 18, iy + 16, glyphs[k], 2, c_text().0, c_text().1, c_text().2);
-            fb_text(ix - 4, iy + 58, names[k], 1, c_text().0, c_text().1, c_text().2);
+        while k < names.len() {
+            let (ix, iy) = positions[k];
+            draw_icon_tile(ix, iy, t.icon_colors[k], glyphs[k]);
+            let label_w = names[k].len() as u32 * 8;
+            fb_text(ix + (t.icon_size.saturating_sub(label_w)) / 2, iy + t.icon_size + 7, names[k], 1, t.text.0, t.text.1, t.text.2);
             k += 1;
         }
     }
-
-    // floating top pill with the clock (centre)
-    let t = realtime_secs();
-    let secs = t.rem_euclid(86400);
-    let hh = (secs / 3600) as u32 + 5; // IST
-    let mm = ((secs % 3600) / 60) as u32;
-    let hh = if hh >= 24 { hh - 24 } else { hh };
-    let mut cb = [0u8; 16];
-    cb[0] = b'0' + (hh / 10) as u8;
-    cb[1] = b'0' + (hh % 10) as u8;
-    cb[2] = b':';
-    cb[3] = b'0' + (mm / 10) as u8;
-    cb[4] = b'0' + (mm % 10) as u8;
-    let clock = core::str::from_utf8(&cb[..5]).unwrap_or("--:--");
-    // date next to the clock: "29 Dec"
-    let (yy, mo, dd) = crate::shell::civil_from_days(t.div_euclid(86400));
-    let _ = yy;
-    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let mname = months[if mo >= 1 && mo <= 12 { (mo - 1) as usize } else { 0 }];
-    let mut db = [0u8; 16];
-    db[0] = b'0' + (dd / 10) as u8;
-    db[1] = b'0' + (dd % 10) as u8;
-    db[2] = b' ';
-    let mb = mname.as_bytes();
-    db[3..6].copy_from_slice(&mb[..3]);
-    let date = core::str::from_utf8(&db[..6]).unwrap_or("-- ---");
-    draw_widgets(clock, date);
 }
 
-/// Cosmic Edition desktop widgets (right side): clock card + system card.
-unsafe fn draw_widgets(clock: &str, date: &str) {
-    let cw = 236u32;
-    let cx = FB_W.saturating_sub(cw + 24);
-    // --- clock + date card ---
-    fb_rect(cx + 4, 24, cw, 92, 4, 4, 14);
-    fb_rect(cx, 20, cw, 92, 26, 20, 62);
-    fb_rect(cx, 20, cw, 2, c_amber().0, c_amber().1, c_amber().2);
-    fb_text(cx + 16, 34, clock, 3, c_text().0, c_text().1, c_text().2);
-    fb_text(cx + 16, 82, date, 1, c_dim().0, c_dim().1, c_dim().2);
-    fb_text(cx + 120, 82, "ZikriyonOS", 1, c_amber().0, c_amber().1, c_amber().2);
-    // --- system card: RAM %, load, uptime ---
-    let sy = 124u32;
-    fb_rect(cx + 4, sy + 4, cw, 104, 4, 4, 14);
-    fb_rect(cx, sy, cw, 104, 26, 20, 62);
-    fb_rect(cx, sy, cw, 2, c_indigo().0, c_indigo().1, c_indigo().2);
-    let mut mb = [0u8; 512];
-    let mut mem_pct = 0u32;
-    let n = crate::shell::read_file("/proc/meminfo", &mut mb);
-    if n > 0 {
-        let t = core::str::from_utf8(&mb[..n as usize]).unwrap_or("");
-        let mut total = 0u64;
-        let mut avail = 0u64;
-        for line in t.split('\n') {
-            if line.starts_with("MemTotal:") {
-                total = parse_kb(line);
-            } else if line.starts_with("MemAvailable:") {
-                avail = parse_kb(line);
-            }
-        }
-        if total > 0 {
-            mem_pct = ((total - avail) * 100 / total) as u32;
-        }
+unsafe fn draw_outline(x: u32, y: u32, w: u32, h: u32, color: (u8, u8, u8)) {
+    fb_rect(x, y, w, 1, color.0, color.1, color.2);
+    fb_rect(x, y + h - 1, w, 1, color.0, color.1, color.2);
+    fb_rect(x, y, 1, h, color.0, color.1, color.2);
+    fb_rect(x + w - 1, y, 1, h, color.0, color.1, color.2);
+}
+
+unsafe fn draw_icon_tile(x: u32, y: u32, base: (u8, u8, u8), glyph: &str) {
+    let t = theme();
+    let size = t.icon_size;
+    let insets = [8u32, 5, 3, 2, 1, 1, 0];
+    let inset_for = |row: u32| {
+        let edge = row.min(size.saturating_sub(1).saturating_sub(row));
+        insets[edge.min((insets.len() - 1) as u32) as usize]
+    };
+    let mut row = 0u32;
+    while row < size {
+        let inset = inset_for(row);
+        fb_rect(x + 2 + inset, y + 4 + row, size.saturating_sub(2 + inset * 2), 1,
+            t.icon_shadow.0, t.icon_shadow.1, t.icon_shadow.2);
+        row += 1;
     }
-    let mut lb = [0u8; 128];
-    let mut load_x10 = 0u32;
-    let n2 = crate::shell::read_file("/proc/loadavg", &mut lb);
-    if n2 > 0 {
-        let t = core::str::from_utf8(&lb[..n2 as usize]).unwrap_or("");
-        let mut v = 0u32;
-        let mut frac = 0u32;
-        let mut seen_dot = false;
-        for c in t.bytes() {
-            if c == b' ' {
-                break;
-            }
-            if c == b'.' {
-                seen_dot = true;
-                continue;
-            }
-            if c >= b'0' && c <= b'9' {
-                if !seen_dot {
-                    v = v * 10 + (c - b'0') as u32;
-                } else if frac == 0 {
-                    frac = (c - b'0') as u32;
-                }
-            }
-        }
-        load_x10 = v * 10 + frac;
+    row = 0;
+    while row < size {
+        let inset = inset_for(row);
+        fb_rect(x + inset, y + row, size.saturating_sub(inset * 2), 1,
+            t.icon_rim.0, t.icon_rim.1, t.icon_rim.2);
+        row += 1;
     }
-    let mut ub = [0u8; 64];
-    let mut up_min = 0u32;
-    let n3 = crate::shell::read_file("/proc/uptime", &mut ub);
-    if n3 > 0 {
-        let t = core::str::from_utf8(&ub[..n3 as usize]).unwrap_or("");
-        let mut secs = 0u32;
-        for c in t.bytes() {
-            if c == b'.' || c == b' ' {
-                break;
-            }
-            if c >= b'0' && c <= b'9' {
-                secs = secs * 10 + (c - b'0') as u32;
-            }
-        }
-        up_min = secs / 60;
+    row = 1;
+    while row + 1 < size {
+        let inset = inset_for(row);
+        let tint = if row < size / 2 { (25u32.saturating_sub(row / 3)) as u8 } else { 0 };
+        let fill = (base.0.saturating_add(tint), base.1.saturating_add(tint), base.2.saturating_add(tint));
+        fb_rect(x + 1 + inset, y + row, size.saturating_sub(2 + inset * 2), 1, fill.0, fill.1, fill.2);
+        row += 1;
     }
-    fb_text(cx + 14, sy + 12, "SYSTEM", 1, c_dim().0, c_dim().1, c_dim().2);
-    fb_text(cx + 14, sy + 30, "RAM", 1, c_text().0, c_text().1, c_text().2);
-    draw_bar(cx + 60, sy + 32, 130, 8, mem_pct);
-    fb_text(cx + 14, sy + 52, "LOAD", 1, c_text().0, c_text().1, c_text().2);
-    draw_bar(cx + 60, sy + 54, 130, 8, if load_x10 > 100 { 100 } else { load_x10 });
-    let mut tb2 = [0u8; 24];
-    tb2[0] = b'0' + (up_min / 60 / 10) as u8;
-    tb2[1] = b'0' + ((up_min / 60) % 10) as u8;
-    tb2[2] = b'h';
-    tb2[3] = b' ';
-    tb2[4] = b'0' + ((up_min % 60) / 10) as u8;
-    tb2[5] = b'0' + ((up_min % 60) % 10) as u8;
-    tb2[6] = b'm';
-    fb_text(cx + 14, sy + 76, "UPTIME", 1, c_text().0, c_text().1, c_text().2);
-    fb_text(cx + 90, sy + 76, core::str::from_utf8(&tb2[..7]).unwrap_or("0h 00m"), 1, c_dim().0, c_dim().1, c_dim().2);
+    fb_rect(x + 9, y + 5, size - 18, 1, t.highlight.0, t.highlight.1, t.highlight.2);
+    if glyph == "folder" {
+        fb_rect(x + 16, y + 22, 28, 19, t.folder.0, t.folder.1, t.folder.2);
+        fb_rect(x + 16, y + 19, 14, 6, t.folder_tab.0, t.folder_tab.1, t.folder_tab.2);
+        fb_rect(x + 18, y + 25, 24, 2, t.folder_highlight.0, t.folder_highlight.1, t.folder_highlight.2);
+        fb_text(x + 25, y + 28, "F", 1, t.icon_glyph.0, t.icon_glyph.1, t.icon_glyph.2);
+    } else if glyph == "gear" {
+        let c = t.gear_body;
+        fb_rect(x + 27, y + 16, 6, 28, c.0, c.1, c.2);
+        fb_rect(x + 16, y + 27, 28, 6, c.0, c.1, c.2);
+        fb_rect(x + 19, y + 19, 22, 22, c.0, c.1, c.2);
+        fb_rect(x + 24, y + 24, 12, 12, t.gear_inner.0, t.gear_inner.1, t.gear_inner.2);
+        fb_rect(x + 27, y + 27, 6, 6, t.gear_hole.0, t.gear_hole.1, t.gear_hole.2);
+    } else {
+        let color = if glyph == "Z" { t.text } else { t.icon_glyph };
+        let text_w = glyph.len() as u32 * 16;
+        fb_text(x + (size.saturating_sub(text_w)) / 2, y + 22, glyph, 2, color.0, color.1, color.2);
+    }
 }
 
 fn parse_kb(line: &str) -> u64 {
-    let mut v = 0u64;
+    let mut value = 0u64;
     for c in line.bytes() {
-        if c >= b'0' && c <= b'9' {
-            v = v * 10 + (c - b'0') as u64;
+        if c.is_ascii_digit() {
+            value = value * 10 + (c - b'0') as u64;
         }
     }
-    v
+    value
 }
 
-/// Horizontal progress bar (0..=100).
 unsafe fn draw_bar(x: u32, y: u32, w: u32, h: u32, pct: u32) {
-    fb_rect(x, y, w, h, 40, 34, 80);
-    let fill = w * (if pct > 100 { 100 } else { pct }) / 100;
-    fb_rect(x, y, fill, h, c_amber().0, c_amber().1, c_amber().2);
+    let t = theme();
+    fb_rect(x, y, w, h, t.selection.0, t.selection.1, t.selection.2);
+    let fill = w * pct.min(100) / 100;
+    fb_rect(x, y, fill, h, t.accent.0, t.accent.1, t.accent.2);
 }
 
-/// Angular window frame: cut top-right corner, amber title tab, focus border.
+/// Aero-style window frame with a soft title gradient and multi-step shadow.
 unsafe fn draw_window(idx: usize, focused: bool) {
     let w = &WINS[idx];
-    let cut = 16u32;
-    // shadow
-    fb_rect(w.x + 6, w.y + 8, w.w, w.h, 4, 4, 10);
-    let hh = if MINI[idx] { 30 } else { w.h };
-    // body
-    fb_rect(w.x, w.y, w.w, hh, c_winbg().0, c_winbg().1, c_winbg().2);
-    // cut the top-right corner (paint background wedge)
-    let mut k = 0u32;
-    while k < cut {
-        fb_rect(w.x + w.w - cut + k, w.y, cut - k, 1, BG_BOT.0, BG_BOT.1, BG_BOT.2);
-        k += 1;
-    }
-    // rounded corners: cut all four corners with the desktop colour at that row
-    {
-        let r = 8u32;
-        let mut k = 0u32;
-        while k < r {
-            let c = bg_at(w.y + k);
-            fb_rect(w.x, w.y + k, r - k, 1, c.0, c.1, c.2);
-            let c2 = bg_at(w.y + hh - 1 - k);
-            fb_rect(w.x, w.y + hh - 1 - k, r - k, 1, c2.0, c2.1, c2.2);
-            fb_rect(w.x + w.w - (r - k), w.y + hh - 1 - k, r - k, 1, c2.0, c2.1, c2.2);
-            k += 1;
+    let t = theme();
+    let title_h = t.title_height;
+    let hh = if MINI[idx] { title_h } else { w.h };
+    if !MAXED[idx] {
+        let mut layer = 0usize;
+        while layer < t.shadow.len() {
+            let pad = (t.shadow_pad as usize).saturating_sub(layer * 2) as u32;
+            let sx = w.x.saturating_sub(pad);
+            let sy = w.y.saturating_sub(pad);
+            draw_outline(sx, sy, w.w + pad * 2, hh + pad * 2, t.shadow[layer]);
+            layer += 1;
         }
     }
-    // title bar (gradient: lighter top -> darker bottom = 3D feel)
-    fb_rect(w.x, w.y, w.w - cut, 30, c_wintitle().0, c_wintitle().1, c_wintitle().2);
-    {
-        let mut gy = 0u32;
-        while gy < 30 {
-            let t = gy as u32;
-            let rr = c_wintitle().0 as u32 + (36 - t) / 2;
-            let gg = c_wintitle().1 as u32 + (30 - t) / 2;
-            let bb = c_wintitle().2 as u32 + (56 - t);
-            fb_rect(w.x, w.y + gy, w.w - cut, 1, if rr > 255 { 255 } else { rr as u8 }, if gg > 255 { 255 } else { gg as u8 }, if bb > 255 { 255 } else { bb as u8 });
-            gy += 1;
-        }
+    fb_rect(w.x, w.y, w.w, hh, t.window.0, t.window.1, t.window.2);
+    let title_bottom = if focused { t.title_bottom } else { lerp_color(t.title_top, t.title_bottom, 150) };
+    let mut gy = 0u32;
+    while gy < title_h {
+        let amount = gy * 255 / title_h.saturating_sub(1).max(1);
+        let color = lerp_color(t.title_top, title_bottom, amount);
+        fb_rect(w.x + 1, w.y + gy, w.w.saturating_sub(2), 1, color.0, color.1, color.2);
+        gy += 1;
     }
-    // Aero glass: 1px white specular highlight + bottom inner bevel
-    fb_rect(w.x, w.y, w.w - cut, 1, 255, 255, 255);
-    fb_rect(w.x, w.y + 30, w.w, 1, 203, 213, 225);
-    // focus border highlight
-    if focused {
-        fb_rect(w.x, w.y, w.w - cut, 2, c_amber().0, c_amber().1, c_amber().2);
-    }
+    fb_rect(w.x + 1, w.y + 1, w.w.saturating_sub(2), 1, t.highlight.0, t.highlight.1, t.highlight.2);
+    fb_rect(w.x + 1, w.y + title_h, w.w.saturating_sub(2), 1, t.divider.0, t.divider.1, t.divider.2);
+    let icon_bg = if w.title.starts_with("files") { t.folder_tab } else if w.title.starts_with("zik-sh") { t.icon_colors[2] } else { t.accent };
+    fb_rect(w.x + 10, w.y + 8, 16, 16, icon_bg.0, icon_bg.1, icon_bg.2);
+    let icon_label = if w.title.starts_with("files") { "F" } else if w.title.starts_with("zik-sh") { ">" } else { "Z" };
+    fb_text(w.x + 14, w.y + 12, icon_label, 1, t.icon_glyph.0, t.icon_glyph.1, t.icon_glyph.2);
     if w.title.starts_with("files") {
-        let pre: &[u8] = "files \u{2014} ".as_bytes();
+        let pre: &[u8] = "Files \u{2014} ".as_bytes();
         let mut tb = [0u8; 80];
         let mut tl = 0usize;
         for &c in pre {
@@ -1912,69 +2036,49 @@ unsafe fn draw_window(idx: usize, focused: bool) {
         }
         TITLE_BUF[..tl].copy_from_slice(&tb[..tl]);
         let t = core::str::from_utf8(&TITLE_BUF[..tl]).unwrap_or("files");
-        fb_text(w.x + 10, w.y + 11, t, 1, if focused { c_amber().0 } else { c_text().0 }, if focused { c_amber().1 } else { c_text().1 }, if focused { c_amber().2 } else { c_text().2 });
+        fb_text(w.x + 32, w.y + 12, t, 1, c_text().0, c_text().1, c_text().2);
     } else {
-        fb_text(w.x + 10, w.y + 11, w.title, 1, if focused { c_amber().0 } else { c_text().0 }, if focused { c_amber().1 } else { c_text().1 }, if focused { c_amber().2 } else { c_text().2 });
+        fb_text(w.x + 32, w.y + 12, w.title, 1, c_text().0, c_text().1, c_text().2);
     }
-    // border
-    let bcol = if focused { AMBER } else { (52, 52, 88) };
-    fb_rect(w.x, w.y, w.w - cut, 1, bcol.0, bcol.1, bcol.2);
-    fb_rect(w.x, w.y, 1, w.h, bcol.0, bcol.1, bcol.2);
-    fb_rect(w.x, w.y + hh - 1, w.w, 1, bcol.0, bcol.1, bcol.2);
-    fb_rect(w.x + w.w - 1, w.y + cut, 1, hh - cut, bcol.0, bcol.1, bcol.2);
-    // window buttons: minimise (—) and close (x) inside the title bar
-    let bx = w.x + w.w - cut - 22;
-    let mx = bx - 20;
-    fb_rect(mx, w.y + 8, 14, 14, 44, 44, 78);
-    fb_rect(mx + 3, w.y + 14, 8, 2, c_text().0, c_text().1, c_text().2);
-    fb_rect(bx, w.y + 8, 14, 14, 88, 40, 48);
-    fb_text(bx + 3, w.y + 10, "x", 1, c_text().0, c_text().1, c_text().2);
+    let controls_x = w.x + w.w.saturating_sub(90);
+    draw_title_button(controls_x, w.y + 4, 0);
+    draw_title_button(controls_x + 28, w.y + 4, 1);
+    draw_title_button(controls_x + 56, w.y + 4, 2);
+    draw_outline(w.x, w.y, w.w, hh, t.border);
     if MINI[idx] {
         return;
-    }
-    // diagonal of the cut corner
-    let mut k = 0u32;
-    while k < cut {
-        fb_put(w.x + w.w - cut + k, w.y + k, bcol.0, bcol.1, bcol.2);
-        k += 1;
     }
     // editor window
     if w.title == "notes" {
         draw_notes_body(w);
-        fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
         return;
     }
     // calculator window
     if w.title == "calc" {
         draw_calc_body(w);
-        fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
         return;
     }
     // settings window: interactive rows
     if w.title == "settings" {
         draw_settings_body(w);
-        fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
         return;
     }
     // files window: directory listing
     if w.title.starts_with("files") {
         draw_files_body(w);
-        fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
         return;
     }
     // terminal window draws its own live content
     if w.title == "zik-sh — terminal" {
         draw_term_body(w);
-        fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
         return;
     }
     if w.title == "system" {
         draw_sysmon(w);
-        fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
         return;
     }
     // body text (one line per \n)
-    let mut ly = w.y + 42;
+    let mut ly = w.y + theme().title_height + 10;
     let mut start = 0usize;
     let b = w.body.as_bytes();
     let mut i = 0usize;
@@ -1988,8 +2092,27 @@ unsafe fn draw_window(idx: usize, focused: bool) {
         }
         i += 1;
     }
-    // focus dot
-    fb_rect(w.x + w.w - 22, w.y + 9, 8, 8, bcol.0, bcol.1, bcol.2);
+}
+
+unsafe fn draw_title_button(x: u32, y: u32, kind: u8) {
+    let t = theme();
+    let fill = if kind == 2 { t.close_bg } else { t.title_top };
+    let glyph = if kind == 2 { t.close_glyph } else { t.text };
+    fb_rect(x, y, 28, 24, fill.0, fill.1, fill.2);
+    draw_outline(x, y, 28, 24, t.border);
+    if kind == 0 {
+        fb_rect(x + 9, y + 15, 10, 1, glyph.0, glyph.1, glyph.2);
+    } else if kind == 1 {
+        fb_rect(x + 9, y + 7, 10, 10, glyph.0, glyph.1, glyph.2);
+        fb_rect(x + 10, y + 8, 8, 8, fill.0, fill.1, fill.2);
+    } else {
+        let mut i = 0u32;
+        while i < 8 {
+            fb_put(x + 10 + i, y + 7 + i, glyph.0, glyph.1, glyph.2);
+            fb_put(x + 17 - i, y + 7 + i, glyph.0, glyph.1, glyph.2);
+            i += 1;
+        }
+    }
 }
 
 /// Move window IDX to the top of the z-order and focus it.
@@ -2020,16 +2143,18 @@ unsafe fn toggle_max(idx: usize) {
         MAXED[idx] = false;
     } else {
         SAVE_RECT[idx] = (WINS[idx].x, WINS[idx].y, WINS[idx].w, WINS[idx].h);
-        WINS[idx].x = 62;
-        WINS[idx].y = 0;
-        WINS[idx].w = FB_W - 62;
-        WINS[idx].h = FB_H;
+        let margin = theme().shadow_pad;
+        WINS[idx].x = margin;
+        WINS[idx].y = margin;
+        WINS[idx].w = FB_W.saturating_sub(margin * 2);
+        WINS[idx].h = FB_H.saturating_sub(theme().dock_height + margin * 2);
         MAXED[idx] = true;
         MINI[idx] = false;
     }
 }
 
 unsafe fn draw_now() {
+    let t = theme();
     // draw into the back buffer (no flicker), then blit
     if BACK.is_null() {
         let p = mmap(0, FB_LEN, 3, 0x22, -1, 0); // PROT_READ|WRITE, MAP_PRIVATE|ANONYMOUS
@@ -2070,8 +2195,6 @@ unsafe fn draw_now() {
     if ABOUT {
         draw_about();
     }
-    draw_qs_btn();
-    draw_bell_btn();
     draw_dock();
     if QS {
         draw_qs();
@@ -2123,7 +2246,7 @@ unsafe fn draw_now() {
         let mut c = 0usize;
         while c < row.len() {
             if row[c] == b'X' || row[c] == b'#' {
-                fb_put(cx + c as u32 + 2, cy + r as u32 + 2, 6, 6, 14);
+                fb_put(cx + c as u32 + 2, cy + r as u32 + 2, t.cursor_shadow.0, t.cursor_shadow.1, t.cursor_shadow.2);
             }
             c += 1;
         }
@@ -2136,9 +2259,9 @@ unsafe fn draw_now() {
         let mut c = 0usize;
         while c < row.len() {
             if row[c] == b'X' {
-                fb_put(cx + c as u32, cy + r as u32, 16, 14, 34);
+                fb_put(cx + c as u32, cy + r as u32, t.cursor_outline.0, t.cursor_outline.1, t.cursor_outline.2);
             } else if row[c] == b'#' {
-                fb_put(cx + c as u32, cy + r as u32, 250, 250, 255);
+                fb_put(cx + c as u32, cy + r as u32, t.cursor_fill.0, t.cursor_fill.1, t.cursor_fill.2);
             }
             c += 1;
         }
@@ -2366,36 +2489,35 @@ pub fn login_screen() -> bool {
 
 /// ZikDM background: the Noor gradient.
 unsafe fn draw_dm_bg() {
+    let wall = theme().wallpapers[0];
     let mut y = 0u32;
     while y < FB_H {
-        let t = (y * 255 / (FB_H - 1)) as u32;
-        let r = (BG_TOP.0 as u32 * (255 - t) + BG_BOT.0 as u32 * t) / 255;
-        let g = (BG_TOP.1 as u32 * (255 - t) + BG_BOT.1 as u32 * t) / 255;
-        let b = (BG_TOP.2 as u32 * (255 - t) + BG_BOT.2 as u32 * t) / 255;
-        fb_rect(0, y, FB_W, 1, r as u8, g as u8, b as u8);
+        let color = lerp_color(wall.top, wall.bottom, y.saturating_mul(255) / FB_H.saturating_sub(1).max(1));
+        fb_rect(0, y, FB_W, 1, color.0, color.1, color.2);
         y += 1;
     }
 }
 
 /// ZikDM card: the logo, the user, the password dots and a message.
 unsafe fn draw_dm_card(user: &str, pwlen: usize, msg: &str) {
+    let t = theme();
     let cw = 420u32;
     let ch = 380u32;
     let cx = (FB_W - cw) / 2;
     let cy = (FB_H - ch) / 2;
-    fb_rect(cx + 6, cy + 8, cw, ch, 4, 4, 10);
-    fb_rect(cx, cy, cw, ch, 18, 16, 36);
+    fb_rect(cx + 6, cy + 8, cw, ch, t.panel_shadow.0, t.panel_shadow.1, t.panel_shadow.2);
+    fb_rect(cx, cy, cw, ch, t.panel.0, t.panel.1, t.panel.2);
     fb_rect(cx, cy, cw, 2, c_amber().0, c_amber().1, c_amber().2);
     // logo
-    fb_ppm(cx + (cw - 160) / 2, cy + 24, 2, "/usr/share/zikos/logo.ppm");
+    fb_ppm_transparent_black(cx + (cw - 160) / 2, cy + 24, 2, "/usr/share/zikos/logo.ppm");
     fb_text(cx + 128, cy + 200, "ZikriyonOS", 2, c_text().0, c_text().1, c_text().2);
     // user row
     fb_text(cx + 40, cy + 250, "user", 1, c_dim().0, c_dim().1, c_dim().2);
-    fb_rect(cx + 40, cy + 266, cw - 80, 26, 30, 28, 58);
+    fb_rect(cx + 40, cy + 266, cw - 80, 26, t.login_input.0, t.login_input.1, t.login_input.2);
     fb_text(cx + 50, cy + 275, user, 1, c_text().0, c_text().1, c_text().2);
     // password row: dots
     fb_text(cx + 40, cy + 306, "password", 1, c_dim().0, c_dim().1, c_dim().2);
-    fb_rect(cx + 40, cy + 322, cw - 80, 26, 30, 28, 58);
+    fb_rect(cx + 40, cy + 322, cw - 80, 26, t.login_input.0, t.login_input.1, t.login_input.2);
     let mut dx = cx + 50;
     let mut i = 0usize;
     while i < pwlen {
@@ -2440,17 +2562,24 @@ pub fn gui_run() {
         }
         // boot splash (logo) — right before the desktop draws, so it is always visible
         splash();
-        // /etc/zikrc: "theme dark" -> noor-dark, "fontscale 2" -> integer DPI boost
+        // /etc/zikrc selects paper-glass by default or keeps the noor-dark option.
         {
             let mut zb = [0u8; 1024];
             let n = crate::shell::read_file("/etc/zikrc", &mut zb);
             if n > 0 {
                 let t = core::str::from_utf8(&zb[..n as usize]).unwrap_or("");
-                if t.contains("theme dark") || t.contains("theme noor-dark") {
-                    THEME_DARK = true;
-                }
-                if t.contains("fontscale 2") {
-                    crate::fb::FONT_BOOST = 2;
+                for line in t.lines() {
+                    let line = line.trim();
+                    if line.starts_with('#') {
+                        continue;
+                    }
+                    if line == "theme dark" || line == "theme noor-dark" {
+                        THEME_DARK = true;
+                    } else if line == "theme paper-glass" {
+                        THEME_DARK = false;
+                    } else if line == "fontscale 2" {
+                        crate::fb::FONT_BOOST = 2;
+                    }
                 }
             }
         }
@@ -2461,6 +2590,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
+        files_load("/home");
         term_push("ZikriyonOS 32.0.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
@@ -2590,11 +2720,11 @@ pub fn gui_run() {
                         // Alt+Left / Alt+Right: snap the focused window to half the screen
                         let w = &mut WINS[FOCUS];
                         MAXED[FOCUS] = false;
-                        let area_x = 70u32;
+                        let area_x = theme().shadow_pad;
                         let area_w = FB_W - area_x - 12;
                         let half = (area_w - 6) / 2;
-                        w.y = 46;
-                        w.h = FB_H - 46 - 56;
+                        w.y = theme().shadow_pad;
+                        w.h = FB_H.saturating_sub(theme().dock_height + theme().shadow_pad * 2);
                         w.w = half;
                         w.x = if code == 105 { area_x } else { area_x + half + 6 };
                         draw_all();
@@ -3058,7 +3188,8 @@ pub fn gui_run() {
                             let nx = CUR_X as i32 - DRAG_DX;
                             let ny = CUR_Y as i32 - DRAG_DY;
                             let w = &mut WINS[DRAG as usize];
-                            w.x = if nx < 62 { 62 } else if nx + w.w as i32 > FB_W as i32 { FB_W - w.w } else { nx as u32 };
+                            let margin = theme().shadow_pad as i32;
+                            w.x = if nx < margin { margin as u32 } else if nx + w.w as i32 > FB_W as i32 { FB_W - w.w } else { nx as u32 };
                             w.y = if ny < 0 { 0 } else if ny + w.h as i32 > FB_H as i32 { FB_H - w.h } else { ny as u32 };
                         }
                         if RESIZE >= 0 {
@@ -3100,18 +3231,29 @@ pub fn gui_run() {
                             draw_all();
                             continue;
                         }
-                        if value == 1 && CUR_Y >= FB_H.saturating_sub(44) {
-                            // bottom dock (centered: start button + pinned apps)
-                            let gx = (FB_W - 224) / 2;
-                            if CUR_X >= gx && CUR_X < gx + 40 {
+                        if value == 1 && CUR_Y >= FB_H.saturating_sub(theme().dock_height) {
+                            if CUR_X >= 16 && CUR_X < 56 {
                                 LAUNCHER = !LAUNCHER;
                                 LAUNCH_SEL = 0;
-                            } else if CUR_X >= gx + 44 && CUR_X < gx + 44 + 4 * 46 {
-                                let slot = ((CUR_X - gx - 44) / 46) as usize;
-                                if slot == 0 { CLOSED[0] = false; MINI[0] = false; FOCUS = 0; raise_window(0); }
-                                else if slot == 1 { CLOSED[3] = false; MINI[3] = false; FOCUS = 3; raise_window(3); }
-                                else if slot == 2 { CLOSED[4] = false; MINI[4] = false; FOCUS = 4; raise_window(4); }
-                                else if slot == 3 { STORE = !STORE; STORE_SEL = 0; }
+                            } else if CUR_X >= 72 && CUR_X < 72 + 5 * 44 {
+                                let slot = ((CUR_X - 72) / 44) as usize;
+                                match slot {
+                                    0 => { CLOSED[0] = false; MINI[0] = false; FOCUS = 0; raise_window(0); }
+                                    1 => { files_load("/home"); CLOSED[3] = false; MINI[3] = false; FOCUS = 3; raise_window(3); }
+                                    2 => { ZK = !ZK; ZK_N = 0; }
+                                    3 => { CLOSED[4] = false; MINI[4] = false; FOCUS = 4; raise_window(4); }
+                                    _ => { STORE = !STORE; STORE_SEL = 0; }
+                                }
+                            } else if CUR_X >= FB_W.saturating_sub(380) {
+                                if CUR_X >= FB_W.saturating_sub(152) {
+                                    CAL = !CAL;
+                                } else if CUR_X < FB_W.saturating_sub(316) {
+                                    NOTIF = !NOTIF;
+                                    QS = false;
+                                } else {
+                                    QS = !QS;
+                                    NOTIF = false;
+                                }
                             }
                             draw_all();
                             continue;
@@ -3152,10 +3294,9 @@ pub fn gui_run() {
                             draw_all();
                             continue;
                         }
-                        if value == 1 && !CLOSED[3] && CUR_X >= WINS[3].x && CUR_X < WINS[3].x + 64 && CUR_Y >= WINS[3].y + 38 && CUR_Y < WINS[3].y + 38 + 4 * 18 {
-                            // files sidebar: Home / Root / /etc / /tmp
-                            let paths = ["/root", "/", "/etc", "/tmp"];
-                            let k = ((CUR_Y - WINS[3].y - 38) / 18) as usize;
+                        if value == 1 && !CLOSED[3] && CUR_X >= WINS[3].x && CUR_X < WINS[3].x + 132 && CUR_Y >= WINS[3].y + theme().title_height + 43 && CUR_Y < WINS[3].y + theme().title_height + 43 + 4 * 30 {
+                            let paths = ["/home", "/etc", "/root", "/tmp"];
+                            let k = ((CUR_Y - WINS[3].y - theme().title_height - 43) / 30) as usize;
                             files_load(paths[k]);
                             FOCUS = 3;
                             raise_window(3);
@@ -3172,19 +3313,13 @@ pub fn gui_run() {
                             draw_all();
                             continue;
                         }
-                        if value == 1 && CUR_Y >= FB_H.saturating_sub(44) && CUR_X >= FB_W.saturating_sub(80) {
+                        if value == 1 && CUR_Y >= FB_H.saturating_sub(theme().dock_height) && CUR_X >= FB_W.saturating_sub(152) {
                             CAL = !CAL;
                             draw_all();
                             continue;
                         }
                         if value == 1 && NOTIF {
                             NOTIF = false;
-                            draw_all();
-                            continue;
-                        }
-                        if value == 1 && CUR_X >= FB_W.saturating_sub(110) && CUR_X < FB_W.saturating_sub(66) && CUR_Y >= 10 && CUR_Y < 38 {
-                            NOTIF = !NOTIF;
-                            QS = false;
                             draw_all();
                             continue;
                         }
@@ -3201,25 +3336,10 @@ pub fn gui_run() {
                             draw_all();
                             continue;
                         }
-                        if value == 1 && CUR_X >= FB_W.saturating_sub(56) && CUR_X < FB_W.saturating_sub(12) && CUR_Y >= 10 && CUR_Y < 38 {
-                            QS = !QS;
-                            QS_SEL = 0;
-                            draw_all();
-                            continue;
-                        }
                         if value == 1 && ABOUT {
                             ABOUT = false;
                             draw_all();
                             continue;
-                        }
-                        if value == 1 {
-                            let cw = 236u32;
-                            let cx = FB_W.saturating_sub(cw + 24);
-                            if CUR_X >= cx && CUR_X < cx + cw && CUR_Y >= 124 && CUR_Y < 124 + 104 {
-                                ABOUT = true;
-                                draw_all();
-                                continue;
-                            }
                         }
                         if value == 1 && POWER {
                             let pw = 300u32;
@@ -3234,13 +3354,6 @@ pub fn gui_run() {
                             draw_all();
                             continue;
                         }
-                        if value == 1 && CUR_X >= (FB_W - 150) / 2 && CUR_X < (FB_W + 150) / 2 && CUR_Y >= 10 && CUR_Y < 40 {
-                            // the top clock pill: open the power menu
-                            POWER = true;
-                            POWER_SEL = 0;
-                            draw_all();
-                            continue;
-                        }
                         if value == 1 && LAUNCHER && CUR_X >= 84 && CUR_X < 84 + 2 * 182 && CUR_Y >= 146 && CUR_Y < 146 + 4 * 64 {
                             let col = ((CUR_X - 84) / 182) as usize;
                             let row = ((CUR_Y - 146) / 64) as usize;
@@ -3252,13 +3365,29 @@ pub fn gui_run() {
                             draw_all();
                             continue;
                         }
-                        if value == 1 && CUR_X >= 76 && CUR_X < 136 && CUR_Y >= 92 && CUR_Y < 92 + 3 * 92 {
-                            let k = ((CUR_Y - 92) / 92) as usize;
-                            if k == 0 { CLOSED[3] = false; MINI[3] = false; FOCUS = 3; raise_window(3); }
-                            else if k == 1 { ZK = !ZK; ZK_N = 0; }
-                            else if k == 2 { CLOSED[4] = false; MINI[4] = false; FOCUS = 4; raise_window(4); }
-                            draw_all();
-                            continue;
+                        if value == 1 {
+                            let positions = [(80u32, 72u32), (192, 72), (80, 190), (192, 190)];
+                            let mut icon = 0usize;
+                            while icon < positions.len() {
+                                let (ix, iy) = positions[icon];
+                                let size = theme().icon_size;
+                                if CUR_X >= ix.saturating_sub(8) && CUR_X < ix + size + 8
+                                    && CUR_Y >= iy && CUR_Y < iy + size + 24
+                                {
+                                    match icon {
+                                        0 => { files_load("/home"); CLOSED[3] = false; MINI[3] = false; FOCUS = 3; raise_window(3); }
+                                        1 => { ZK = !ZK; ZK_N = 0; }
+                                        2 => { CLOSED[0] = false; MINI[0] = false; FOCUS = 0; raise_window(0); }
+                                        _ => { CLOSED[4] = false; MINI[4] = false; FOCUS = 4; raise_window(4); }
+                                    }
+                                    draw_all();
+                                    break;
+                                }
+                                icon += 1;
+                            }
+                            if icon < positions.len() {
+                                continue;
+                            }
                         }
                         if value == 1 {
                             // press: focus the window under the cursor; start drag on its title bar
@@ -3267,7 +3396,7 @@ pub fn gui_run() {
                             while i < 7 {
                                 if !CLOSED[i] {
                                     let w = &WINS[i];
-                                    let hh = if MINI[i] { 30 } else { w.h };
+                                    let hh = if MINI[i] { theme().title_height } else { w.h };
                                     if CUR_X >= w.x && CUR_X < w.x + w.w && CUR_Y >= w.y && CUR_Y < w.y + hh {
                                         hit = i as i32;
                                     }
@@ -3278,17 +3407,18 @@ pub fn gui_run() {
                                 let hi = hit as usize;
                                 let w = &WINS[hi];
                                 // window buttons: close (x), minimise (—), maximise (□)
-                                let bx = w.x + w.w - 16 - 22;
-                                let mx = bx - 20;
-                                let zx = mx - 20;
-                                if CUR_Y >= w.y + 8 && CUR_Y < w.y + 22 {
-                                    if CUR_X >= zx && CUR_X < zx + 14 {
+                                let buttons_x = w.x + w.w.saturating_sub(90);
+                                let min_x = buttons_x;
+                                let max_x = buttons_x + 28;
+                                let close_x = buttons_x + 56;
+                                if CUR_Y >= w.y + 4 && CUR_Y < w.y + 28 {
+                                    if CUR_X >= max_x && CUR_X < max_x + 28 {
                                         toggle_max(hi);
                                         raise_window(hi);
                                         draw_all();
                                         continue;
                                     }
-                                    if CUR_X >= bx && CUR_X < bx + 14 {
+                                    if CUR_X >= close_x && CUR_X < close_x + 28 {
                                         CLOSED[hi] = true;
                                         MINI[hi] = false;
                                         let mut nf = hi;
@@ -3304,11 +3434,11 @@ pub fn gui_run() {
                                         draw_all();
                                         continue;
                                     }
-                                    if CUR_X >= mx && CUR_X < mx + 14 {
+                                    if CUR_X >= min_x && CUR_X < min_x + 28 {
                                         MINI[hi] = !MINI[hi];
                                         if MINI[hi] {
                                             HSAVE[hi] = w.h;
-                                            WINS[hi].h = 30;
+                                            WINS[hi].h = theme().title_height;
                                         } else {
                                             WINS[hi].h = if HSAVE[hi] == 0 { w.h } else { HSAVE[hi] };
                                         }
@@ -3328,7 +3458,7 @@ pub fn gui_run() {
                                     continue;
                                 }
                                 raise_window(hi);
-                                if CUR_Y >= w.y && CUR_Y < w.y + 30 && !MINI[hi] {
+                                if CUR_Y >= w.y && CUR_Y < w.y + theme().title_height && !MINI[hi] {
                                     // double-click on the title bar = maximise / restore (Windows)
                                     let now = mono_ms();
                                     if LAST_CLICK_WIN == hi && now.saturating_sub(LAST_CLICK_MS) < 400 {
@@ -3353,12 +3483,12 @@ pub fn gui_run() {
                                     toggle_max(wi);
                                 } else if CUR_X <= 6 || CUR_X >= FB_W.saturating_sub(6) {
                                     MAXED[wi] = false;
-                                    let area_x = 70u32;
+                                    let area_x = theme().shadow_pad;
                                     let area_w = FB_W - area_x - 12;
                                     let half = (area_w - 6) / 2;
                                     let w = &mut WINS[wi];
-                                    w.y = 46;
-                                    w.h = FB_H - 46 - 56;
+                                    w.y = theme().shadow_pad;
+                                    w.h = FB_H.saturating_sub(theme().dock_height + theme().shadow_pad * 2);
                                     w.w = half;
                                     w.x = if CUR_X <= 6 { area_x } else { area_x + half + 6 };
                                 }
@@ -3399,27 +3529,26 @@ pub fn splash() {
         }
         ioctl(0, 0x4B3A, 1); // KD_GRAPHICS: no console text over the splash
         // background
+        let wall = theme().wallpapers[0];
         let mut y = 0u32;
         while y < FB_H {
-            let t = (y * 255 / (FB_H - 1)) as u32;
-            let r = (BG_TOP.0 as u32 * (255 - t) + BG_BOT.0 as u32 * t) / 255;
-            let g = (BG_TOP.1 as u32 * (255 - t) + BG_BOT.1 as u32 * t) / 255;
-            let b = (BG_TOP.2 as u32 * (255 - t) + BG_BOT.2 as u32 * t) / 255;
-            fb_rect(0, y, FB_W, 1, r as u8, g as u8, b as u8);
+            let color = lerp_color(wall.top, wall.bottom, y.saturating_mul(255) / FB_H.saturating_sub(1).max(1));
+            fb_rect(0, y, FB_W, 1, color.0, color.1, color.2);
             y += 1;
         }
         // logo (80x80 ppm, scale 3 -> 240x240)
         let lw = 240u32;
         let lx = (FB_W - lw) / 2;
         let ly = (FB_H - lw) / 2 - 40;
-        fb_ppm(lx, ly, 3, "/usr/share/zikos/logo.ppm");
+        fb_ppm_transparent_black(lx, ly, 3, "/usr/share/zikos/logo.ppm");
         fb_text(lx + 40, ly + lw + 24, "ZikriyonOS", 3, c_text().0, c_text().1, c_text().2);
         fb_text(lx + 46, ly + lw + 70, "ZikOS kernel 7.3.11", 1, c_dim().0, c_dim().1, c_dim().2);
         // progress bar
         let bw = 320u32;
         let bx = (FB_W - bw) / 2;
         let by = FB_H - 90;
-        fb_rect(bx, by, bw, 4, 30, 28, 58);
+        let t = theme();
+        fb_rect(bx, by, bw, 4, t.progress_track.0, t.progress_track.1, t.progress_track.2);
         let t0 = mono_ms();
         let mut p = 0u32;
         while p < bw {
