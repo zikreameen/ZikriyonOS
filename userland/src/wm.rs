@@ -10,14 +10,14 @@ use crate::fb::*;
 use crate::shell::PathBuf;
 use crate::sys::*;
 
-const BG_TOP: (u8, u8, u8) = (18, 14, 46);
-const BG_BOT: (u8, u8, u8) = (8, 6, 22);
-const AMBER: (u8, u8, u8) = (139, 108, 255); // Cosmic: violet accent
-const INDIGO: (u8, u8, u8) = (72, 148, 255); // Cosmic: electric blue
-const TEXT: (u8, u8, u8) = (232, 232, 244);
-const DIM: (u8, u8, u8) = (130, 132, 160);
-const WIN_BG: (u8, u8, u8) = (20, 18, 44);
-const WIN_TITLE: (u8, u8, u8) = (34, 26, 74);
+const BG_TOP: (u8, u8, u8) = (220, 232, 248);
+const BG_BOT: (u8, u8, u8) = (203, 221, 245);
+const AMBER: (u8, u8, u8) = (0, 103, 192); // Aero Light: cobalt accent
+const INDIGO: (u8, u8, u8) = (0, 103, 192); // Aero Light: cobalt
+const TEXT: (u8, u8, u8) = (17, 24, 39);
+const DIM: (u8, u8, u8) = (71, 85, 105);
+const WIN_BG: (u8, u8, u8) = (255, 255, 255);
+const WIN_TITLE: (u8, u8, u8) = (240, 245, 252);
 
 struct Win {
     x: u32,
@@ -49,8 +49,8 @@ static mut CALC_RES: [u8; 40] = [0; 40];
 static mut CALC_RLEN: usize = 0;
 static mut WP: usize = 0;
 const WP_NAMES: [&str; 3] = ["Noor", "Qamar", "Sahar"];
-const WP_TOP: [(u8, u8, u8); 3] = [(22, 16, 56), (6, 26, 46), (44, 18, 48)];
-const WP_BOT: [(u8, u8, u8); 3] = [(8, 6, 22), (3, 10, 18), (12, 8, 16)];
+const WP_TOP: [(u8, u8, u8); 3] = [(220, 232, 248), (228, 240, 252), (214, 228, 246)];
+const WP_BOT: [(u8, u8, u8); 3] = [(203, 221, 245), (203, 223, 245), (196, 214, 240)];
 const TZ_LIST: [&str; 5] = ["+05:30", "+00:00", "+03:00", "+09:00", "-05:00"];
 static mut FOCUS: usize = 0;
 static mut KFD: isize = -1;
@@ -320,10 +320,11 @@ unsafe fn ov_choose() {
 
 /// Bottom dock (Cosmic): emblem (launcher), pinned apps, clock.
 unsafe fn draw_dock() {
-    let dh = 44u32;
+    let dh = 46u32;
     let dy = FB_H - dh;
-    fb_rect(0, dy, FB_W, dh, 18, 14, 44);
-    fb_rect(0, dy, FB_W, 1, INDIGO.0, INDIGO.1, INDIGO.2);
+    fb_rect(0, dy, FB_W, dh, 236, 242, 251);
+    fb_rect(0, dy, FB_W, 1, 255, 255, 255);
+    fb_rect(0, dy + 1, FB_W, 1, 203, 213, 225);
     // Windows 11 style: start button + pinned apps centered
     let gx = (FB_W - 224) / 2;
     fb_rect(gx, dy + 5, 36, 34, 30, 24, 70);
@@ -335,7 +336,10 @@ unsafe fn draw_dock() {
     while i < 4 {
         let bx = gx + 44 + i as u32 * 46;
         let active = i < 3 && FOCUS == pinned[i];
-        fb_rect(bx, dy + 5, 36, 34, if active { 52 } else { 26 }, if active { 40 } else { 20 }, if active { 110 } else { 60 });
+        fb_rect(bx, dy + 6, 36, 34, if active { 214 } else { 255 }, if active { 230 } else { 255 }, if active { 248 } else { 255 });
+        if active {
+            fb_rect(bx, dy + 40, 36, 2, AMBER.0, AMBER.1, AMBER.2);
+        }
         fb_text(bx + 14, dy + 14, labels[i], 1, if active { 255 } else { TEXT.0 }, if active { 255 } else { TEXT.1 }, if active { 255 } else { TEXT.2 });
         i += 1;
     }
@@ -596,7 +600,7 @@ unsafe fn draw_notif() {
     fb_text(px + 14, py + 12, "Notifications", 1, AMBER.0, AMBER.1, AMBER.2);
     let (mem_pct, _load, up_min) = sys_stats();
     let mut n1 = [0u8; 32];
-    let a = b"ZikriyonOS 29.0.0 - boot complete";
+    let a = b"ZikriyonOS 30.0.0 - boot complete";
     n1[..a.len()].copy_from_slice(a);
     let mut n2 = [0u8; 32];
     n2[..16].copy_from_slice(b"RAM used: ");
@@ -836,7 +840,7 @@ unsafe fn draw_about() {
     fb_rect(px, py, pw, ph, 24, 18, 60);
     fb_rect(px, py, pw, 2, INDIGO.0, INDIGO.1, INDIGO.2);
     fb_ppm(px + 20, py + 20, 2, "/usr/share/zikos/logo.ppm");
-    fb_text(px + 200, py + 24, "ZikriyonOS 29.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
+    fb_text(px + 200, py + 24, "ZikriyonOS 30.0.0", 2, TEXT.0, TEXT.1, TEXT.2);
     fb_text(px + 200, py + 60, "Cosmic Edition", 1, AMBER.0, AMBER.1, AMBER.2);
     let u = crate::sys::uname();
     fb_text(px + 20, py + 140, "Kernel", 1, DIM.0, DIM.1, DIM.2);
@@ -1087,7 +1091,7 @@ unsafe fn settings_build() {
     push("hostname: ", &mut n);
     push(hs, &mut n);
     push("\n", &mut n);
-    push("version: ZikriyonOS 29.0.0", &mut n);
+    push("version: ZikriyonOS 30.0.0", &mut n);
     push("\n", &mut n);
     push("display: ZikD / ZikWM (Noor)", &mut n);
     push("\n", &mut n);
@@ -1648,36 +1652,17 @@ unsafe fn draw_desktop() {
         let glyphs = ["F", "Z", "S"];
         let mut k = 0usize;
         while k < 3 {
-            let ix = 80u32;
+            let ix = 20u32;
             let iy = 96 + k as u32 * 92;
-            fb_rect(ix, iy, 52, 52, 34, 28, 76);
-            fb_rect(ix, iy, 52, 1, AMBER.0, AMBER.1, AMBER.2);
+            fb_rect(ix + 2, iy + 3, 52, 52, 176, 190, 210);
+            fb_rect(ix, iy, 52, 52, 255, 255, 255);
+            fb_rect(ix, iy, 52, 2, AMBER.0, AMBER.1, AMBER.2);
             fb_text(ix + 18, iy + 16, glyphs[k], 2, TEXT.0, TEXT.1, TEXT.2);
             fb_text(ix - 4, iy + 58, names[k], 1, TEXT.0, TEXT.1, TEXT.2);
             k += 1;
         }
     }
 
-    // left rail (width 62)
-    let rw = 62u32;
-    fb_rect(0, 0, rw, FB_H, 16, 14, 32);
-    fb_rect(rw, 0, 1, FB_H, 60, 56, 110);
-    // the Z emblem at the top of the rail (logo scaled x1 is 80 -> crop by drawing 56 wide box)
-    fb_rect(4, 10, 54, 54, 28, 24, 60);
-    fb_text(14, 24, "Z", 4, AMBER.0, AMBER.1, AMBER.2);
-    // rail items: one per window
-    let items = [">", "#", "*", "~", "+", "=", "7"];
-    let mut i = 0usize;
-    while i < 7 {
-        let iy = 90 + i as u32 * 62;
-        let active = i == FOCUS;
-        if active {
-            fb_rect(0, iy, 4, 46, AMBER.0, AMBER.1, AMBER.2);
-        }
-        fb_rect(10, iy, 42, 42, if active { 40 } else { 24 }, if active { 34 } else { 22 }, if active { 78 } else { 44 });
-        fb_text(26, iy + 13, items[i], 2, if active { AMBER.0 } else { DIM.0 }, if active { AMBER.1 } else { DIM.1 }, if active { AMBER.2 } else { DIM.2 });
-        i += 1;
-    }
     // floating top pill with the clock (centre)
     let t = realtime_secs();
     let secs = t.rem_euclid(86400);
@@ -1703,12 +1688,6 @@ unsafe fn draw_desktop() {
     let mb = mname.as_bytes();
     db[3..6].copy_from_slice(&mb[..3]);
     let date = core::str::from_utf8(&db[..6]).unwrap_or("-- ---");
-    let pw = 150u32;
-    let px = (FB_W - pw) / 2;
-    fb_rect(px, 10, pw, 28, 22, 20, 46);
-    fb_rect(px, 37, pw, 1, AMBER.0, AMBER.1, AMBER.2);
-    fb_text(px + 16, 20, clock, 1, TEXT.0, TEXT.1, TEXT.2);
-    fb_text(px + 70, 20, date, 1, DIM.0, DIM.1, DIM.2);
     draw_widgets(clock, date);
 }
 
@@ -2419,7 +2398,7 @@ pub fn gui_run() {
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
         settings_build();
-        term_push("ZikriyonOS 29.0.0 — ZikD terminal");
+        term_push("ZikriyonOS 30.0.0 — ZikD terminal");
         term_push("type a command (e.g. uname, zikfetch, ls) + Enter");
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
