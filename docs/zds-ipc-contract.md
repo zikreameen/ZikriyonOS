@@ -4,7 +4,9 @@
 
 This document defines the requirements for moving ZDS from its current in-process
 client event queues to independent application processes. It is a design contract,
-not a claim that IPC is implemented.
+not a claim that IPC is implemented. ZDS v1 now has bounded header and request-payload
+encode/decode helpers with strict validation; there is still no transport, peer
+authentication, request dispatcher, or independent application process model.
 
 The current userland has raw x86_64 wrappers for `socket`, `bind`, `connect`,
 `sendto`, and `recvfrom`, but it does not expose a complete server lifecycle
@@ -94,7 +96,9 @@ client-selected ownership in version 1.
 2. Establish independent app process creation and termination notification.
 3. Select and implement the authenticated local transport; add syscall wrappers only
    when the kernel supports the corresponding operation.
-4. Implement strict message encode/decode with malformed-input and bounds tests.
+4. [x] Implement strict message header and request-payload encode/decode with
+   malformed-input and bounds tests. Complete-frame helpers are available in
+   `shell/zds/protocol.rs`; these helpers do not open a transport or authenticate peers.
 5. Bind transport peers to internal client slots; never accept caller-supplied IDs.
 6. Add create/update/destroy/focus/event-read handlers and disconnect cleanup.
 7. Add multi-client adversarial tests: spoofed IDs, stale generations, cross-client
@@ -105,6 +109,8 @@ client-selected ownership in version 1.
 
 ## Current implementation boundary
 
-Until the prerequisites above are satisfied, the existing in-process
-`drain_client_events` API remains a host-testable coordination API only. It is not
-an app-process IPC interface and must not be described as one.
+The v1 framing and payload codec are implemented and host-tested. Until the
+transport, process identity, independent process lifecycle, and disconnect cleanup
+prerequisites above are satisfied, the existing in-process `drain_client_events` API
+remains a host-testable coordination API only. It is not an app-process IPC interface
+and must not be described as one.
