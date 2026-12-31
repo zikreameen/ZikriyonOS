@@ -661,6 +661,10 @@ impl ZdsServer {
             let surface = self.surfaces[slot];
             if surface.is_valid() && surface.surface_id == surface_id {
                 self.surfaces[slot] = ZdsSurface::EMPTY;
+                if self.pointer_capture_surface == surface_id {
+                    self.pointer_capture_surface = 0;
+                    self.pointer_capture_button = 0;
+                }
                 if self.focused_surface == surface_id {
                     self.focused_surface = 0;
                     if surface.wm_slot as usize >= MAX_ZDS_WM_SURFACES {
