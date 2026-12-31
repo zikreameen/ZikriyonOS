@@ -125,6 +125,35 @@ pub unsafe fn fb_target_reset() {
     FB_TARGET_ORIGIN_Y = 0;
 }
 
+/// Validate a fbdev mode before mapping or writing to its scanout memory.
+/// Returns the effective line stride, including a checked fallback when fbdev
+/// reports zero. Only pixel formats implemented by fb_put are accepted.
+pub fn validated_fb_stride(
+    width: u32,
+    height: u32,
+    bits_per_pixel: u32,
+    reported_stride: u32,
+    memory_len: usize,
+) -> Option<u32> {
+    if width == 0 || height == 0 || memory_len == 0
+        || (bits_per_pixel != 16 && bits_per_pixel != 24 && bits_per_pixel != 32)
+    {
+        return None;
+    }
+    let bytes_per_pixel = bits_per_pixel / 8;
+    let row_bytes = width.checked_mul(bytes_per_pixel)?;
+    let stride = if reported_stride == 0 { row_bytes } else { reported_stride };
+    if stride < row_bytes {
+        return None;
+    }
+    let last_row = (height as usize - 1).checked_mul(stride as usize)?;
+    let required_len = last_row.checked_add(row_bytes as usize)?;
+    if required_len > memory_len {
+        return None;
+    }
+    Some(stride)
+}
+
 pub unsafe fn fb_open() -> bool {
     if !FB.is_null() {
         return true;
@@ -148,10 +177,10 @@ pub unsafe fn fb_open() -> bool {
     }
     let smem_len = u32::from_le_bytes([fi[24], fi[25], fi[26], fi[27]]) as usize;
     let line_len = u32::from_le_bytes([fi[48], fi[49], fi[50], fi[51]]);
-    if xres == 0 || yres == 0 || bpp == 0 || smem_len == 0 {
+    let Some(stride) = validated_fb_stride(xres, yres, bpp, line_len, smem_len) else {
         close(fd);
         return false;
-    }
+    };
     let p = mmap(0, smem_len, 3, 1, fd, 0); // PROT_READ|PROT_WRITE, MAP_SHARED
     close(fd);
     if p < 0 && p > -4096 {
@@ -161,7 +190,7 @@ pub unsafe fn fb_open() -> bool {
     FB_W = xres;
     FB_H = yres;
     FB_BPP = bpp;
-    FB_STRIDE = if line_len == 0 { xres * (bpp / 8) } else { line_len };
+    FB_STRIDE = stride;
     FB_LEN = smem_len;
     true
 }
