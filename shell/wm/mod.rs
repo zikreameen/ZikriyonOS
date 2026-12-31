@@ -2176,6 +2176,9 @@ unsafe fn raise_window(idx: usize) {
     out[6] = idx;
     ORDER = out;
     FOCUS = idx;
+    // Re-register a reopened/previously hidden window before raising it in
+    // the shared stack, so it can rise above currently visible app surfaces.
+    sync_zdm_surfaces();
     let _ = crate::zds::ZDS.raise_surface(idx as u32 + 1);
     let _ = crate::zds::ipc::SERVER.sync_focus_to_zdm();
 }
