@@ -1,6 +1,13 @@
 #[path = "../shell/zds/protocol.rs"]
 pub mod protocol;
-mod zds { pub use crate::protocol; }
+pub const MAX_ZDS_SURFACES: usize = 7;
+#[path = "../shell/zds/capability.rs"]
+pub mod capability;
+mod zds {
+    pub use crate::capability;
+    pub use crate::protocol;
+    pub const MAX_ZDS_SURFACES: usize = crate::MAX_ZDS_SURFACES;
+}
 mod sys {
     pub unsafe fn fork() -> isize { -1 }
     pub unsafe fn execve(_: *const u8, _: *const *const u8, _: *const *const u8) -> isize { -1 }
