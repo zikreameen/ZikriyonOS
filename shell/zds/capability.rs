@@ -125,14 +125,31 @@ impl ZdsCapabilityRegistry {
         }
         let index = self.grants.iter().position(|g| !g.is_valid())
             .ok_or(ZdsCapabilityError::RegistryFull)?;
-        self.next_generation = self.next_generation.wrapping_add(1).max(1);
+        // Only seven grants can be live, so a bounded scan always finds a
+        // nonzero generation unless the registry invariants have been corrupted.
+        let mut generation = self.next_generation;
+        let mut attempts = 0usize;
+        loop {
+            generation = generation.wrapping_add(1);
+            if generation == 0 {
+                generation = 1;
+            }
+            if !self.grants.iter().any(|grant| grant.is_valid() && grant.generation == generation) {
+                break;
+            }
+            attempts += 1;
+            if attempts > MAX_ZDS_SURFACES {
+                return Err(ZdsCapabilityError::RegistryFull);
+            }
+        }
+        self.next_generation = generation;
         let grant = ZdsSurfaceGrant {
             client_id,
             app_id,
             process_generation,
             surface_id,
             wm_slot: wm_slot as u8,
-            generation: self.next_generation,
+            generation,
             capabilities,
         };
         self.grants[index] = grant;
@@ -182,9 +199,15 @@ impl ZdsCapabilityRegistry {
         Ok(grant)
     }
 
-    /// Revoke all surface grants for a process generation on disconnect/exit.
-    pub fn revoke_client(&mut self, client_id: u32, process_generation: u32) -> usize {
-        if client_id == 0 || process_generation == 0 {
+    /// Revoke all surface grants for a process generation and return the
+    /// removed records so the caller can retire matching ZDS/ZDM state.
+    pub fn take_client_grants(
+        &mut self,
+        client_id: u32,
+        process_generation: u32,
+        out: &mut [ZdsSurfaceGrant],
+    ) -> usize {
+        if client_id == 0 || process_generation == 0 || out.is_empty() {
             return 0;
         }
         let mut removed = 0usize;
@@ -192,13 +215,21 @@ impl ZdsCapabilityRegistry {
             if grant.is_valid()
                 && grant.client_id == client_id
                 && grant.process_generation == process_generation
+                && removed < out.len()
             {
+                out[removed] = *grant;
                 *grant = ZdsSurfaceGrant::EMPTY;
                 removed += 1;
             }
         }
         self.len -= removed;
         removed
+    }
+
+    /// Count-only compatibility helper for callers that do not need cleanup data.
+    pub fn revoke_client(&mut self, client_id: u32, process_generation: u32) -> usize {
+        let mut removed = [ZdsSurfaceGrant::EMPTY; MAX_ZDS_SURFACES];
+        self.take_client_grants(client_id, process_generation, &mut removed)
     }
 
     pub fn lookup(&self, surface_id: u32) -> Option<ZdsSurfaceGrant> {
