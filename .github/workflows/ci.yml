@@ -66,6 +66,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y shellcheck
           shellcheck -S warning scripts/*.sh initramfs/build-initramfs.sh
+          python3 -m py_compile assets/sounds/paper-glass/generate.py tests/check_paper_glass_audio.py
 
   config:
     name: Kernel defconfig sanity
@@ -77,7 +78,7 @@ jobs:
           for opt in 'CONFIG_LOCALVERSION="-ZIKOS"' CONFIG_LOGO=y CONFIG_LOGO_LINUX_CLUT224=y \
                      CONFIG_DRM_BOCHS=y CONFIG_FB_VESA=y CONFIG_DRM_I915=y CONFIG_DRM_AMDGPU=y \
                      CONFIG_BLK_DEV_NVME=y CONFIG_EXT4_FS=y CONFIG_BTRFS_FS=y CONFIG_EFI_STUB=y \
-                     CONFIG_CFG80211=y CONFIG_MAC80211=y CONFIG_IWLWIFI=y CONFIG_SND_HDA_INTEL=y; do
+                     CONFIG_CFG80211=y CONFIG_MAC80211=y CONFIG_IWLWIFI=y CONFIG_SND_HDA_INTEL=y CONFIG_SND_OSSEMUL=y CONFIG_SND_PCM_OSS=y; do
             grep -qx "$opt" kernel/zikos_defconfig || { echo "missing $opt"; exit 1; }
           done
 
@@ -166,6 +167,21 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verify modular feature directories and app framebuffer isolation
         run: bash ci/check-userland-boundaries.sh
+
+  paper-glass-audio:
+    name: Paper Glass PCM assets and cue queue
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Generate and validate all eight PCM WAV cues
+        run: |
+          python3 assets/sounds/paper-glass/generate.py --output-dir /tmp/paper-glass-sounds
+          python3 tests/check_paper_glass_audio.py /tmp/paper-glass-sounds
+      - name: Test no_std cue registry, coalescing and rate limits
+        run: |
+          rustc --edition=2021 --test tests/zdm_audio_tests.rs -o /tmp/zikriyon-audio-tests
+          /tmp/zikriyon-audio-tests
 
   compositor-tests:
     name: ZDM and dirty-region geometry tests
