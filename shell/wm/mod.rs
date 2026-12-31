@@ -2176,6 +2176,8 @@ unsafe fn raise_window(idx: usize) {
     out[6] = idx;
     ORDER = out;
     FOCUS = idx;
+    let _ = crate::zdm::ZDM.raise_surface(idx);
+    let _ = crate::zds::ZDS.raise_surface(idx as u32 + 1);
 }
 
 /// Toggle maximise for window IDX (fills the area right of the rail).
@@ -2223,21 +2225,29 @@ unsafe fn sync_zdm_surfaces() {
             let w = &WINS[idx];
             let bounds = crate::compositor::Rect::new(w.x, w.y, w.w, w.h);
             let visible = !CLOSED[idx];
+            let zdm_order = manager.get(idx)
+                .filter(|surface| surface.visible)
+                .map(|surface| surface.z_index)
+                .unwrap_or(z);
             let _ = manager.sync_surface(
                 idx,
                 w.title,
                 bounds,
-                z,
+                zdm_order,
                 FOCUS == idx,
                 visible,
             );
             if visible {
+                let zds_order = crate::zds::ZDS.surface(idx)
+                    .filter(|surface| surface.visible)
+                    .map(|surface| surface.z_index as usize)
+                    .unwrap_or(z);
                 let _ = crate::zds::ZDS.sync_surface(
                     idx as u32 + 1,
                     idx as u32 + 1,
                     idx,
                     bounds,
-                    z,
+                    zds_order,
                     crate::zds::ZdsPixelFormat::Bgra32,
                     true,
                     FOCUS == idx,
@@ -2285,13 +2295,15 @@ unsafe fn render_zdm_surfaces() {
 unsafe fn draw_scene_region() {
     let t = theme();
     draw_desktop();
-    let mut i = 0usize;
-    while i < 7 {
-        let idx = ORDER[i];
-        if !CLOSED[idx] {
-            if !BACK.is_null() {
-                if let Some(surface) = crate::zdm::ZDM.get(idx).copied() {
-                    if surface.is_allocated() {
+    let mut scene_order = [0usize; crate::zdm::MAX_ZDM_SURFACES];
+    let scene_count = crate::zdm::ZDM.compositor_order(&mut scene_order);
+    let mut scene_index = 0usize;
+    while scene_index < scene_count {
+        let slot = scene_order[scene_index];
+        if let Some(surface) = crate::zdm::ZDM.get(slot).copied() {
+            if slot < crate::zdm::MAX_ZDM_WM_SURFACES {
+                if !CLOSED[slot] {
+                    if surface.is_allocated() && !BACK.is_null() {
                         let _ = crate::fb::fb_blit_surface(
                             surface.buffer,
                             surface.stride,
@@ -2300,27 +2312,12 @@ unsafe fn draw_scene_region() {
                             surface.origin_x,
                             surface.origin_y,
                         );
+                        crate::zdm::ZDM.mark_rendered(slot);
                     } else {
-                        draw_window(idx, idx == FOCUS);
+                        draw_window(slot, FOCUS == slot);
                     }
-                } else {
-                    draw_window(idx, idx == FOCUS);
                 }
-            } else {
-                draw_window(idx, idx == FOCUS);
-            }
-        }
-        i += 1;
-    }
-    // Authenticated app surfaces occupy a disjoint ZDM slot range. They are
-    // composited above legacy WM windows and below desktop overlays/dock.
-    let mut app_order = [0usize; crate::zdm::MAX_ZDM_APP_SURFACES];
-    let app_count = crate::zdm::ZDM.app_surface_order(&mut app_order);
-    let mut app_index = 0usize;
-    while app_index < app_count {
-        let app_slot = app_order[app_index];
-        if let Some(surface) = crate::zdm::ZDM.get(app_slot).copied() {
-            if !BACK.is_null() {
+            } else if surface.visible && surface.is_allocated() && !BACK.is_null() {
                 let _ = crate::fb::fb_blit_surface(
                     surface.buffer,
                     surface.stride,
@@ -2329,10 +2326,10 @@ unsafe fn draw_scene_region() {
                     surface.origin_x,
                     surface.origin_y,
                 );
-                crate::zdm::ZDM.mark_rendered(app_slot);
+                crate::zdm::ZDM.mark_rendered(slot);
             }
         }
-        app_index += 1;
+        scene_index += 1;
     }
     fb_text(72, FB_H - 18, "ZikD  ZikWM (Noor)   Tab: focus  F1: apps  F4: close  F5: maximise  drag/corner: move/resize  Esc: quit", 1, c_dim().0, c_dim().1, c_dim().2);
     if LAUNCHER { draw_launcher(); }
