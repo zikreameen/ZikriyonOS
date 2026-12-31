@@ -758,10 +758,6 @@ impl ZdsServer {
         self.events.len()
     }
 
-    pub const fn dropped_events(&self) -> u32 {
-        self.events.dropped()
-    }
-
     pub const fn focused_surface(&self) -> u32 {
         self.focused_surface
     }
