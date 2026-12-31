@@ -22,6 +22,7 @@ ZDM remains the owner of per-window pixel buffers, window composition, z-order r
 - Pointer routing selects the highest z-index visible surface under the pointer; button presses update focus. Key events route to the focused surface.
 - Queue pressure coalesces repeated pointer-motion samples for the same client/surface and evicts stale motion before rejecting a key, button, or lifecycle event. If the queue contains only non-coalescible events, the incoming event is rejected and the drop counter increments.
 - An allocation-free per-client drain API lets an in-process client retrieve only its own events into caller-provided fixed storage while preserving other clients' relative event order.
+- `shell/zds/protocol.rs` implements v1 fixed-header and request-payload codecs, complete-frame encode/decode, exact payload sizing, bounded event batches, geometry/format/handle checks, and reserved-flag validation. These are serialization primitives, not a live IPC transport.
 - The current WM publishes one framebuffer display and mirrors its seven legacy window slots as logical ZDS clients. These client IDs are temporary stable logical IDs, not process IDs.
 
 ## Deliberate limitations
