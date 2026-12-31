@@ -521,6 +521,18 @@ fn stale_input_device_generation_is_rejected_after_reconnect() {
         }
     }
     assert_eq!(&codes[..count], &[30, 32]);
+
+    assert!(server.sync_input_device(1, ZdsInputDeviceKind::Pointer, true));
+    let old_pointer_generation = server.input_device(1).unwrap().generation;
+    assert!(server.route_pointer_from_device(1, old_pointer_generation, 5, 5, 1, true));
+    assert!(server.pointer_capture_slot().is_some());
+    assert!(server.sync_input_device(1, ZdsInputDeviceKind::Pointer, false));
+    assert_eq!(server.pointer_capture_slot(), None);
+    assert!(server.sync_input_device(1, ZdsInputDeviceKind::Pointer, true));
+    let new_pointer_generation = server.input_device(1).unwrap().generation;
+    assert_ne!(old_pointer_generation, new_pointer_generation);
+    assert!(!server.route_pointer_from_device(1, old_pointer_generation, 5, 5, 1, true));
+    assert!(server.route_pointer_from_device(1, new_pointer_generation, 5, 5, 1, true));
 }
 
 
