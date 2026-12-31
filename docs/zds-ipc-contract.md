@@ -85,3 +85,22 @@ Only HELLO is currently dispatched by the live endpoint. Other request opcodes a
 ## Boundary
 
 The current in-process drain_client_events API remains a host-testable coordination API. It is not yet an independent app event channel. ZDS is not complete until surface/event dispatch, ZDM integration, app lifecycle cleanup, and runtime validation are finished.
+
+
+## ZDM app-slot allocation milestone
+
+ZDM now separates its fixed slot table into two disjoint ranges:
+
+- Slots 0-6 remain reserved for the legacy window manager.
+- Slots 7-13 are reserved for authenticated ZDS app surfaces.
+
+The server-side allocator issues a generation-tagged lease bound to a nonzero
+client ID and process generation. Applications do not choose slot numbers.
+Release requires the exact lease; stale or cross-client leases cannot retire a
+new owner's slot. Retiring a lease zeroes any existing ZDM pixel buffer and
+hides the surface before the slot becomes reusable.
+
+This is an allocation and lifecycle foundation only. The legacy compositor
+still renders the seven WM slots; app-slot rendering, the expanded ZDS surface
+registry, capability-to-lease integration, and live IPC surface dispatch are
+not yet enabled. The IPC endpoint remains HELLO-only.
