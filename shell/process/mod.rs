@@ -68,8 +68,23 @@ impl ProcessRegistry {
         let Some(slot) = self.entries.iter().position(|entry| !entry.is_valid()) else {
             return Err(ProcessError::Capacity);
         };
-        self.generation = self.generation.wrapping_add(1).max(1);
-        let record = ProcessRecord { pid, app_id, generation: self.generation };
+        // Process generations become ZDS client identities. Never reuse one
+        // while an older process with that generation is still registered.
+        let mut generation = self.generation;
+        let mut attempts = 0usize;
+        loop {
+            generation = generation.wrapping_add(1);
+            if generation == 0 { generation = 1; }
+            if !self.entries.iter().any(|entry| entry.is_valid() && entry.generation == generation) {
+                break;
+            }
+            attempts += 1;
+            if attempts > MAX_MANAGED_PROCESSES {
+                return Err(ProcessError::Capacity);
+            }
+        }
+        self.generation = generation;
+        let record = ProcessRecord { pid, app_id, generation };
         self.entries[slot] = record;
         self.len += 1;
         Ok(record)
@@ -218,6 +233,22 @@ mod tests {
         }
         assert!(registry.is_full());
         assert_eq!(registry.register(999, 99), Err(ProcessError::Capacity));
+    }
+
+    #[test]
+    fn generation_wrap_skips_values_still_owned_by_live_processes() {
+        let mut registry = ProcessRegistry::new();
+        registry.generation = u32::MAX - 1;
+
+        let last = registry.register(80, 3).unwrap();
+        assert_eq!(last.generation, u32::MAX);
+        let wrapped = registry.register(81, 3).unwrap();
+        assert_eq!(wrapped.generation, 1);
+
+        registry.generation = u32::MAX;
+        let next = registry.register(82, 3).unwrap();
+        assert_eq!(next.generation, 2);
+        assert_ne!(next.generation, wrapped.generation);
     }
 
     #[test]
