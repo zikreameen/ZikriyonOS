@@ -2186,11 +2186,14 @@ unsafe fn raise_window(idx: usize) {
 
 /// System overlays and the dock sit above all windows and therefore
 /// capture pointer input before it reaches ZDS app surfaces.
-unsafe fn wm_pointer_captures(x: u32, y: u32) -> bool {
+unsafe fn wm_overlay_hit(x: u32, y: u32) -> bool {
     let overlay = ZK || STORE || OV || INST || CAL || NOTIF || QS
         || ABOUT || POWER || KEYS || VIEW || CTX || LAUNCHER;
-    (overlay || y >= FB_H.saturating_sub(theme().dock_height))
-        && crate::zds::ZDS.pointer_capture_slot().is_none()
+    overlay || y >= FB_H.saturating_sub(theme().dock_height)
+}
+
+unsafe fn wm_pointer_captures(x: u32, y: u32) -> bool {
+    wm_overlay_hit(x, y) && crate::zds::ZDS.pointer_capture_slot().is_none()
 }
 
 /// Toggle maximise for window IDX (fills the area right of the rail).
@@ -3497,6 +3500,7 @@ pub fn gui_run() {
                         }
                         draw_all();
                     } else if etype == 1 && code == 273 {
+                        let pointer_overlay = wm_overlay_hit(CUR_X, CUR_Y);
                         let pointer_captured = wm_pointer_captures(CUR_X, CUR_Y);
                         let capture_slot = crate::zds::ZDS.pointer_capture_slot();
                         let app_hit = match capture_slot {
@@ -3512,7 +3516,7 @@ pub fn gui_run() {
                                 let _ = crate::zds::ipc::SERVER.sync_focus_to_zdm();
                             }
                         }
-                        if app_hit { continue; }
+                        if app_hit || (capture_slot.is_some() && pointer_overlay) { continue; }
                         // right click: desktop context menu
                         if value == 1 && CUR_X >= 62 {
                             CTX = true;
