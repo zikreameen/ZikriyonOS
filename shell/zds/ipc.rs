@@ -778,8 +778,8 @@ mod transport_tests {
         let first_frame = hello_frame(101);
         let second_frame = hello_frame(202);
 
-        assert_eq!(unsafe { crate::sys::write(first[1], first_frame.as_ptr(), first_frame.len()) }, RESPONSE_LEN as isize);
-        assert_eq!(unsafe { crate::sys::write(second[1], second_frame.as_ptr(), second_frame.len()) }, RESPONSE_LEN as isize);
+        assert_eq!(unsafe { crate::sys::write(first[1], first_frame.as_ptr(), first_frame.len()) }, first_frame.len() as isize);
+        assert_eq!(unsafe { crate::sys::write(second[1], second_frame.as_ptr(), second_frame.len()) }, second_frame.len() as isize);
         unsafe {
             server.poll_client(0);
             server.poll_client(1);
@@ -818,7 +818,7 @@ mod transport_tests {
         register_test_client(&mut server, 1, good[0], 52, 32);
         let mut malformed = hello_frame(303);
         malformed[0] = b'X';
-        assert_eq!(unsafe { crate::sys::write(bad[1], malformed.as_ptr(), malformed.len()) }, RESPONSE_LEN as isize);
+        assert_eq!(unsafe { crate::sys::write(bad[1], malformed.as_ptr(), malformed.len()) }, malformed.len() as isize);
 
         unsafe { server.poll_client(0); }
         assert_eq!(server.protocol_errors(), 1);
