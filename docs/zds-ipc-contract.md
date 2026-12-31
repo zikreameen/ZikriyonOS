@@ -13,7 +13,7 @@ Implemented:
 - Non-blocking listen/accept4, kernel SO_PEERCRED validation against PID 1's managed-child registry, and bounded seven-client sessions.
 - Authenticated SURFACE_CREATE, SURFACE_UPDATE, SURFACE_DESTROY, FOCUS_REQUEST, SURFACE_PIXELS, and capability-checked EVENT_READ dispatch after HELLO.
 - Generation-bound app-only ZDM slot leases, server-generated opaque handles, bounded pixel copies into ZDM-owned buffers, and disconnect cleanup.
-- Host tests cover peer authentication, ownership, stale generations, slot exhaustion, event routing, compositor ordering, bridge lifecycle, fragmented stream frames, independent clients, malformed-frame isolation, and per-client disconnect cleanup.
+- Host tests cover peer authentication, ownership, stale generations, process-generation wraparound, slot exhaustion, event routing, compositor ordering, bridge lifecycle, fragmented stream frames, independent clients, malformed-frame isolation, per-client disconnect cleanup, and exact-generation process-exit revocation.
 
 Still incomplete:
 - The automatically launched static ZDS probe now exercises the complete protocol-level surface lifecycle, but its execution during a real boot has not yet been verified.
@@ -43,8 +43,8 @@ Still incomplete:
 - The live server dispatches HELLO, surface create/update/destroy, focus, bounded pixel writes, and capability-checked per-client EVENT_READ.
 - The fixed-capacity capability registry binds logical surface IDs and compositor slots to authenticated client/app/process generations. Grants carry both capability and allocator generations.
 - Live AF_UNIX dispatch now handles create/update/destroy/focus/pixel writes and capability-checked event reads. No raw pointer or framebuffer descriptor crosses IPC.
-- Disconnect/process-exit cleanup retires exact leases, unregisters surfaces, and discards only the disconnected client's queued events.
-- Host validation now includes multi-client socket framing, malformed-frame isolation, bounded event queues, generation-bound handles, and disconnect cleanup. Remaining work is broader adversarial/fuzz testing plus boot/runtime verification of the standalone app surface probe, interactive input, process exit/reaping, and compositor performance.
+- Disconnect and managed-process-exit cleanup retire exact leases, unregister surfaces, and discard only the retired client's queued events. PID 1 force-closes a session by exact PID plus process generation after wait4, even if a descendant kept an inherited socket descriptor open.
+- Host validation now includes multi-client socket framing, malformed-frame isolation, bounded event queues, generation-bound handles, disconnect cleanup, and forced session revocation after managed process exit (including PID reuse protection). Remaining work is broader adversarial/fuzz testing plus boot/runtime verification of the standalone app surface probe, interactive input, process exit/reaping, and compositor performance.
 
 ## Version 1 wire model
 
@@ -165,3 +165,6 @@ write before copying into ZDM-owned storage.
 The `zds-probe` executable is a freestanding x86_64 static ELF with no libc dependency. After PID 1 starts the protected ZDS socket, it authenticates with HELLO, creates a 64×40 BGRA32 surface, uploads pixels in bounded protocol frames, requests focus, drains one bounded event batch, and destroys the server-issued surface handle. It validates response framing, request correlation, status, reserved fields, and event-batch size before continuing. Its success line is printed only after the destroy response is accepted.
 
 This is a protocol/runtime integration probe, not a production desktop application. Boot-time execution and actual visible scanout/input still require the final QEMU BIOS/UEFI/GUI smoke run.
+
+
+Process-generation allocation skips any nonzero generation still held by a live process record, including across counter wraparound. PID 1 reaps child exits before polling new ZDS requests in each WM loop iteration, then force-retires the exact PID/generation session so inherited socket descriptors cannot outlive the registered process identity.
