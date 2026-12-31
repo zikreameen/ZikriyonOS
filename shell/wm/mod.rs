@@ -288,6 +288,8 @@ static mut DRAW_PENDING: bool = false;
 static mut LAST_DRAWN_CURSOR_X: u32 = 0;
 static mut LAST_DRAWN_CURSOR_Y: u32 = 0;
 static mut CURSOR_DRAWN: bool = false;
+static mut CURSOR_DIRTY: bool = true;
+static mut LAST_DOCK_TICK_MS: u64 = 0;
 static mut LAST_DRAWN_WP: usize = 99;
 static mut LAST_DRAWN_DARK: bool = false;
 static mut LAST_OVERLAY_ACTIVE: bool = false;
@@ -2311,15 +2313,18 @@ unsafe fn draw_now() {
     LAST_DRAWN_DARK = THEME_DARK;
     LAST_OVERLAY_ACTIVE = overlay_active;
 
-    if CURSOR_DRAWN {
-        crate::zdm::ZDM.damage(crate::compositor::Rect::new(
-            LAST_DRAWN_CURSOR_X, LAST_DRAWN_CURSOR_Y, 19, 19,
-        ));
+    if CURSOR_DIRTY {
+        if CURSOR_DRAWN {
+            crate::zdm::ZDM.damage(crate::compositor::Rect::new(
+                LAST_DRAWN_CURSOR_X, LAST_DRAWN_CURSOR_Y, 19, 19,
+            ));
+        }
+        crate::zdm::ZDM.damage(crate::compositor::Rect::new(CUR_X, CUR_Y, 19, 19));
+        LAST_DRAWN_CURSOR_X = CUR_X;
+        LAST_DRAWN_CURSOR_Y = CUR_Y;
+        CURSOR_DRAWN = true;
+        CURSOR_DIRTY = false;
     }
-    crate::zdm::ZDM.damage(crate::compositor::Rect::new(CUR_X, CUR_Y, 19, 19));
-    LAST_DRAWN_CURSOR_X = CUR_X;
-    LAST_DRAWN_CURSOR_Y = CUR_Y;
-    CURSOR_DRAWN = true;
 
     if !BACK.is_null() {
         render_zdm_surfaces();
@@ -2351,6 +2356,17 @@ unsafe fn draw_now() {
 }
 
 /// Request a redraw (the loop flushes it once per poll cycle — no per-event full redraws).
+unsafe fn draw_dock_only() {
+    crate::zdm::ZDM.damage(crate::compositor::Rect::new(
+        0,
+        FB_H.saturating_sub(theme().dock_height),
+        FB_W,
+        theme().dock_height,
+    ));
+    DRAW_PENDING = true;
+}
+
+/// Generic state/input redraw. The focused surface, dock, and cursor are invalidated.
 unsafe fn draw_all() {
     crate::zdm::ZDM.mark_dirty(FOCUS);
     crate::zdm::ZDM.damage(crate::compositor::Rect::new(
@@ -2359,6 +2375,7 @@ unsafe fn draw_all() {
         FB_W,
         theme().dock_height,
     ));
+    CURSOR_DIRTY = true;
     DRAW_PENDING = true;
 }
 
@@ -2680,6 +2697,11 @@ pub fn gui_run() {
         draw_all();
         let mut ev = [0u8; 24];
         loop {
+            let dock_tick = mono_ms();
+            if dock_tick.saturating_sub(LAST_DOCK_TICK_MS) >= 1000 {
+                LAST_DOCK_TICK_MS = dock_tick;
+                draw_dock_only();
+            }
             if DRAW_PENDING {
                 DRAW_PENDING = false;
                 draw_now();
