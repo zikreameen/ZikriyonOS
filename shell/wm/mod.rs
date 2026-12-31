@@ -191,7 +191,7 @@ struct Win {
 static mut WINS: [Win; 7] = [
     Win { x: 354, y: 150, w: 590, h: 350, title: "zik-sh — terminal", body: "" },
     Win { x: 620, y: 210, w: 400, h: 200, title: "zos", body: "hello    1.0  installed\nsysinfo  1.0  installed\nmotd     1.0  -\nzikcalc  1.0  -" },
-    Win { x: 400, y: 470, w: 380, h: 170, title: "system", body: "kernel  7.3.11-ZIKOS\nshell   zik-sh\nserver  ZikD\nwm      ZikWM (Noor)" },
+    Win { x: 400, y: 470, w: 380, h: 260, title: "system", body: "kernel  7.3.11-ZIKOS\nshell   zik-sh\nserver  ZikD\nwm      ZikWM (Noor)" },
     Win { x: 650, y: 330, w: 470, h: 286, title: "files — /home", body: "" },
     Win { x: 200, y: 430, w: 300, h: 150, title: "settings", body: "" },
     Win { x: 980, y: 120, w: 280, h: 220, title: "notes", body: "" },
@@ -1026,6 +1026,23 @@ unsafe fn draw_sysmon(w: &Win) {
     fb_text(w.x + 12, y, "shell   zik-sh (no_std, no_libc)", 1, c_dim().0, c_dim().1, c_dim().2);
     y += 14;
     fb_text(w.x + 12, y, "server  ZikD  wm  ZikWM (Noor)", 1, c_dim().0, c_dim().1, c_dim().2);
+    let stats = crate::zdm::ZDM.frame_stats();
+    y += 18;
+    fb_text(w.x + 12, y, "REPAINT", 1, c_text().0, c_text().1, c_text().2);
+    draw_u64(w.x + 82, y, stats.repainted_pixels, c_text());
+    fb_text(w.x + 176, y, "px", 1, c_dim().0, c_dim().1, c_dim().2);
+    y += 16;
+    fb_text(w.x + 12, y, "SCANOUT", 1, c_text().0, c_text().1, c_text().2);
+    draw_u64(w.x + 82, y, stats.scanout_bytes, c_text());
+    fb_text(w.x + 176, y, "bytes", 1, c_dim().0, c_dim().1, c_dim().2);
+    y += 16;
+    fb_text(w.x + 12, y, "REGIONS", 1, c_text().0, c_text().1, c_text().2);
+    draw_u64(w.x + 82, y, stats.regions as u64, c_text());
+    fb_text(w.x + 140, y, if stats.full_redraw { "full" } else { "partial" }, 1, c_dim().0, c_dim().1, c_dim().2);
+    y += 16;
+    fb_text(w.x + 12, y, "FRAME", 1, c_text().0, c_text().1, c_text().2);
+    draw_u64(w.x + 82, y, stats.elapsed_ms, c_text());
+    fb_text(w.x + 140, y, "ms", 1, c_dim().0, c_dim().1, c_dim().2);
 }
 
 /// About ZikriyonOS panel (Cosmic): system widget pe click.
@@ -1968,6 +1985,32 @@ unsafe fn draw_icon_tile(x: u32, y: u32, base: (u8, u8, u8), glyph: &str) {
         let color = if glyph == "Z" { t.text } else { t.icon_glyph };
         let text_w = glyph.len() as u32 * 16;
         fb_text(x + glyph_offset + (60u32.saturating_sub(text_w)) / 2, y + glyph_offset + 22, glyph, 2, color.0, color.1, color.2);
+    }
+}
+
+unsafe fn draw_u64(x: u32, y: u32, mut value: u64, color: Rgb) {
+    let mut digits = [0u8; 20];
+    let mut len = 0usize;
+    if value == 0 {
+        digits[0] = b'0';
+        len = 1;
+    } else {
+        while value > 0 && len < digits.len() {
+            digits[len] = b'0' + (value % 10) as u8;
+            value /= 10;
+            len += 1;
+        }
+    }
+    let mut i = 0usize;
+    while i < len / 2 {
+        let j = len - 1 - i;
+        let temp = digits[i];
+        digits[i] = digits[j];
+        digits[j] = temp;
+        i += 1;
+    }
+    if let Ok(text) = core::str::from_utf8(&digits[..len]) {
+        fb_text(x, y, text, 1, color.0, color.1, color.2);
     }
 }
 
