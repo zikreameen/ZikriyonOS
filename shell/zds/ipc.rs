@@ -417,3 +417,35 @@ impl ZdsIpcServer {
 }
 
 pub static mut SERVER: ZdsIpcServer = ZdsIpcServer::new();
+
+#[cfg(test)]
+mod transport_tests {
+    use super::*;
+
+    #[test]
+    fn hello_response_uses_bounded_v1_response_frame() {
+        let mut client = ZdsIpcClient::EMPTY;
+        ZdsIpcServer::queue_response(&mut client, 0x1234_5678, STATUS_OK);
+        assert_eq!(client.tx_len, RESPONSE_LEN);
+        let header = crate::zds::protocol::decode_header(&client.tx[..client.tx_len]).unwrap();
+        assert_eq!(header.opcode, crate::zds::protocol::ZdsOpcode::Response);
+        assert_eq!(header.request_id, 0x1234_5678);
+        assert_eq!(header.message_len as usize, RESPONSE_LEN);
+        assert_eq!(u16::from_le_bytes([client.tx[20], client.tx[21]]), STATUS_OK);
+    }
+
+    #[test]
+    fn disconnect_retires_authenticated_session_and_closes_slot() {
+        let mut server = ZdsIpcServer::new();
+        let peer = ZdsAuthenticatedPeer {
+            pid: 42, uid: 0, gid: 0, app_id: 3, generation: 9, client_id: 9,
+        };
+        let session = server.sessions.register(peer).unwrap();
+        server.clients[0] = ZdsIpcClient { fd: 7, session, ..ZdsIpcClient::EMPTY };
+        assert_eq!(server.active_clients(), 1);
+        server.disconnect(0);
+        assert_eq!(server.active_clients(), 0);
+        assert_eq!(server.clients[0].fd, -1);
+        assert_eq!(server.sessions.lookup_client(9), None);
+    }
+}
