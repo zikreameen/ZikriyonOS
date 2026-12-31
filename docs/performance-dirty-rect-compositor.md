@@ -41,7 +41,16 @@ resize/mode changes, unknown damage, and dirty-queue overflow.
 
 ## Integration status
 
-The geometry queue is implemented and compiled as a public no_std core module. The
-existing WM still uses its established full-frame composition/flush path in this
-stage. Wiring region-scoped background restore and layer repaint is the next measured
-step; do not claim reduced scanout bandwidth until that integration is benchmarked.
+The live WM now synchronizes its seven window slots into ZDM, renders dirty windows
+into independent transparent BGRA32 off-screen buffers, and replays the scene in
+z-order under each active damage clip. The regional path flushes each clipped region
+through `fb_flush_rect`; if a regional flush fails, it falls back to a complete scanout
+copy. Cursor movement, window movement/resize, dock-only ticks, overlays, wallpaper,
+and theme changes feed the bounded damage queue. ZDM records region count, repainted
+pixels, scanout bytes, elapsed milliseconds, and whether the frame required a full
+redraw.
+
+This confirms code-path integration, not a hardware performance result. The elapsed
+counter is millisecond-granularity and the fallback path can legitimately repaint the
+whole screen. A benchmark report and final GUI runtime validation remain required
+before making quantitative performance claims.
