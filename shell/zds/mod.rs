@@ -510,6 +510,14 @@ impl ZdsServer {
             connected,
             generation,
         };
+        if !connected
+            && (kind == ZdsInputDeviceKind::Pointer || kind == ZdsInputDeviceKind::Touch)
+        {
+            // A disconnected pointing device must not leave a client holding
+            // pointer capture indefinitely.
+            self.pointer_capture_surface = 0;
+            self.pointer_capture_button = 0;
+        }
         let event_kind = if connected {
             ZdsEventKind::InputDeviceConnected
         } else {
