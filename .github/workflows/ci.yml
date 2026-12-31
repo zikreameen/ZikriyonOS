@@ -219,6 +219,17 @@ jobs:
           rustc --edition=2021 --test tests/display_backend_tests.rs -o /tmp/zikriyon-display-backend-tests
           /tmp/zikriyon-display-backend-tests
 
+  input-evdev-tests:
+    name: Evdev input ABI decoding tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run strict Linux x86_64 evdev record decoder tests
+        run: |
+          rustc --edition=2021 --test tests/input_evdev_tests.rs -o /tmp/zikriyon-input-evdev-tests
+          /tmp/zikriyon-input-evdev-tests
+
   compositor-tests:
     name: ZDM and dirty-region geometry tests
     runs-on: ubuntu-latest
