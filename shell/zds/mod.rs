@@ -200,13 +200,18 @@ impl ZdsEventQueue {
             while offset < self.len {
                 let index = (self.head + self.len - 1 - offset) % MAX_ZDS_EVENTS;
                 let pending = self.entries[index];
-                if pending.kind == ZdsEventKind::PointerMove
-                    && pending.client_id == event.client_id
-                    && pending.surface_id == event.surface_id
-                {
-                    self.entries[index] = event;
-                    self.coalesced = self.coalesced.saturating_add(1);
-                    return true;
+                if pending.client_id == event.client_id {
+                    // Coalesce only within the client's trailing motion run.
+                    // Never move a later pointer position ahead of a button,
+                    // key, lifecycle, or another-surface event.
+                    if pending.kind == ZdsEventKind::PointerMove
+                        && pending.surface_id == event.surface_id
+                    {
+                        self.entries[index] = event;
+                        self.coalesced = self.coalesced.saturating_add(1);
+                        return true;
+                    }
+                    break;
                 }
                 offset += 1;
             }
