@@ -188,3 +188,14 @@ jobs:
         run: |
           rustc --edition=2021 --test tests/zds_server_tests.rs -o /tmp/zikriyon-zds-tests
           /tmp/zikriyon-zds-tests
+
+  zds-client-event-tests:
+    name: ZDS per-client event delivery tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run isolated per-client event delivery tests
+        run: |
+          rustc --edition=2021 --test tests/zds_client_event_tests.rs -o /tmp/zikriyon-zds-client-tests
+          /tmp/zikriyon-zds-client-tests
