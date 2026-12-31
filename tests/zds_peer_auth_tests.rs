@@ -142,3 +142,16 @@ fn authenticated_client_sessions_enforce_fixed_capacity() {
         pid: 999, uid: 0, gid: 0, app_id: 99, generation: 99, client_id: 99,
     }).is_none());
 }
+
+#[test]
+fn reserved_input_service_identity_cannot_authenticate_as_an_app_client() {
+    let mut registry = process::ProcessRegistry::new();
+    registry.register(77, process::PROCESS_APP_ID_INPUT_SERVICE).unwrap();
+    assert_eq!(
+        ipc::authenticate_peer(
+            ipc::ZdsPeerCredentials { pid: 77, uid: 0, gid: 0 },
+            &registry,
+        ),
+        Err(ipc::ZdsPeerAuthError::WrongProcessRole)
+    );
+}
