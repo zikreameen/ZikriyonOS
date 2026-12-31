@@ -161,3 +161,259 @@ pub unsafe fn authenticate_socket(
     let credentials = read_peer_credentials(fd)?;
     authenticate_peer(credentials, registry)
 }
+
+
+const AF_UNIX: i32 = 1;
+const SOCK_STREAM: i32 = 1;
+const SOCK_NONBLOCK: i32 = 0o4000;
+const SOCK_CLOEXEC: i32 = 0o2000000;
+const EAGAIN: isize = -11;
+const EINTR: isize = -4;
+const RESPONSE_LEN: usize = 22;
+const STATUS_OK: u16 = 0;
+const STATUS_UNSUPPORTED: u16 = 1;
+const STATUS_PROTOCOL_ERROR: u16 = 2;
+const SOCKET_PATH: &[u8] = b"/tmp/zikriyon-zds.sock\\0";
+
+#[repr(C)]
+struct SockAddrUn {
+    family: u16,
+    path: [u8; 108],
+}
+
+#[derive(Clone, Copy)]
+struct ZdsIpcClient {
+    fd: isize,
+    session: ZdsClientSession,
+    rx: [u8; crate::zds::protocol::ZDS_MAX_MESSAGE_LEN],
+    rx_len: usize,
+    tx: [u8; crate::zds::protocol::ZDS_MAX_MESSAGE_LEN],
+    tx_len: usize,
+    tx_offset: usize,
+    hello_complete: bool,
+}
+
+impl ZdsIpcClient {
+    const EMPTY: Self = Self {
+        fd: -1,
+        session: ZdsClientSession::EMPTY,
+        rx: [0; crate::zds::protocol::ZDS_MAX_MESSAGE_LEN],
+        rx_len: 0,
+        tx: [0; crate::zds::protocol::ZDS_MAX_MESSAGE_LEN],
+        tx_len: 0,
+        tx_offset: 0,
+        hello_complete: false,
+    };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZdsIpcServerError {
+    SocketCreate(isize),
+    Bind(isize),
+    Listen(isize),
+}
+
+pub struct ZdsIpcServer {
+    listener_fd: isize,
+    sessions: ZdsClientRegistry,
+    clients: [ZdsIpcClient; MAX_ZDS_IPC_CLIENTS],
+    rejected_peers: u32,
+    protocol_errors: u32,
+}
+
+impl ZdsIpcServer {
+    pub const fn new() -> Self {
+        Self {
+            listener_fd: -1,
+            sessions: ZdsClientRegistry::new(),
+            clients: [ZdsIpcClient::EMPTY; MAX_ZDS_IPC_CLIENTS],
+            rejected_peers: 0,
+            protocol_errors: 0,
+        }
+    }
+
+    pub const fn active_clients(&self) -> usize { self.sessions.len() }
+    pub const fn rejected_peers(&self) -> u32 { self.rejected_peers }
+    pub const fn protocol_errors(&self) -> u32 { self.protocol_errors }
+
+    /// Bind a root-only local stream endpoint. Apps still need to be PID 1-managed
+    /// and pass SO_PEERCRED before a session slot is created.
+    pub unsafe fn start(&mut self) -> Result<(), ZdsIpcServerError> {
+        if self.listener_fd >= 0 { return Ok(()); }
+        let _ = sys::unlink(SOCKET_PATH.as_ptr());
+        let fd = sys::socket(
+            AF_UNIX,
+            SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC,
+            0,
+        );
+        if fd < 0 { return Err(ZdsIpcServerError::SocketCreate(fd)); }
+
+        let mut address = SockAddrUn { family: AF_UNIX as u16, path: [0; 108] };
+        let path_len = SOCKET_PATH.len();
+        address.path[..path_len].copy_from_slice(SOCKET_PATH);
+        let address_len = core::mem::size_of::<u16>() + path_len;
+        let bound = sys::bind(fd, &address as *const SockAddrUn as *const u8, address_len);
+        if bound < 0 {
+            let _ = sys::close(fd);
+            return Err(ZdsIpcServerError::Bind(bound));
+        }
+        let _ = sys::chmod(SOCKET_PATH.as_ptr(), 0o600);
+        let listening = sys::listen(fd, MAX_ZDS_IPC_CLIENTS as i32);
+        if listening < 0 {
+            let _ = sys::close(fd);
+            let _ = sys::unlink(SOCKET_PATH.as_ptr());
+            return Err(ZdsIpcServerError::Listen(listening));
+        }
+        self.listener_fd = fd;
+        Ok(())
+    }
+
+    fn disconnect(&mut self, index: usize) {
+        if index >= MAX_ZDS_IPC_CLIENTS { return; }
+        let client = self.clients[index];
+        if client.fd >= 0 {
+            unsafe { let _ = sys::close(client.fd); }
+            let _ = self.sessions.remove(client.session.client_id);
+        }
+        self.clients[index] = ZdsIpcClient::EMPTY;
+    }
+
+    unsafe fn accept_ready(&mut self, registry: &ProcessRegistry) {
+        if self.listener_fd < 0 { return; }
+        loop {
+            let fd = sys::accept4(
+                self.listener_fd,
+                core::ptr::null_mut(),
+                core::ptr::null_mut(),
+                SOCK_NONBLOCK | SOCK_CLOEXEC,
+            );
+            if fd == EAGAIN || fd == EINTR { break; }
+            if fd < 0 { break; }
+            let peer = match authenticate_socket(fd, registry) {
+                Ok(peer) => peer,
+                Err(_) => {
+                    self.rejected_peers = self.rejected_peers.saturating_add(1);
+                    let _ = sys::close(fd);
+                    continue;
+                }
+            };
+            let Some(session) = self.sessions.register(peer) else {
+                self.rejected_peers = self.rejected_peers.saturating_add(1);
+                let _ = sys::close(fd);
+                continue;
+            };
+            if let Some(slot) = self.clients.iter_mut().find(|slot| slot.fd < 0) {
+                *slot = ZdsIpcClient { fd, session, ..ZdsIpcClient::EMPTY };
+            } else {
+                let _ = self.sessions.remove(session.client_id);
+                let _ = sys::close(fd);
+            }
+        }
+    }
+
+    fn queue_response(client: &mut ZdsIpcClient, request_id: u32, status: u16) {
+        let frame = &mut client.tx;
+        frame[0..4].copy_from_slice(b"ZDS1");
+        frame[4..6].copy_from_slice(&1u16.to_le_bytes());
+        frame[6..8].copy_from_slice(&0x8000u16.to_le_bytes());
+        frame[8..12].copy_from_slice(&(RESPONSE_LEN as u32).to_le_bytes());
+        frame[12..16].copy_from_slice(&request_id.to_le_bytes());
+        frame[16..20].copy_from_slice(&0u32.to_le_bytes());
+        frame[20..22].copy_from_slice(&status.to_le_bytes());
+        client.tx_len = RESPONSE_LEN;
+        client.tx_offset = 0;
+    }
+
+    unsafe fn poll_client(&mut self, index: usize) {
+        let mut disconnect = false;
+        {
+            let client = &mut self.clients[index];
+            if client.fd < 0 { return; }
+
+            if client.tx_offset < client.tx_len {
+                let remaining = client.tx_len - client.tx_offset;
+                let written = sys::write(
+                    client.fd,
+                    client.tx[client.tx_offset..].as_ptr(),
+                    remaining,
+                );
+                if written > 0 {
+                    client.tx_offset += (written as usize).min(remaining);
+                } else if written != EAGAIN && written != EINTR && written != 0 {
+                    disconnect = true;
+                }
+                if client.tx_offset >= client.tx_len {
+                    client.tx_len = 0;
+                    client.tx_offset = 0;
+                }
+            }
+
+            if !disconnect && client.tx_len == 0 && client.rx_len < client.rx.len() {
+                let remaining = client.rx.len() - client.rx_len;
+                let received = sys::read(
+                    client.fd,
+                    client.rx[client.rx_len..].as_mut_ptr(),
+                    remaining,
+                );
+                if received == 0 {
+                    disconnect = true;
+                } else if received > 0 {
+                    client.rx_len += received as usize;
+                } else if received != EAGAIN && received != EINTR {
+                    disconnect = true;
+                }
+            }
+
+            if !disconnect && client.tx_len == 0 && client.rx_len >= crate::zds::protocol::ZDS_HEADER_LEN {
+                let frame_len = u32::from_le_bytes([
+                    client.rx[8], client.rx[9], client.rx[10], client.rx[11],
+                ]) as usize;
+                if frame_len < crate::zds::protocol::ZDS_HEADER_LEN
+                    || frame_len > crate::zds::protocol::ZDS_MAX_MESSAGE_LEN
+                {
+                    self.protocol_errors = self.protocol_errors.saturating_add(1);
+                    disconnect = true;
+                } else if client.rx_len >= frame_len {
+                    let decoded = crate::zds::protocol::decode_request_frame(&client.rx[..frame_len]);
+                    match decoded {
+                        Ok(message) => {
+                            let status = if message.request == crate::zds::protocol::ZdsRequest::Hello
+                                && !client.hello_complete
+                            {
+                                client.hello_complete = true;
+                                STATUS_OK
+                            } else if client.hello_complete {
+                                STATUS_UNSUPPORTED
+                            } else {
+                                STATUS_PROTOCOL_ERROR
+                            };
+                            Self::queue_response(client, message.header.request_id, status);
+                        }
+                        Err(_) => {
+                            self.protocol_errors = self.protocol_errors.saturating_add(1);
+                            disconnect = true;
+                        }
+                    }
+                    let remaining = client.rx_len - frame_len;
+                    client.rx.copy_within(frame_len..client.rx_len, 0);
+                    client.rx_len = remaining;
+                }
+            }
+        }
+        if disconnect { self.disconnect(index); }
+    }
+
+    /// Accept and service authenticated local clients without blocking the WM.
+    /// This initial transport milestone supports HELLO negotiation only; surface
+    /// and event dispatch remain disabled until the ZDM shared-surface bridge lands.
+    pub unsafe fn poll(&mut self, registry: &ProcessRegistry) {
+        self.accept_ready(registry);
+        let mut index = 0usize;
+        while index < MAX_ZDS_IPC_CLIENTS {
+            self.poll_client(index);
+            index += 1;
+        }
+    }
+}
+
+pub static mut SERVER: ZdsIpcServer = ZdsIpcServer::new();
