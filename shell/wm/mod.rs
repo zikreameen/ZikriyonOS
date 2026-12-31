@@ -2873,6 +2873,13 @@ pub fn gui_run() {
             let mut exited_index = 0usize;
             while exited_index < exited_count {
                 let process = exited[exited_index];
+                if process.app_id == 1 {
+                    if process.status & 0x7f == 0 {
+                        crate::diag_code("ZDS probe exit code: ", ((process.status >> 8) & 0xff) as isize);
+                    } else {
+                        crate::diag_code("ZDS probe wait status: ", process.status as isize);
+                    }
+                }
                 crate::zds::ipc::SERVER.process_exited(process.pid, process.generation);
                 exited_index += 1;
             }
