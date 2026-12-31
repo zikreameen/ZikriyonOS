@@ -434,16 +434,42 @@ impl ZdmManager {
 
     /// Raise an authenticated app surface within the app compositor layer.
     /// Existing app order is normalized first, preventing z-index overflow.
-    pub fn raise_app_surface(&mut self, lease: ZdmAppSlotLease) -> bool {
-        if !self.app_slots.owns(lease) {
+    /// Return every visible surface in ascending global compositor z-order.
+    /// Unallocated legacy WM surfaces are included so the WM can draw its fallback.
+    pub fn compositor_order(&self, out: &mut [usize; MAX_ZDM_SURFACES]) -> usize {
+        let mut count = 0usize;
+        let mut slot = 0usize;
+        while slot < MAX_ZDM_SURFACES {
+            let surface = &self.surfaces[slot];
+            if surface.visible {
+                let mut insert_at = count;
+                while insert_at > 0 {
+                    let previous_slot = out[insert_at - 1];
+                    let previous = &self.surfaces[previous_slot];
+                    if previous.z_index < surface.z_index
+                        || (previous.z_index == surface.z_index && previous_slot < slot)
+                    {
+                        break;
+                    }
+                    out[insert_at] = previous_slot;
+                    insert_at -= 1;
+                }
+                out[insert_at] = slot;
+                count += 1;
+            }
+            slot += 1;
+        }
+        count
+    }
+
+    /// Raise any visible WM or app surface to the top of the global stack.
+    /// Existing order is normalized first to avoid z-index overflow.
+    pub fn raise_surface(&mut self, target: usize) -> bool {
+        if target >= MAX_ZDM_SURFACES || !self.surfaces[target].visible {
             return false;
         }
-        let target = lease.slot as usize;
-        if !self.surfaces[target].visible || !self.surfaces[target].is_allocated() {
-            return false;
-        }
-        let mut order = [0usize; MAX_ZDM_APP_SURFACES];
-        let count = self.app_surface_order(&mut order);
+        let mut order = [0usize; MAX_ZDM_SURFACES];
+        let count = self.compositor_order(&mut order);
         let mut index = 0usize;
         while index < count {
             let slot = order[index];
@@ -456,6 +482,21 @@ impl ZdmManager {
         self.surfaces[target].dirty = true;
         self.damage.add(self.surfaces[target].bounds, self.screen_width, self.screen_height);
         true
+    }
+
+    pub fn set_surface_z_index(&mut self, slot: usize, z_index: usize) -> bool {
+        let Some(surface) = self.surfaces.get_mut(slot) else { return false; };
+        if !surface.visible { return false; }
+        if surface.z_index != z_index {
+            surface.z_index = z_index;
+            surface.dirty = true;
+            self.damage.add(surface.bounds, self.screen_width, self.screen_height);
+        }
+        true
+    }
+
+    pub fn raise_app_surface(&mut self, lease: ZdmAppSlotLease) -> bool {
+        self.app_slots.owns(lease) && self.raise_surface(lease.slot as usize)
     }
 
     pub fn record_frame(
