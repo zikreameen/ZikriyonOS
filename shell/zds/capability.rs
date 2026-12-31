@@ -76,7 +76,7 @@ pub enum ZdsCapabilityError {
 pub struct ZdsCapabilityRegistry {
     grants: [ZdsSurfaceGrant; MAX_ZDS_SURFACES],
     len: usize,
-    next_generation: u32,
+    pub(crate) next_generation: u32,
 }
 
 impl ZdsCapabilityRegistry {
