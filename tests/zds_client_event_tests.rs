@@ -175,4 +175,17 @@ fn event_queue_limits_noisy_clients_without_blocking_other_clients() {
         second_client_seen |= event.client_id == 2;
     }
     assert!(second_client_seen);
+
+    let mut same_client = zds::ZdsEventQueue::new();
+    for code in 0..(zds::MAX_ZDS_EVENTS_PER_CLIENT - 1) {
+        assert!(same_client.push(key(7, code as u16)));
+    }
+    let mut stale_motion = key(7, 200);
+    stale_motion.kind = zds::ZdsEventKind::PointerMove;
+    assert!(same_client.push(stale_motion));
+    assert!(same_client.push(key(7, 201)));
+    assert_eq!(same_client.len(), zds::MAX_ZDS_EVENTS_PER_CLIENT);
+    while let Some(event) = same_client.pop() {
+        assert_ne!(event.kind, zds::ZdsEventKind::PointerMove);
+    }
 }
