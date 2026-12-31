@@ -1,10 +1,10 @@
 //! Zikriyon Display Manager (ZDM) surface registry.
-
-pub mod audio;
 //!
 //! Owns per-window geometry, stacking, focus/visibility state, bounded damage, and
 //! 32-bit BGRA off-screen surface storage. The WM remains the event/input owner while
 //! the renderer is migrated to consume these surfaces in a follow-up integration step.
+
+pub mod audio;
 
 use crate::compositor::{DirtyRects, Rect, SHADOW_PAD};
 use crate::sys::{mmap, munmap};
