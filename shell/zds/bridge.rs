@@ -160,6 +160,23 @@ impl ZdsAppSurfaceBridge {
         );
         match grant {
             Ok(grant) => {
+                let raised = !visible || zds.raise_surface(surface_id);
+                let synchronized = raised && self.sync_focus(zdm, zds);
+                if !synchronized {
+                    let _ = zds.unregister_surface(surface_id);
+                    let _ = zdm.release_app_slot(lease);
+                    let _ = self.capabilities.revoke_surface(
+                        client_id, process_generation, surface_id,
+                    );
+                    if new_client {
+                        let _ = zds.discard_client_events(client_id);
+                    }
+                    return Err(if raised {
+                        ZdsSurfaceBridgeError::ZdmUnavailable
+                    } else {
+                        ZdsSurfaceBridgeError::ZdsUnavailable
+                    });
+                }
                 if new_client {
                     // The first surface is created by this client itself, so
                     // its SURFACE_REGISTERED echo is redundant. Reserve the
@@ -167,8 +184,6 @@ impl ZdsAppSurfaceBridge {
                     let _ = zds.discard_client_events(client_id);
                     let _ = zds.emit_initial_state_to_client(client_id);
                 }
-                let _ = zds.raise_surface(surface_id);
-                let _ = self.sync_focus(zdm, zds);
                 Ok(grant)
             }
             Err(_) => {
@@ -202,6 +217,10 @@ impl ZdsAppSurfaceBridge {
         if !zdm.sync_app_surface(
             lease, APP_SURFACE_TITLE, bounds, previous.z_index as usize, previous.active, visible,
         ) {
+            let _ = zdm.sync_app_surface(
+                lease, APP_SURFACE_TITLE, previous.bounds, previous.z_index as usize,
+                previous.active, previous.visible,
+            );
             return Err(ZdsSurfaceBridgeError::InvalidGeometry);
         }
         if !zds.sync_surface(
@@ -212,10 +231,28 @@ impl ZdsAppSurfaceBridge {
             );
             return Err(ZdsSurfaceBridgeError::ZdsUnavailable);
         }
-        if visible && !previous.visible {
-            let _ = zds.raise_surface(surface_id);
+        if visible && !previous.visible && !zds.raise_surface(surface_id) {
+            let _ = zds.sync_surface(
+                client_id, surface_id, slot, previous.bounds, previous.z_index as usize,
+                previous.format, previous.visible, previous.active,
+            );
+            let _ = zdm.sync_app_surface(
+                lease, APP_SURFACE_TITLE, previous.bounds, previous.z_index as usize,
+                previous.active, previous.visible,
+            );
+            return Err(ZdsSurfaceBridgeError::ZdsUnavailable);
         }
-        let _ = self.sync_focus(zdm, zds);
+        if !self.sync_focus(zdm, zds) {
+            let _ = zds.sync_surface(
+                client_id, surface_id, slot, previous.bounds, previous.z_index as usize,
+                previous.format, previous.visible, previous.active,
+            );
+            let _ = zdm.sync_app_surface(
+                lease, APP_SURFACE_TITLE, previous.bounds, previous.z_index as usize,
+                previous.active, previous.visible,
+            );
+            return Err(ZdsSurfaceBridgeError::ZdmUnavailable);
+        }
         Ok(())
     }
 
