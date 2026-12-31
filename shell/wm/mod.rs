@@ -3058,9 +3058,13 @@ pub fn gui_run() {
                         }
                         break;
                     }
-                    let etype = u16::from_le_bytes([ev[16], ev[17]]);
-                    let code = u16::from_le_bytes([ev[18], ev[19]]);
-                    let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
+                    let event = match crate::input::EvdevEvent64::decode(&ev) {
+                        Some(event) => event,
+                        None => continue,
+                    };
+                    let etype = event.event_type;
+                    let code = event.code;
+                    let value = event.value;
                     let overlay_focused = ZK || STORE || OV || INST || CAL || NOTIF
                         || QS || ABOUT || POWER || KEYS || VIEW || CTX || LAUNCHER;
                     let system_shortcut = code == 59 || code == 61 || code == 64
