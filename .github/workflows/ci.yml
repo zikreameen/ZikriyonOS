@@ -39,6 +39,12 @@ jobs:
           test "$SIZE" -gt 0
           test "$SIZE" -le 8388608
           echo "ELF entrypoint=$ENTRY size=$SIZE bytes"
+          PROBE=target/release/zds-probe
+          test -s "$PROBE"
+          file "$PROBE" | grep -q "statically linked"
+          ! readelf -l "$PROBE" | grep -q INTERP
+          ! readelf -d "$PROBE" | grep -q NEEDED
+          echo "ZDS probe ELF size=$(stat -c%s "$PROBE") bytes"
       - name: Verify no_std / no libc in the crate
         run: |
           grep -q '#!\[no_std\]' userland/src/main.rs
@@ -47,7 +53,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: zik-init-static-elf
-          path: userland/target/release/zik-init
+          path: |
+            userland/target/release/zik-init
+            userland/target/release/zds-probe
           if-no-files-found: error
 
   scripts:
