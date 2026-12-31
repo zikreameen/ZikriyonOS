@@ -8,8 +8,11 @@ not a claim that IPC is implemented. ZDS v1 has bounded header and request-paylo
 validation. A kernel SO_PEERCRED authentication helper now maps only root-owned,
 PID 1-managed child processes to server-derived client identities. A fixed-capacity
 seven-session registry stores authenticated process generations, rejects duplicate
-PID/client identities, and validates generation-tagged client handles. There is still no
-listening endpoint, request dispatcher, or independent application executable.
+PID/client identities, and validates generation-tagged client handles. There is now a root-only AF_UNIX stream endpoint at `/tmp/zikriyon-zds.sock`. PID 1
+launches a separate static `zds-probe` executable, and the endpoint validates
+SO_PEERCRED, creates a bounded client session, performs HELLO negotiation, and
+retires sessions on disconnect. Surface/event request dispatch is intentionally
+not enabled yet.
 
 The x86_64 Linux kernel configuration enables AF_UNIX (`CONFIG_UNIX=y`). Userland
 now has wrappers for `fork`, `execve`, `wait4`, `listen`, `accept4`, and
@@ -41,19 +44,19 @@ executables.
 7. A disconnected or terminated client must have its surfaces unregistered, focus
    revoked, and pending events discarded or retired by generation.
 
-## Transport decision gate
+## Surface-dispatch decision gate
 
-Do not expose a public socket endpoint until all of the following exist and are tested:
+The private root-only HELLO endpoint is an identity/transport milestone, not a complete app API. Do not enable surface or event request dispatch until all of the following exist and are tested:
 
 - Launch independent app executables through the managed fork/execve path and
   exercise child exit/reap behavior in the running system.
-- A server-side endpoint lifecycle supported by the kernel interface (for example,
-  a complete local stream-socket listen/accept path, or a trusted socket-activation
-  design).
-- A live endpoint must call the tested AF_UNIX SO_PEERCRED helper immediately after
-  accept4 and check the resulting peer against the process manager's active child registry.
-- Close/disconnect detection and deterministic client cleanup.
-- A documented permission model limiting access to the ZDS endpoint.
+- [x] A root-only AF_UNIX stream listen/accept lifecycle; accepted sockets are
+  non-blocking and close-on-exec.
+- [x] SO_PEERCRED is checked immediately after accept4 against the active managed
+  child registry; untrusted peers are closed before protocol decoding.
+- [x] Fixed-capacity session slots and disconnect cleanup; the socket path is chmod 0600.
+- A documented per-app permission/capability model for surface ownership and focus.
+- A ZDM-owned shared-surface/pixel update bridge; no framebuffer or raw pointer crosses IPC.
 
 The current raw syscall wrappers alone do not satisfy these requirements. In
 particular, adding `listen` and `accept` wrappers would provide transport mechanics,
@@ -120,10 +123,10 @@ client-selected ownership in version 1.
 
 ## Current implementation boundary
 
-The v1 framing/payload codec, fixed-capacity process-manager foundation, inherited-
-FD closure before exec, SO_PEERCRED authenticator, and bounded authenticated client
-session registry are implemented and host-tested.
-Until actual app executables are launched and an AF_UNIX endpoint binds accepted peers
-to the managed-child registry, the existing in-process `drain_client_events` API
-remains a host-testable coordination API only.
+The v1 framing/payload codec, fixed-capacity process manager, inherited-FD closure,
+static probe executable, SO_PEERCRED authenticator, bounded client sessions, and
+non-blocking authenticated HELLO transport are implemented. Surface creation/update,
+shared pixel transfer, focus, event-read dispatch, per-app capabilities, and live
+runtime validation remain outstanding. The existing in-process `drain_client_events`
+API is still not an independent app event channel.
 It is not an app-process IPC interface and must not be described as one.
