@@ -2312,6 +2312,25 @@ unsafe fn draw_scene_region() {
         }
         i += 1;
     }
+    // Authenticated app surfaces occupy a disjoint ZDM slot range. They are
+    // composited above legacy WM windows and below desktop overlays/dock.
+    let mut app_slot = crate::zdm::ZDM_APP_SURFACE_START;
+    while app_slot < crate::zdm::MAX_ZDM_SURFACES {
+        if let Some(surface) = crate::zdm::ZDM.get(app_slot).copied() {
+            if surface.visible && surface.is_allocated() && !BACK.is_null() {
+                let _ = crate::fb::fb_blit_surface(
+                    surface.buffer,
+                    surface.stride,
+                    surface.buffer_width,
+                    surface.buffer_height,
+                    surface.origin_x,
+                    surface.origin_y,
+                );
+                crate::zdm::ZDM.mark_rendered(app_slot);
+            }
+        }
+        app_slot += 1;
+    }
     fb_text(72, FB_H - 18, "ZikD  ZikWM (Noor)   Tab: focus  F1: apps  F4: close  F5: maximise  drag/corner: move/resize  Esc: quit", 1, c_dim().0, c_dim().1, c_dim().2);
     if LAUNCHER { draw_launcher(); }
     if CTX { draw_cc_text(); }
