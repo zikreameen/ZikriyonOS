@@ -673,6 +673,11 @@ impl ZdsServer {
         while i < MAX_ZDS_SURFACES {
             let surface = self.surfaces[i];
             if surface.is_valid() && surface.surface_id == self.focused_surface && surface.visible {
+                // Legacy WM input is consumed by the WM event loop itself.
+                // Only app-owned surfaces receive events through EVENT_READ.
+                if surface.wm_slot as usize < MAX_ZDS_WM_SURFACES {
+                    return true;
+                }
                 return self.emit(
                     ZdsEventKind::Key,
                     surface.client_id,
