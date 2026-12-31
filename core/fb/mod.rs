@@ -154,6 +154,33 @@ pub fn validated_fb_stride(
     Some(stride)
 }
 
+/// Accept only channel layouts implemented by fb_put: BGR byte order for
+/// 24/32-bpp scanout and RGB565 for 16-bpp scanout. Unknown layouts are rejected
+/// rather than silently producing swapped or corrupted colors.
+pub fn fbdev_layout_supported(
+    bits_per_pixel: u32,
+    red_offset: u32,
+    red_length: u32,
+    red_msb_right: u32,
+    green_offset: u32,
+    green_length: u32,
+    green_msb_right: u32,
+    blue_offset: u32,
+    blue_length: u32,
+    blue_msb_right: u32,
+) -> bool {
+    if red_msb_right != 0 || green_msb_right != 0 || blue_msb_right != 0 {
+        return false;
+    }
+    match bits_per_pixel {
+        16 => (red_offset, red_length, green_offset, green_length, blue_offset, blue_length)
+            == (11, 5, 5, 6, 0, 5),
+        24 | 32 => (red_offset, red_length, green_offset, green_length, blue_offset, blue_length)
+            == (16, 8, 8, 8, 0, 8),
+        _ => false,
+    }
+}
+
 pub unsafe fn fb_open() -> bool {
     if !FB.is_null() {
         return true;
@@ -170,6 +197,24 @@ pub unsafe fn fb_open() -> bool {
     let xres = u32::from_le_bytes([vi[0], vi[1], vi[2], vi[3]]);
     let yres = u32::from_le_bytes([vi[4], vi[5], vi[6], vi[7]]);
     let bpp = u32::from_le_bytes([vi[24], vi[25], vi[26], vi[27]]);
+    let red_offset = u32::from_le_bytes([vi[32], vi[33], vi[34], vi[35]]);
+    let red_length = u32::from_le_bytes([vi[36], vi[37], vi[38], vi[39]]);
+    let red_msb_right = u32::from_le_bytes([vi[40], vi[41], vi[42], vi[43]]);
+    let green_offset = u32::from_le_bytes([vi[44], vi[45], vi[46], vi[47]]);
+    let green_length = u32::from_le_bytes([vi[48], vi[49], vi[50], vi[51]]);
+    let green_msb_right = u32::from_le_bytes([vi[52], vi[53], vi[54], vi[55]]);
+    let blue_offset = u32::from_le_bytes([vi[56], vi[57], vi[58], vi[59]]);
+    let blue_length = u32::from_le_bytes([vi[60], vi[61], vi[62], vi[63]]);
+    let blue_msb_right = u32::from_le_bytes([vi[64], vi[65], vi[66], vi[67]]);
+    if !fbdev_layout_supported(
+        bpp,
+        red_offset, red_length, red_msb_right,
+        green_offset, green_length, green_msb_right,
+        blue_offset, blue_length, blue_msb_right,
+    ) {
+        close(fd);
+        return false;
+    }
     let mut fi = [0u8; 160];
     if ioctl(fd, 0x4602, fi.as_mut_ptr() as usize) < 0 {
         close(fd);
@@ -251,7 +296,7 @@ pub unsafe fn fb_put(x: u32, y: u32, r: u8, g: u8, b: u8) {
         *p = b;
         *p.add(1) = g;
         *p.add(2) = r;
-        *p.add(3) = 0;
+        *p.add(3) = 255;
     } else if bytes == 3 {
         *p = b;
         *p.add(1) = g;
