@@ -42,6 +42,36 @@ fn display_registration_validates_stride_format_and_primary_output() {
 }
 
 #[test]
+fn display_registration_always_preserves_exactly_one_primary_output() {
+    let mut server = ZdsServer::new();
+
+    // A first output becomes primary even when the discovery source does not
+    // nominate one explicitly.
+    assert!(server.sync_display(0, 800, 600, 3_200, 32, ZdsPixelFormat::Bgra32, false));
+    assert!(server.display(0).unwrap().primary);
+
+    // Updating the existing primary without a primary hint must not leave the
+    // topology with zero primary outputs.
+    assert!(server.sync_display(0, 1024, 768, 4_096, 32, ZdsPixelFormat::Bgra32, false));
+    assert!(server.display(0).unwrap().primary);
+
+    // A secondary output stays secondary while the existing primary is live.
+    assert!(server.sync_display(1, 1280, 720, 5_120, 32, ZdsPixelFormat::Bgra32, false));
+    assert!(server.display(0).unwrap().primary);
+    assert!(!server.display(1).unwrap().primary);
+
+    // Disconnecting the primary promotes the remaining connected output.
+    assert!(server.disconnect_display(0));
+    assert!(server.display(1).unwrap().primary);
+    assert_eq!(
+        (0..zds::MAX_ZDS_DISPLAYS)
+            .filter(|id| server.display(*id).map(|display| display.primary).unwrap_or(false))
+            .count(),
+        1,
+    );
+}
+
+#[test]
 fn pointer_routing_targets_topmost_surface_and_keys_follow_focus() {
     let mut server = ZdsServer::new();
     assert!(server.sync_surface(
