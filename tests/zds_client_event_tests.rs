@@ -90,3 +90,60 @@ fn disconnect_cleanup_discards_only_retired_clients_pending_events() {
     assert!(remaining >= 1);
     assert_eq!(server.discard_client_events(0), 0);
 }
+
+
+#[test]
+fn event_queue_coalesces_motion_and_evicts_motion_before_critical_events() {
+    let mut queue = zds::ZdsEventQueue::new();
+    let motion = |x: i32| zds::ZdsEvent {
+        kind: zds::ZdsEventKind::PointerMove,
+        client_id: 1,
+        surface_id: 10,
+        display_id: 0,
+        code: 0,
+        value: 0,
+        x,
+        y: x,
+        sequence: x as u32,
+    };
+    assert!(queue.push(motion(1)));
+    assert!(queue.push(motion(2)));
+    assert_eq!(queue.len(), 1);
+    assert_eq!(queue.coalesced(), 1);
+    assert_eq!(queue.pop().unwrap().x, 2);
+
+    let key = |code: u16| zds::ZdsEvent {
+        kind: zds::ZdsEventKind::Key,
+        client_id: 1,
+        surface_id: 10,
+        display_id: 0,
+        code,
+        value: 1,
+        x: 0,
+        y: 0,
+        sequence: code as u32,
+    };
+    for code in 0..(zds::MAX_ZDS_EVENTS - 1) {
+        assert!(queue.push(key(code as u16)));
+    }
+    assert!(queue.push(motion(3)));
+    assert_eq!(queue.len(), zds::MAX_ZDS_EVENTS);
+    assert!(queue.push(key(999)));
+    assert_eq!(queue.len(), zds::MAX_ZDS_EVENTS);
+    assert_eq!(queue.dropped(), 0);
+
+    let mut saw_critical = false;
+    let mut saw_motion = false;
+    while let Some(event) = queue.pop() {
+        saw_critical |= event.kind == zds::ZdsEventKind::Key && event.code == 999;
+        saw_motion |= event.kind == zds::ZdsEventKind::PointerMove;
+    }
+    assert!(saw_critical);
+    assert!(!saw_motion);
+
+    for code in 0..zds::MAX_ZDS_EVENTS {
+        assert!(queue.push(key(code as u16)));
+    }
+    assert!(!queue.push(key(1000)));
+    assert_eq!(queue.dropped(), 1);
+}
