@@ -35,7 +35,8 @@ impl ZdsAppSurfaceBridge {
     pub const fn new() -> Self {
         Self {
             capabilities: ZdsCapabilityRegistry::new(),
-            next_surface_id: 1,
+            // Keep opaque app handles disjoint from legacy WM surface IDs 1-7.
+            next_surface_id: 0x8000_0000,
         }
     }
 
