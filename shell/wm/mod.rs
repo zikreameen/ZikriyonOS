@@ -2795,6 +2795,15 @@ pub fn gui_run() {
         KFD = evdev_open();
         MFD = mouse_open();
         TFD = touch_open();
+        let _ = crate::zds::ZDS.sync_input_device(
+            0, crate::zds::ZdsInputDeviceKind::Keyboard, KFD >= 0,
+        );
+        let _ = crate::zds::ZDS.sync_input_device(
+            1, crate::zds::ZdsInputDeviceKind::Pointer, MFD >= 0,
+        );
+        let _ = crate::zds::ZDS.sync_input_device(
+            2, crate::zds::ZdsInputDeviceKind::Touch, TFD >= 0,
+        );
         FOCUS = 0;
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
