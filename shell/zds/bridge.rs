@@ -9,7 +9,7 @@ use super::capability::{
     ZdsCapabilityError, ZdsCapabilityRegistry, ZdsOperation, ZdsSurfaceGrant,
     CAP_SURFACE_UPDATE, CAP_SURFACE_DESTROY, CAP_FOCUS_REQUEST, CAP_EVENT_READ,
 };
-use super::{ZdsPixelFormat, ZdsServer, MAX_ZDS_SURFACES};
+use super::{ZdsEvent, ZdsPixelFormat, ZdsServer, MAX_ZDS_SURFACES};
 
 const APP_SURFACE_TITLE: &str = "Zikriyon App";
 
@@ -248,6 +248,27 @@ impl ZdsAppSurfaceBridge {
             slot += 1;
         }
         Ok(())
+    }
+
+    /// Drain events only for an authenticated client generation that owns
+    /// at least one surface with the EVENT_READ capability.
+    pub fn read_events(
+        &self,
+        zds: &mut ZdsServer,
+        client_id: u32,
+        app_id: u16,
+        process_generation: u32,
+        out: &mut [ZdsEvent],
+    ) -> Result<usize, ZdsSurfaceBridgeError> {
+        if !self.capabilities.client_authorized(
+            client_id,
+            app_id,
+            process_generation,
+            ZdsOperation::ReadEvents,
+        ) {
+            return Err(ZdsSurfaceBridgeError::PermissionDenied);
+        }
+        Ok(zds.drain_client_events(client_id, out))
     }
 
     pub fn destroy(
