@@ -101,6 +101,8 @@ impl ProcessManager {
 
     pub fn lookup_pid(&self, pid: i32) -> Option<ProcessRecord> { self.registry.lookup(pid) }
 
+    pub fn registry(&self) -> &ProcessRegistry { &self.registry }
+
     pub const fn active_count(&self) -> usize { self.registry.len() }
 
     /// Spawn a registered app as a separate process. Path, argv, and envp must be
@@ -132,6 +134,9 @@ impl ProcessManager {
         let pid = sys::fork();
         if pid < 0 { return Err(ProcessError::ForkFailed(pid)); }
         if pid == 0 {
+            // Keep stdio, but do not leak PID 1's framebuffer, input, mount or
+            // listening-socket descriptors into an independently exec'd app.
+            let _ = sys::close_range(3, u32::MAX, 0);
             let _ = sys::execve(path.as_ptr(), argv.as_ptr(), envp.as_ptr());
             sys::exit_group(127);
         }
