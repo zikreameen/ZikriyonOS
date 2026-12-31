@@ -7,6 +7,7 @@ ZDS provides an authenticated, bounded AF_UNIX application-surface IPC path. It 
 Implemented:
 - Strict, bounded ZDS v1 framing, request codecs, response codecs and malformed-input checks.
 - Fixed-capacity process registry with fork/execve/wait4 launch and reap primitives.
+- Reserved process identity `PROCESS_APP_ID_INPUT_SERVICE` for the future standalone physical input service. This identity is deliberately denied by the ordinary app-surface authentication endpoint.
 - Child launch closes inherited descriptors 3+ before execve while preserving standard streams.
 - A separate static zds-probe ELF is built, staged in the initramfs and launched by PID 1.
 - A root-only AF_UNIX stream endpoint at /tmp/zikriyon-zds.sock, mode 0600.
@@ -18,7 +19,8 @@ Implemented:
 
 Still incomplete:
 - The probe is an integration test client, not a full interactive desktop application or app SDK.
-- Multi-monitor hotplug, display migration and independent hardware input-service ownership are not implemented.
+- Multi-monitor hotplug and display migration are not implemented.
+- `zik-inputd` is not yet an executable service: the WM still owns evdev discovery, file descriptors and reads. The input-service process identity is reserved and the app endpoint rejects it, but the dedicated producer socket, event protocol, PID 1 launch/restart and WM ownership migration remain to be implemented.
 - Broader adversarial protocol fuzzing and additional disconnect/process-exit race coverage remain necessary.
 - Interactive rendering/input across multiple real applications and sustained runtime load need validation beyond the probe.
 - Physical hardware coverage and repeatable compositor performance benchmarks remain outstanding.
@@ -85,3 +87,4 @@ The live endpoint dispatches the operations above through the authenticated brid
 10. [x] Exercise the static client lifecycle in the BIOS/UEFI GUI QEMU smoke workflow.
 11. [ ] Complete an interactive app runtime and SDK on top of this transport.
 12. [ ] Expand adversarial fuzzing and physical hardware/runtime validation.
+13. [ ] Implement `zik-inputd` as a PID 1-managed process with a dedicated authenticated input-producer transport; move evdev discovery/read ownership out of the WM only after end-to-end producer delivery and disconnect tests pass.
