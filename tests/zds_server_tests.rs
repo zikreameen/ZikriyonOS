@@ -282,3 +282,37 @@ fn pointer_routing_can_target_app_surfaces_in_expanded_registry() {
     }
     assert_eq!(target, Some((20, 2020)));
 }
+
+
+#[test]
+fn pointer_capture_keeps_drag_and_release_with_original_app_surface() {
+    let mut server = ZdsServer::new();
+    assert!(server.sync_surface(
+        11, 101, 0, Rect::new(0, 0, 40, 40), 0,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+    assert!(server.sync_surface(
+        22, 202, zds::MAX_ZDS_WM_SURFACES,
+        Rect::new(50, 50, 40, 40), 7,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+    assert!(server.route_pointer(60, 60, 1, true));
+    assert_eq!(server.pointer_capture_slot(), Some(zds::MAX_ZDS_WM_SURFACES));
+
+    assert!(server.route_pointer(10, 10, 0, false));
+    assert!(server.route_pointer(10, 10, 1, false));
+    assert_eq!(server.pointer_capture_slot(), None);
+
+    let mut saw_move = false;
+    let mut saw_release = false;
+    while let Some(event) = server.pop_event() {
+        if event.kind == ZdsEventKind::PointerMove {
+            saw_move = event.client_id == 22 && event.surface_id == 202;
+        }
+        if event.kind == ZdsEventKind::PointerButton && event.value == 0 {
+            saw_release = event.client_id == 22 && event.surface_id == 202;
+        }
+    }
+    assert!(saw_move);
+    assert!(saw_release);
+}
