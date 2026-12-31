@@ -4,7 +4,9 @@
 //! authentication. Apps receive opaque surface IDs, never ZDM slots or pointers.
 //! This registry is fixed-capacity and allocation-free for the no_std runtime.
 
-use super::MAX_ZDS_SURFACES;
+use super::{MAX_ZDS_SURFACES, MAX_ZDS_WM_SURFACES};
+
+const MAX_ZDS_APP_SURFACES: usize = MAX_ZDS_SURFACES - MAX_ZDS_WM_SURFACES;
 
 pub const CAP_SURFACE_CREATE: u16 = 1 << 0;
 pub const CAP_SURFACE_UPDATE: u16 = 1 << 1;
@@ -79,7 +81,7 @@ pub enum ZdsCapabilityError {
 /// Owns the security mapping between authenticated processes, opaque surface
 /// handles, and compositor slots. Slots are never accepted from app requests.
 pub struct ZdsCapabilityRegistry {
-    grants: [ZdsSurfaceGrant; MAX_ZDS_SURFACES],
+    grants: [ZdsSurfaceGrant; MAX_ZDS_APP_SURFACES],
     len: usize,
     pub(crate) next_generation: u32,
 }
@@ -87,7 +89,7 @@ pub struct ZdsCapabilityRegistry {
 impl ZdsCapabilityRegistry {
     pub const fn new() -> Self {
         Self {
-            grants: [ZdsSurfaceGrant::EMPTY; MAX_ZDS_SURFACES],
+            grants: [ZdsSurfaceGrant::EMPTY; MAX_ZDS_APP_SURFACES],
             len: 0,
             next_generation: 1,
         }
@@ -98,7 +100,7 @@ impl ZdsCapabilityRegistry {
     }
 
     pub const fn is_full(&self) -> bool {
-        self.len == MAX_ZDS_SURFACES
+        self.len == MAX_ZDS_APP_SURFACES
     }
 
     pub fn grant(
@@ -144,7 +146,7 @@ impl ZdsCapabilityRegistry {
                 break;
             }
             attempts += 1;
-            if attempts > MAX_ZDS_SURFACES {
+            if attempts > MAX_ZDS_APP_SURFACES {
                 return Err(ZdsCapabilityError::RegistryFull);
             }
         }
@@ -235,7 +237,7 @@ impl ZdsCapabilityRegistry {
 
     /// Count-only compatibility helper for callers that do not need cleanup data.
     pub fn revoke_client(&mut self, client_id: u32, process_generation: u32) -> usize {
-        let mut removed = [ZdsSurfaceGrant::EMPTY; MAX_ZDS_SURFACES];
+        let mut removed = [ZdsSurfaceGrant::EMPTY; MAX_ZDS_APP_SURFACES];
         self.take_client_grants(client_id, process_generation, &mut removed)
     }
 
