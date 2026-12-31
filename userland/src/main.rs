@@ -23,6 +23,9 @@
 mod tls;
 #[path = "../../shell/wm/mod.rs"] mod wm;
 
+pub static mut PROCESS_MANAGER: process::ProcessManager = process::ProcessManager::new();
+pub static mut ZDS_PROBE_LAUNCHED: bool = false;
+
 use core::panic::PanicInfo;
 use shell::*;
 use sys::*;
