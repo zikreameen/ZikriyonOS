@@ -10,6 +10,7 @@ pub const ZDS_PROTOCOL_VERSION: u16 = 1;
 pub const ZDS_HEADER_LEN: usize = 20;
 pub const ZDS_MAX_MESSAGE_LEN: usize = 256;
 pub const ZDS_MAX_EVENT_BATCH: u16 = 32;
+pub const ZDS_MAX_PIXEL_WRITE_LEN: usize = ZDS_MAX_MESSAGE_LEN - ZDS_HEADER_LEN - 8;
 
 const HELLO_PAYLOAD_LEN: usize = 0;
 const SURFACE_CREATE_PAYLOAD_LEN: usize = 20;
@@ -26,6 +27,7 @@ pub enum ZdsOpcode {
     SurfaceDestroy = 4,
     FocusRequest = 5,
     EventRead = 6,
+    SurfacePixels = 7,
     Response = 0x8000,
 }
 
@@ -38,6 +40,7 @@ impl ZdsOpcode {
             4 => Some(Self::SurfaceDestroy),
             5 => Some(Self::FocusRequest),
             6 => Some(Self::EventRead),
+            7 => Some(Self::SurfacePixels),
             0x8000 => Some(Self::Response),
             _ => None,
         }
@@ -89,6 +92,14 @@ pub struct ZdsSurfaceUpdateRequest {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ZdsSurfacePixelsRequest {
+    pub handle: u32,
+    pub offset: u32,
+    pub data_len: u16,
+    pub data: [u8; ZDS_MAX_PIXEL_WRITE_LEN],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ZdsRequest {
     Hello,
     SurfaceCreate(ZdsSurfaceCreateRequest),
@@ -96,6 +107,7 @@ pub enum ZdsRequest {
     SurfaceDestroy { handle: u32 },
     FocusRequest { handle: u32 },
     EventRead { max_events: u16 },
+    SurfacePixels(ZdsSurfacePixelsRequest),
 }
 
 fn read_u16(bytes: &[u8], offset: usize) -> u16 {
@@ -247,6 +259,22 @@ pub fn decode_request(
                 Ok(ZdsRequest::FocusRequest { handle })
             }
         }
+        ZdsOpcode::SurfacePixels => {
+            if payload.len() < 9 || payload.len() > 8 + ZDS_MAX_PIXEL_WRITE_LEN {
+                return Err(ZdsProtocolError::InvalidPayload);
+            }
+            let handle = read_u32(payload, 0);
+            let offset = read_u32(payload, 4);
+            let data_len = payload.len() - 8;
+            if handle == 0 || offset.checked_add(data_len as u32).is_none() {
+                return Err(ZdsProtocolError::InvalidPayload);
+            }
+            let mut data = [0u8; ZDS_MAX_PIXEL_WRITE_LEN];
+            data[..data_len].copy_from_slice(&payload[8..]);
+            Ok(ZdsRequest::SurfacePixels(ZdsSurfacePixelsRequest {
+                handle, offset, data_len: data_len as u16, data,
+            }))
+        }
         ZdsOpcode::EventRead => {
             if payload.len() != EVENT_READ_PAYLOAD_LEN {
                 return Err(ZdsProtocolError::InvalidPayload);
@@ -276,6 +304,7 @@ impl ZdsRequest {
             Self::SurfaceDestroy { .. } => ZdsOpcode::SurfaceDestroy,
             Self::FocusRequest { .. } => ZdsOpcode::FocusRequest,
             Self::EventRead { .. } => ZdsOpcode::EventRead,
+            Self::SurfacePixels(_) => ZdsOpcode::SurfacePixels,
         }
     }
 }
@@ -316,6 +345,7 @@ pub fn encode_request_payload(
         ZdsRequest::SurfaceUpdate(_) => SURFACE_UPDATE_PAYLOAD_LEN,
         ZdsRequest::SurfaceDestroy { .. } | ZdsRequest::FocusRequest { .. } => SURFACE_HANDLE_PAYLOAD_LEN,
         ZdsRequest::EventRead { .. } => EVENT_READ_PAYLOAD_LEN,
+        ZdsRequest::SurfacePixels(value) => 8 + value.data_len as usize,
     };
     if out.len() < needed {
         return Err(ZdsProtocolError::InvalidPayload);
@@ -351,6 +381,17 @@ pub fn encode_request_payload(
         ZdsRequest::SurfaceDestroy { handle } | ZdsRequest::FocusRequest { handle } => {
             if handle == 0 { return Err(ZdsProtocolError::InvalidPayload); }
             write_u32(out, 0, handle);
+        }
+        ZdsRequest::SurfacePixels(value) => {
+            let data_len = value.data_len as usize;
+            if value.handle == 0 || data_len == 0 || data_len > ZDS_MAX_PIXEL_WRITE_LEN
+                || value.offset.checked_add(data_len as u32).is_none()
+            {
+                return Err(ZdsProtocolError::InvalidPayload);
+            }
+            write_u32(out, 0, value.handle);
+            write_u32(out, 4, value.offset);
+            out[8..8 + data_len].copy_from_slice(&value.data[..data_len]);
         }
         ZdsRequest::EventRead { max_events } => {
             if max_events == 0 || max_events > ZDS_MAX_EVENT_BATCH {
@@ -424,10 +465,15 @@ mod tests {
             ZdsRequest::SurfaceDestroy { handle: 77 },
             ZdsRequest::FocusRequest { handle: 88 },
             ZdsRequest::EventRead { max_events: 16 },
+            ZdsRequest::SurfacePixels(ZdsSurfacePixelsRequest {
+                handle: 99, offset: 12, data_len: 4,
+                data: { let mut bytes = [0u8; ZDS_MAX_PIXEL_WRITE_LEN]; bytes[..4].copy_from_slice(&[1, 2, 3, 4]); bytes },
+            }),
         ];
         let opcodes = [
             ZdsOpcode::Hello, ZdsOpcode::SurfaceCreate, ZdsOpcode::SurfaceUpdate,
             ZdsOpcode::SurfaceDestroy, ZdsOpcode::FocusRequest, ZdsOpcode::EventRead,
+            ZdsOpcode::SurfacePixels,
         ];
         let mut storage = [0u8; ZDS_MAX_MESSAGE_LEN - ZDS_HEADER_LEN];
         for (request, opcode) in requests.iter().copied().zip(opcodes.iter().copied()) {
