@@ -9,6 +9,10 @@ license = "MIT"
 name = "zik-init"
 path = "src/main.rs"
 
+[[bin]]
+name = "zds-probe"
+path = "src/bin/zds-probe.rs"
+
 [profile.release]
 opt-level = "s"
 lto = true
