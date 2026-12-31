@@ -129,3 +129,54 @@ fn surface_slot_cannot_be_reassigned_to_another_client() {
         ZdsPixelFormat::Bgra32, true, false,
     ));
 }
+
+#[test]
+fn pointer_motion_is_coalesced_to_latest_position() {
+    let mut queue = ZdsEventQueue::new();
+    let mut first = zds::ZdsEvent::EMPTY;
+    first.kind = ZdsEventKind::PointerMove;
+    first.client_id = 4;
+    first.surface_id = 44;
+    first.x = 10;
+    assert!(queue.push(first));
+    let mut latest = first;
+    latest.x = 90;
+    latest.y = 70;
+    latest.sequence = 2;
+    assert!(queue.push(latest));
+    assert_eq!(queue.len(), 1);
+    assert_eq!(queue.coalesced(), 1);
+    let event = queue.pop().unwrap();
+    assert_eq!(event.x, 90);
+    assert_eq!(event.y, 70);
+}
+
+#[test]
+fn critical_events_evict_stale_pointer_motion_before_overflow() {
+    let mut queue = ZdsEventQueue::new();
+    let mut motion = zds::ZdsEvent::EMPTY;
+    motion.kind = ZdsEventKind::PointerMove;
+    motion.client_id = 5;
+    motion.surface_id = 55;
+    assert!(queue.push(motion));
+    for i in 1..zds::MAX_ZDS_EVENTS {
+        let mut key = zds::ZdsEvent::EMPTY;
+        key.kind = ZdsEventKind::Key;
+        key.client_id = 5;
+        key.surface_id = 55;
+        key.code = i as u16;
+        assert!(queue.push(key));
+    }
+    let mut button = zds::ZdsEvent::EMPTY;
+    button.kind = ZdsEventKind::PointerButton;
+    button.client_id = 5;
+    button.surface_id = 55;
+    button.code = 272;
+    assert!(queue.push(button));
+    assert_eq!(queue.len(), zds::MAX_ZDS_EVENTS);
+    assert_eq!(queue.dropped(), 0);
+    assert_eq!(queue.pop().unwrap().kind, ZdsEventKind::Key);
+    let mut last = zds::ZdsEvent::EMPTY;
+    while let Some(event) = queue.pop() { last = event; }
+    assert_eq!(last.kind, ZdsEventKind::PointerButton);
+}
