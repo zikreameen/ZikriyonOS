@@ -698,4 +698,140 @@ mod transport_tests {
         assert_eq!(server.clients[0].fd, -1);
         assert_eq!(server.sessions.lookup_client(9), None);
     }
+
+    fn socket_pair() -> [isize; 2] {
+        let mut sockets = [-1i32; 2];
+        let result = unsafe {
+            crate::sys::socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, sockets.as_mut_ptr())
+        };
+        assert_eq!(result, 0, "host socketpair must succeed");
+        [sockets[0] as isize, sockets[1] as isize]
+    }
+
+    fn hello_frame(request_id: u32) -> [u8; RESPONSE_LEN] {
+        let mut frame = [0u8; RESPONSE_LEN];
+        frame[0..4].copy_from_slice(b"ZDS1");
+        frame[4..6].copy_from_slice(&1u16.to_le_bytes());
+        frame[6..8].copy_from_slice(&(crate::zds::protocol::ZdsOpcode::Hello as u16).to_le_bytes());
+        frame[8..12].copy_from_slice(&(crate::zds::protocol::ZDS_HEADER_LEN as u32).to_le_bytes());
+        frame[12..16].copy_from_slice(&request_id.to_le_bytes());
+        frame
+    }
+
+    fn register_test_client(server: &mut ZdsIpcServer, index: usize, fd: isize, pid: i32, generation: u32) {
+        let peer = ZdsAuthenticatedPeer {
+            pid, uid: 0, gid: 0, app_id: generation as u16,
+            generation, client_id: generation,
+        };
+        let session = server.sessions.register(peer).unwrap();
+        server.clients[index] = ZdsIpcClient { fd, session, ..ZdsIpcClient::EMPTY };
+    }
+
+    fn read_response(fd: isize) -> [u8; RESPONSE_LEN] {
+        let mut response = [0u8; RESPONSE_LEN];
+        let received = unsafe { crate::sys::read(fd, response.as_mut_ptr(), response.len()) };
+        assert_eq!(received, RESPONSE_LEN as isize);
+        response
+    }
+
+    #[test]
+    fn fragmented_hello_is_buffered_until_a_complete_frame_arrives() {
+        let sockets = socket_pair();
+        let mut server = ZdsIpcServer::new();
+        register_test_client(&mut server, 0, sockets[0], 42, 9);
+        let frame = hello_frame(0x1122_3344);
+
+        let first = unsafe { crate::sys::write(sockets[1], frame.as_ptr(), 7) };
+        assert_eq!(first, 7);
+        unsafe { server.poll_client(0); }
+        assert_eq!(server.clients[0].rx_len, 7);
+        assert!(!server.clients[0].hello_complete);
+        assert_eq!(server.clients[0].tx_len, 0);
+
+        let rest = unsafe { crate::sys::write(sockets[1], frame[7..].as_ptr(), frame.len() - 7) };
+        assert_eq!(rest, (frame.len() - 7) as isize);
+        unsafe { server.poll_client(0); }
+        assert!(server.clients[0].hello_complete);
+        assert_eq!(server.clients[0].tx_len, RESPONSE_LEN);
+        unsafe { server.poll_client(0); }
+
+        let response = read_response(sockets[1]);
+        let header = crate::zds::protocol::decode_header(&response).unwrap();
+        assert_eq!(header.request_id, 0x1122_3344);
+        assert_eq!(u16::from_le_bytes([response[20], response[21]]), STATUS_OK);
+        assert_eq!(server.active_clients(), 1);
+
+        unsafe {
+            let _ = crate::sys::close(sockets[1]);
+            server.poll_client(0);
+        }
+        assert_eq!(server.active_clients(), 0);
+    }
+
+    #[test]
+    fn independent_clients_complete_handshakes_and_disconnect_independently() {
+        let first = socket_pair();
+        let second = socket_pair();
+        let mut server = ZdsIpcServer::new();
+        register_test_client(&mut server, 0, first[0], 41, 11);
+        register_test_client(&mut server, 1, second[0], 42, 22);
+        let first_frame = hello_frame(101);
+        let second_frame = hello_frame(202);
+
+        assert_eq!(unsafe { crate::sys::write(first[1], first_frame.as_ptr(), first_frame.len()) }, RESPONSE_LEN as isize);
+        assert_eq!(unsafe { crate::sys::write(second[1], second_frame.as_ptr(), second_frame.len()) }, RESPONSE_LEN as isize);
+        unsafe {
+            server.poll_client(0);
+            server.poll_client(1);
+            server.poll_client(0);
+            server.poll_client(1);
+        }
+
+        let first_response = read_response(first[1]);
+        let second_response = read_response(second[1]);
+        assert_eq!(crate::zds::protocol::decode_header(&first_response).unwrap().request_id, 101);
+        assert_eq!(crate::zds::protocol::decode_header(&second_response).unwrap().request_id, 202);
+        assert_eq!(server.active_clients(), 2);
+
+        unsafe {
+            let _ = crate::sys::close(first[1]);
+            server.poll_client(0);
+        }
+        assert_eq!(server.active_clients(), 1);
+        assert_eq!(server.sessions.lookup_client(11), None);
+        assert!(server.sessions.lookup_client(22).is_some());
+        assert_eq!(server.clients[1].fd, second[0]);
+
+        unsafe {
+            let _ = crate::sys::close(second[1]);
+            server.poll_client(1);
+        }
+        assert_eq!(server.active_clients(), 0);
+    }
+
+    #[test]
+    fn malformed_frame_closes_only_the_offending_client() {
+        let bad = socket_pair();
+        let good = socket_pair();
+        let mut server = ZdsIpcServer::new();
+        register_test_client(&mut server, 0, bad[0], 51, 31);
+        register_test_client(&mut server, 1, good[0], 52, 32);
+        let mut malformed = hello_frame(303);
+        malformed[0] = b'X';
+        assert_eq!(unsafe { crate::sys::write(bad[1], malformed.as_ptr(), malformed.len()) }, RESPONSE_LEN as isize);
+
+        unsafe { server.poll_client(0); }
+        assert_eq!(server.protocol_errors(), 1);
+        assert_eq!(server.active_clients(), 1);
+        assert_eq!(server.sessions.lookup_client(31), None);
+        assert!(server.sessions.lookup_client(32).is_some());
+
+        unsafe {
+            let _ = crate::sys::close(bad[1]);
+            let _ = crate::sys::close(good[1]);
+            server.poll_client(1);
+        }
+        assert_eq!(server.active_clients(), 0);
+    }
+
 }
