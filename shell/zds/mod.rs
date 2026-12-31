@@ -746,6 +746,14 @@ impl ZdsServer {
         discarded
     }
 
+    pub const fn dropped_events(&self) -> u32 {
+        self.events.dropped()
+    }
+
+    pub const fn coalesced_events(&self) -> u32 {
+        self.events.coalesced()
+    }
+
     pub const fn pending_events(&self) -> usize {
         self.events.len()
     }
