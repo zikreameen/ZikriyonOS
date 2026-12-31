@@ -34,7 +34,7 @@ The endpoint currently accepts HELLO only. Surface create/update/destroy, focus,
 - Listener and accepted descriptors are non-blocking and close-on-exec.
 - SO_PEERCRED is read immediately after accept4, before any request is decoded.
 - The session registry has seven fixed slots. Duplicate PID/client identities and stale generations are rejected.
-- The live server dispatches HELLO plus surface create/update/destroy, focus, and bounded pixel-write requests. EVENT_READ remains unsupported pending event serialization and delivery.
+- The live server dispatches HELLO, surface create/update/destroy, focus, bounded pixel writes, and capability-checked per-client EVENT_READ.
 - A fixed-capacity ZDS capability registry now binds logical surface IDs and compositor slots to authenticated client/app/process generations. Grants support least-privilege create/update/destroy/focus/event-read operations and generation-scoped revocation. Disconnect cleanup extracts only grants for the retired client/process generation, unregisters their logical ZDS surfaces, releases the exact generation-tagged ZDM app-slot lease, zeroing and hiding its buffer before that slot can be reused. Capability grants now retain the allocator generation as well as their own grant generation. The registry is still not wired into live surface IPC dispatch.
 
 Do not enable surface/event dispatch until the following are implemented and tested:
@@ -67,7 +67,7 @@ Defined request opcodes:
 - EVENT_READ
 - RESPONSE
 
-The live endpoint dispatches HELLO, surface create/update/destroy, focus requests, and bounded pixel writes through the authenticated bridge. EVENT_READ remains unsupported until event serialization and delivery are complete.
+The live endpoint dispatches HELLO, surface create/update/destroy, focus requests, bounded pixel writes, and EVENT_READ through the authenticated bridge. Event responses contain a status, a count, and up to nine fixed-size 24-byte event records.
 
 ## Implementation sequence
 
@@ -126,5 +126,15 @@ AF_UNIX dispatcher now invokes it for SURFACE_CREATE, SURFACE_UPDATE,
 SURFACE_DESTROY, FOCUS_REQUEST, and SURFACE_PIXELS after HELLO. Create responses
 return a server-generated opaque surface handle. Host tests exercise bridge
 ownership, stale-lease reuse, slot exhaustion, focus, pixel writes, and per-client
-teardown; transport tests verify handle-bearing responses. EVENT_READ remains
-explicitly unsupported until bounded event serialization and delivery land.
+teardown; transport tests verify handle-bearing responses. EVENT_READ is now supported with a bounded per-client response batch; the client
+receives at most nine fixed-size event records per request.
+
+
+## Response payloads
+
+Every response begins with a 16-bit status code. A successful SURFACE_CREATE
+response appends a 32-bit server-generated opaque surface handle. EVENT_READ
+responses append a 16-bit event count followed by up to nine 24-byte records:
+kind (1), display ID (1), code (2), value (4), x (4), y (4), sequence (4),
+and surface ID (4). All multi-byte fields are little-endian. Clients can use
+the protocol response decoders to validate handle and event-batch lengths.
