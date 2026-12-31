@@ -101,6 +101,7 @@ pub const SYS_SETSOCKOPT: usize = 54;
 pub const SYS_FORK: usize = 57;
 pub const SYS_EXECVE: usize = 59;
 pub const SYS_WAIT4: usize = 61;
+pub const SYS_KILL: usize = 62;
 pub const SYS_ACCEPT4: usize = 288;
 pub const SYS_CHMOD: usize = 90;
 pub const SYS_PWRITE64: usize = 18;
@@ -264,6 +265,11 @@ pub unsafe fn execve(path: *const u8, argv: *const *const u8, envp: *const *cons
 /// wait4(2). Use options=1 (WNOHANG) for a non-blocking reap.
 pub unsafe fn wait4(pid: isize, status: *mut i32, options: i32) -> isize {
     syscall4(SYS_WAIT4, pid as usize, status as usize, options as isize as usize, 0)
+}
+
+/// kill(2): signal a child whose exec/registry setup must be rolled back.
+pub unsafe fn kill(pid: isize, signal: i32) -> isize {
+    syscall2(SYS_KILL, pid as usize, signal as isize as usize)
 }
 
 pub unsafe fn socket(domain: i32, ty: i32, proto: i32) -> isize {
