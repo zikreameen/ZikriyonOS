@@ -644,7 +644,7 @@ impl ZdsServer {
         false
     }
 
-    pub fn route_pointer(&mut self, x: u32, y: u32, button: u16, pressed: bool) -> bool {
+    pub fn hit_test(&self, x: u32, y: u32) -> Option<ZdsSurface> {
         let mut target: Option<ZdsSurface> = None;
         for surface in self.surfaces.iter() {
             if surface.contains(x, y)
@@ -653,7 +653,11 @@ impl ZdsServer {
                 target = Some(*surface);
             }
         }
-        let Some(surface) = target else {
+        target
+    }
+
+    pub fn route_pointer(&mut self, x: u32, y: u32, button: u16, pressed: bool) -> bool {
+        let Some(surface) = self.hit_test(x, y) else {
             return false;
         };
         if pressed {
