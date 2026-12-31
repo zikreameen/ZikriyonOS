@@ -111,7 +111,7 @@ impl ZdsCapabilityRegistry {
         if surface_id == 0 {
             return Err(ZdsCapabilityError::InvalidSurface);
         }
-        if wm_slot >= MAX_ZDS_SURFACES {
+        if wm_slot < super::MAX_ZDS_WM_SURFACES || wm_slot >= MAX_ZDS_SURFACES {
             return Err(ZdsCapabilityError::InvalidSlot);
         }
         if capabilities == 0 || capabilities & !CAP_ALL != 0 {
@@ -125,8 +125,8 @@ impl ZdsCapabilityRegistry {
         }
         let index = self.grants.iter().position(|g| !g.is_valid())
             .ok_or(ZdsCapabilityError::RegistryFull)?;
-        // Only seven grants can be live, so a bounded scan always finds a
-        // nonzero generation unless the registry invariants have been corrupted.
+        // The fixed registry is small; a bounded scan avoids reusing any live
+        // generation, including when the counter wraps.
         let mut generation = self.next_generation;
         let mut attempts = 0usize;
         loop {
