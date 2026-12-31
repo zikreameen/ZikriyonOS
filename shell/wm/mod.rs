@@ -217,6 +217,9 @@ static mut FOCUS: usize = 0;
 static mut KFD: isize = -1;
 static mut MFD: isize = -1;
 static mut TFD: isize = -1;
+static mut KGEN: u32 = 0;
+static mut MGEN: u32 = 0;
+static mut TGEN: u32 = 0;
 static mut T_MINX: i32 = 0;
 static mut T_MAXX: i32 = 1;
 static mut T_MINY: i32 = 0;
@@ -2853,6 +2856,9 @@ pub fn gui_run() {
         let _ = crate::zds::ZDS.sync_input_device(
             2, crate::zds::ZdsInputDeviceKind::Touch, TFD >= 0,
         );
+        KGEN = crate::zds::ZDS.input_device(0).map(|device| device.generation).unwrap_or(0);
+        MGEN = crate::zds::ZDS.input_device(1).map(|device| device.generation).unwrap_or(0);
+        TGEN = crate::zds::ZDS.input_device(2).map(|device| device.generation).unwrap_or(0);
         FOCUS = 0;
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
@@ -2965,7 +2971,7 @@ pub fn gui_run() {
                     let system_shortcut = code == 59 || code == 61 || code == 64
                         || code == 65 || code == 88 || (ALT_DOWN && code == 15);
                     if etype == 1 && !overlay_focused && !system_shortcut {
-                        let _ = crate::zds::ZDS.route_key(code, value != 0);
+                        let _ = crate::zds::ZDS.route_key_from_device(0, KGEN, code, value != 0);
                     }
                     let app_focused = crate::zds::ZDS.focused_surface_slot()
                         .map(|slot| slot >= crate::zds::MAX_ZDS_WM_SURFACES)
@@ -3457,6 +3463,8 @@ pub fn gui_run() {
             if m_ready || t_ready {
                 loop {
                     let src = if m_ready { MFD } else { TFD };
+                    let pointer_device_id = if m_ready { 1 } else { 2 };
+                    let pointer_generation = if m_ready { MGEN } else { TGEN };
                     let n = read(src, ev.as_mut_ptr(), 24);
                     if n < 24 {
                         break;
@@ -3473,7 +3481,7 @@ pub fn gui_run() {
                             let y = (value - T_MINY) as i64 * (FB_H as i64 - 1) / (T_MAXY - T_MINY) as i64;
                             CUR_Y = if y < 0 { 0 } else if y as u32 >= FB_H { FB_H - 1 } else { y as u32 };
                             if !wm_pointer_captures(CUR_X, CUR_Y) {
-                                let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, 0, false);
+                                let _ = crate::zds::ZDS.route_pointer_from_device(pointer_device_id, pointer_generation, CUR_X, CUR_Y, 0, false);
                             }
                         }
                         draw_all();
@@ -3544,7 +3552,7 @@ pub fn gui_run() {
                                     .unwrap_or(false),
                         };
                         if !pointer_captured {
-                            let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, code, value != 0);
+                            let _ = crate::zds::ZDS.route_pointer_from_device(pointer_device_id, pointer_generation, CUR_X, CUR_Y, code, value != 0);
                             if value != 0 {
                                 let _ = crate::zds::ipc::SERVER.sync_focus_to_zdm();
                             }
