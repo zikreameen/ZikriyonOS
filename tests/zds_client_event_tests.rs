@@ -114,8 +114,8 @@ fn event_queue_coalesces_motion_and_evicts_motion_before_critical_events() {
 
     let key = |code: u16| zds::ZdsEvent {
         kind: zds::ZdsEventKind::Key,
-        client_id: 1,
-        surface_id: 10,
+        client_id: code as u32 + 10,
+        surface_id: code as u32 + 110,
         display_id: 0,
         code,
         value: 1,
