@@ -9,6 +9,7 @@ use crate::compositor::Rect;
 pub const MAX_ZDS_DISPLAYS: usize = 2;
 pub const MAX_ZDS_SURFACES: usize = 7;
 pub const MAX_ZDS_EVENTS: usize = 32;
+pub const MAX_ZDS_INPUT_DEVICES: usize = 3;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -26,6 +27,31 @@ impl ZdsPixelFormat {
             Self::Rgb565 => 16,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ZdsInputDeviceKind {
+    Keyboard = 0,
+    Pointer = 1,
+    Touch = 2,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ZdsInputDevice {
+    pub id: u8,
+    pub kind: ZdsInputDeviceKind,
+    pub connected: bool,
+    pub generation: u32,
+}
+
+impl ZdsInputDevice {
+    pub const EMPTY: Self = Self {
+        id: 0,
+        kind: ZdsInputDeviceKind::Keyboard,
+        connected: false,
+        generation: 0,
+    };
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -107,6 +133,8 @@ pub enum ZdsEventKind {
     Key = 7,
     PointerMove = 8,
     PointerButton = 9,
+    InputDeviceConnected = 10,
+    InputDeviceDisconnected = 11,
 }
 
 #[derive(Clone, Copy)]
@@ -235,6 +263,7 @@ impl ZdsEventQueue {
 
 pub struct ZdsServer {
     displays: [ZdsDisplay; MAX_ZDS_DISPLAYS],
+    input_devices: [ZdsInputDevice; MAX_ZDS_INPUT_DEVICES],
     surfaces: [ZdsSurface; MAX_ZDS_SURFACES],
     events: ZdsEventQueue,
     focused_surface: u32,
@@ -246,6 +275,7 @@ impl ZdsServer {
     pub const fn new() -> Self {
         Self {
             displays: [ZdsDisplay::EMPTY; MAX_ZDS_DISPLAYS],
+            input_devices: [ZdsInputDevice::EMPTY; MAX_ZDS_INPUT_DEVICES],
             surfaces: [ZdsSurface::EMPTY; MAX_ZDS_SURFACES],
             events: ZdsEventQueue::new(),
             focused_surface: 0,
@@ -340,6 +370,42 @@ impl ZdsServer {
             ZdsEventKind::DisplayConnected
         };
         self.emit(kind, 0, 0, id, 0, 0, width as i32, height as i32)
+    }
+
+    pub fn sync_input_device(
+        &mut self,
+        id: u8,
+        kind: ZdsInputDeviceKind,
+        connected: bool,
+    ) -> bool {
+        if id as usize >= MAX_ZDS_INPUT_DEVICES {
+            return false;
+        }
+        let slot = id as usize;
+        let previous = self.input_devices[slot];
+        if previous.connected && previous.kind != kind {
+            return false;
+        }
+        if previous.connected == connected && (!connected || previous.kind == kind) {
+            return true;
+        }
+        let generation = self.next_generation();
+        self.input_devices[slot] = ZdsInputDevice {
+            id,
+            kind,
+            connected,
+            generation,
+        };
+        let event_kind = if connected {
+            ZdsEventKind::InputDeviceConnected
+        } else {
+            ZdsEventKind::InputDeviceDisconnected
+        };
+        self.emit(event_kind, 0, 0, 0, id as u16, kind as i32, 0, 0)
+    }
+
+    pub fn input_device(&self, id: usize) -> Option<&ZdsInputDevice> {
+        self.input_devices.get(id).filter(|device| device.connected)
     }
 
     pub fn disconnect_display(&mut self, id: u8) -> bool {
