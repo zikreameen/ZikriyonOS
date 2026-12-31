@@ -17,6 +17,7 @@ pub const MAX_ZDS_DISPLAYS: usize = 2;
 pub const MAX_ZDS_WM_SURFACES: usize = 7;
 pub const MAX_ZDS_SURFACES: usize = 14;
 pub const MAX_ZDS_EVENTS: usize = 32;
+pub const MAX_ZDS_EVENTS_PER_CLIENT: usize = 8;
 pub const MAX_ZDS_INPUT_DEVICES: usize = 3;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -208,6 +209,43 @@ impl ZdsEventQueue {
                     return true;
                 }
                 offset += 1;
+            }
+        }
+
+        // Bound one client's share of the global queue so a noisy app
+        // cannot consume every event slot before other clients are serviced.
+        let mut client_count = 0usize;
+        let mut client_motion_offset = None;
+        let mut offset = 0usize;
+        while offset < self.len {
+            let index = (self.head + offset) % MAX_ZDS_EVENTS;
+            let pending = self.entries[index];
+            if pending.client_id == event.client_id {
+                client_count += 1;
+                if client_motion_offset.is_none() && pending.kind == ZdsEventKind::PointerMove {
+                    client_motion_offset = Some(offset);
+                }
+            }
+            offset += 1;
+        }
+        if client_count >= MAX_ZDS_EVENTS_PER_CLIENT {
+            if event.kind != ZdsEventKind::PointerMove {
+                if let Some(remove_offset) = client_motion_offset {
+                    let mut shift = remove_offset;
+                    while shift + 1 < self.len {
+                        let dst = (self.head + shift) % MAX_ZDS_EVENTS;
+                        let src = (self.head + shift + 1) % MAX_ZDS_EVENTS;
+                        self.entries[dst] = self.entries[src];
+                        shift += 1;
+                    }
+                    self.len -= 1;
+                } else {
+                    self.dropped = self.dropped.saturating_add(1);
+                    return false;
+                }
+            } else {
+                self.dropped = self.dropped.saturating_add(1);
+                return false;
             }
         }
 
