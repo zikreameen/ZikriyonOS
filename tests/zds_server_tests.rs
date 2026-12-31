@@ -246,3 +246,28 @@ fn zds_surface_registry_rejects_coordinate_overflow() {
         ZdsPixelFormat::Bgra32, true, false,
     ));
 }
+
+
+#[test]
+fn pointer_routing_can_target_app_surfaces_in_expanded_registry() {
+    let mut server = ZdsServer::new();
+    assert!(server.sync_surface(
+        10, 1010, zds::MAX_ZDS_WM_SURFACES,
+        Rect::new(20, 20, 100, 100), 7,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+    assert!(server.sync_surface(
+        20, 2020, zds::MAX_ZDS_SURFACES - 1,
+        Rect::new(40, 40, 100, 100), 13,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+    assert!(server.route_pointer(60, 60, 1, true));
+    assert_eq!(server.focused_surface(), 2020);
+    let mut target = None;
+    while let Some(event) = server.pop_event() {
+        if event.kind == ZdsEventKind::PointerButton {
+            target = Some((event.client_id, event.surface_id));
+        }
+    }
+    assert_eq!(target, Some((20, 2020)));
+}
