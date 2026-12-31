@@ -149,6 +149,7 @@ impl AudioCuePlayer {
     pub const fn coalesced(&self) -> u32 { self.coalesced }
     pub const fn dropped(&self) -> u32 { self.dropped }
     pub const fn backend_available(&self) -> bool { self.backend_state == 1 }
+    pub const fn is_idle(&self) -> bool { self.queue_len == 0 && self.data_len == 0 }
 
     fn disable_backend(&mut self) {
         if self.device_fd >= 0 {
@@ -265,6 +266,22 @@ pub fn trigger(cue: AudioCue, now_ms: u64) -> bool {
 
 pub unsafe fn pump() {
     AUDIO.pump();
+}
+
+/// Power transitions may drain one short cue before invoking reboot/poweroff.
+/// Normal UI events never call this bounded wait path.
+pub fn play_transition(cue: AudioCue, max_wait_ms: u64) {
+    let start = unsafe { sys::mono_ms() };
+    let _ = trigger(cue, start);
+    loop {
+        unsafe {
+            AUDIO.pump();
+            if AUDIO.is_idle() || sys::mono_ms().saturating_sub(start) >= max_wait_ms {
+                break;
+            }
+            sys::sleep_ms(4);
+        }
+    }
 }
 
 #[cfg(test)]
