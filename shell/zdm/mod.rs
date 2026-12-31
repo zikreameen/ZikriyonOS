@@ -264,15 +264,17 @@ impl ZdmManager {
                 return false;
             }
             let surface = &mut self.surfaces[slot];
-            surface.origin_x = surface.bounds.x.saturating_sub(SHADOW_PAD);
-            surface.origin_y = surface.bounds.y.saturating_sub(SHADOW_PAD);
+            // App buffers are tightly packed to their logical geometry; only
+            // legacy WM surfaces carry compositor-owned shadow padding.
+            surface.origin_x = surface.bounds.x;
+            surface.origin_y = surface.bounds.y;
         }
         true
     }
 
     unsafe fn ensure_buffer(&mut self, slot: usize) -> bool {
         let surface = &mut self.surfaces[slot];
-        let pad = SHADOW_PAD;
+        let pad = if slot >= ZDM_APP_SURFACE_START { 0 } else { SHADOW_PAD };
         let width = surface.bounds.width.saturating_add(pad.saturating_mul(2));
         let height = surface.bounds.height.saturating_add(pad.saturating_mul(2));
         let Some(stride) = (width as usize).checked_mul(SURFACE_BYTES_PER_PIXEL) else {
