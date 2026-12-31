@@ -329,6 +329,7 @@ mod tests {
         }
         assert_eq!(player.pending(), AUDIO_QUEUE_CAPACITY);
         assert!(!player.trigger(AudioCue::OpenOs, 3000));
-        assert_eq!(player.dropped(), 1);
+        assert_eq!(player.dropped(), 0);
+        assert_eq!(player.coalesced(), 1);
     }
 }
