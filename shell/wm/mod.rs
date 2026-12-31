@@ -601,12 +601,21 @@ unsafe fn draw_dock() {
     draw_status_chip(tray_x + 228, chip_y, 136, clock_label);
 }
 
+unsafe fn draw_compact_text(x: u32, y: u32, label: &str, scale: u32, color: Rgb) {
+    // The 8x8 bitmap cells include side-bearing pixels; a 7px advance at 1x
+    // removes the artificial tracking without changing the shared font table.
+    let mut cx = x;
+    for &ch in label.as_bytes() {
+        fb_char(cx, y, ch, scale, color.0, color.1, color.2);
+        cx += 7 * scale;
+    }
+}
+
 unsafe fn draw_status_chip(x: u32, y: u32, w: u32, label: &str) {
-    let t = theme();
     fb_rect(x, y, w, 30, 15, 23, 42);
     draw_outline(x, y, w, 30, (51, 65, 85));
-    let text_w = label.len() as u32 * 8;
-    fb_text(x + (w.saturating_sub(text_w)) / 2, y + 11, label, 1, 255, 255, 255);
+    let text_w = label.len() as u32 * 7;
+    draw_compact_text(x + (w.saturating_sub(text_w)) / 2, y + 11, label, 1, (255, 255, 255));
 }
 
 /// Zinkyte browser (GUI panel, F7): address/search input + result text.
@@ -1889,8 +1898,8 @@ unsafe fn draw_desktop() {
         while k < names.len() {
             let (ix, iy) = positions[k];
             draw_icon_tile(ix, iy, t.icon_colors[k], glyphs[k]);
-            let label_w = names[k].len() as u32 * 16;
-            fb_text(ix + t.icon_size / 2 - label_w / 2, iy + t.icon_size + 9, names[k], 2, 15, 23, 42);
+            let label_w = names[k].len() as u32 * 14;
+            draw_compact_text(ix + t.icon_size / 2 - label_w / 2, iy + t.icon_size + 9, names[k], 2, (15, 23, 42));
             k += 1;
         }
     }
