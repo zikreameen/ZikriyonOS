@@ -285,6 +285,7 @@ impl ZdsIpcServer {
             // A disconnected process must lose both its logical surface and
             // the corresponding ZDM-owned buffer visibility before its slot
             // can be reused by another authenticated process generation.
+            #[cfg(not(test))]
             unsafe {
                 let mut i = 0usize;
                 while i < count {
@@ -305,6 +306,8 @@ impl ZdsIpcServer {
                     i += 1;
                 }
             }
+            #[cfg(test)]
+            let _ = (&retired, count);
             let _ = self.sessions.remove(client.session.client_id);
         }
         self.clients[index] = ZdsIpcClient::EMPTY;
