@@ -59,6 +59,16 @@ fn framebuffer_mode_validation_accepts_supported_formats_and_stride_padding() {
 }
 
 #[test]
+fn framebuffer_pixel_layout_validation_matches_supported_formats() {
+    assert!(fb::fbdev_layout_supported(16, 11, 5, 0, 5, 6, 0, 0, 5, 0));
+    assert!(fb::fbdev_layout_supported(24, 16, 8, 0, 8, 8, 0, 0, 8, 0));
+    assert!(fb::fbdev_layout_supported(32, 16, 8, 0, 8, 8, 0, 0, 8, 0));
+    assert!(!fb::fbdev_layout_supported(32, 0, 8, 0, 8, 8, 0, 16, 8, 0));
+    assert!(!fb::fbdev_layout_supported(32, 16, 8, 1, 8, 8, 0, 0, 8, 0));
+    assert!(!fb::fbdev_layout_supported(8, 0, 8, 0, 0, 0, 0, 0, 0, 0));
+}
+
+#[test]
 fn framebuffer_mode_validation_rejects_unsupported_or_unsafe_modes() {
     assert_eq!(fb::validated_fb_stride(0, 600, 32, 0, 1_000_000), None);
     assert_eq!(fb::validated_fb_stride(800, 0, 32, 0, 1_000_000), None);
