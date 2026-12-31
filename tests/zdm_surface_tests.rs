@@ -4,7 +4,7 @@ mod compositor;
 mod sys {
     pub const O_RDWR: usize = 2;
     use core::sync::atomic::{AtomicUsize, Ordering};
-    static mut TEST_BUFFER: [u8; 1_048_576] = [0; 1_048_576];
+    static mut TEST_BUFFER: [u8; 16_777_216] = [0; 16_777_216];
     static NEXT_OFFSET: AtomicUsize = AtomicUsize::new(0);
 
     pub unsafe fn mmap(
@@ -17,7 +17,7 @@ mod sys {
     ) -> isize {
         let aligned = len.saturating_add(4095) & !4095;
         let offset = NEXT_OFFSET.fetch_add(aligned.max(4096), Ordering::Relaxed);
-        if offset.checked_add(len).map(|end| end > 1_048_576).unwrap_or(true) {
+        if offset.checked_add(len).map(|end| end > 16_777_216).unwrap_or(true) {
             return -12;
         }
         core::ptr::addr_of_mut!(TEST_BUFFER).cast::<u8>().add(offset) as isize
