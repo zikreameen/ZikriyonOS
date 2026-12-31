@@ -1,8 +1,8 @@
-//! Kernel-authenticated ZDS peer identity helpers.
+//! Kernel-authenticated ZDS AF_UNIX transport and request dispatcher.
 //!
-//! These helpers deliberately do not create or expose a socket endpoint. They
-//! establish the SO_PEERCRED-to-managed-child trust boundary that a future server
-//! must call immediately after accept4 and before decoding any client request.
+//! The listener accepts only PID 1-managed root-owned peers after SO_PEERCRED
+//! verification. Surface requests are dispatched through the lease-backed bridge;
+//! wire identities and compositor slots are always server-derived.
 
 use crate::process::ProcessRegistry;
 use crate::sys;
@@ -629,7 +629,7 @@ impl ZdsIpcServer {
     }
 
     /// Accept authenticated local clients and dispatch lease-backed surface
-    /// operations without blocking the window manager. Event-read remains gated.
+    /// operations and bounded per-client event reads without blocking the WM.
     pub unsafe fn poll(&mut self, registry: &ProcessRegistry) {
         self.accept_ready(registry);
         let mut index = 0usize;
