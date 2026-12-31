@@ -56,7 +56,6 @@ struct Theme {
     close_glyph: Rgb,
     progress_track: Rgb,
     ribbon_tints: [Rgb; 3],
-    arc_line: Rgb,
     icon_rim: Rgb,
     icon_shadow: Rgb,
     title_top: Rgb,
@@ -106,7 +105,6 @@ const PAPER_GLASS: Theme = Theme {
     close_glyph: (153, 27, 27),
     progress_track: (226, 232, 240),
     ribbon_tints: [(255, 255, 255), (199, 220, 242), (255, 255, 255)],
-    arc_line: (190, 207, 225),
     icon_rim: (148, 163, 184),
     icon_shadow: (203, 213, 225),
     title_top: (249, 252, 255),
@@ -160,7 +158,6 @@ const NOOR_DARK: Theme = Theme {
     close_glyph: (255, 150, 170),
     progress_track: (30, 28, 58),
     ribbon_tints: [(255, 255, 255), (199, 220, 242), (255, 255, 255)],
-    arc_line: (190, 207, 225),
     icon_rim: (100, 92, 132),
     icon_shadow: (12, 10, 28),
     title_top: (42, 34, 84),
@@ -1808,8 +1805,6 @@ fn paper_wallpaper_pixel(x: u32, y: u32, width: u32, height: u32, wallpaper: Wal
     }
 
     let mut color = base;
-    let width64 = width as u64;
-    let x64 = x as u64;
     // Broad, low-contrast sky glow: a smooth falloff avoids the old concentric
     // ring outlines and horizontal ribbon bands that looked harsh on VMs.
     let center_x = (width * 76 / 100) as i64;
