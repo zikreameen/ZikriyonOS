@@ -180,3 +180,31 @@ fn critical_events_evict_stale_pointer_motion_before_overflow() {
     while let Some(event) = queue.pop() { last = event; }
     assert_eq!(last.kind, ZdsEventKind::PointerButton);
 }
+
+#[test]
+fn input_device_registry_tracks_keyboard_pointer_and_touch_lifecycle() {
+    use zds::ZdsInputDeviceKind;
+    let mut server = ZdsServer::new();
+    assert!(server.sync_input_device(0, ZdsInputDeviceKind::Keyboard, true));
+    assert!(server.sync_input_device(1, ZdsInputDeviceKind::Pointer, true));
+    assert!(server.sync_input_device(2, ZdsInputDeviceKind::Touch, true));
+    assert!(server.input_device(0).is_some());
+    assert!(server.input_device(1).is_some());
+    assert!(server.input_device(2).is_some());
+    assert!(!server.sync_input_device(0, ZdsInputDeviceKind::Pointer, true));
+    assert!(server.sync_input_device(1, ZdsInputDeviceKind::Pointer, false));
+    assert!(server.input_device(1).is_none());
+    assert!(!server.sync_input_device(zds::MAX_ZDS_INPUT_DEVICES as u8, ZdsInputDeviceKind::Touch, true));
+
+    let mut connected = 0usize;
+    let mut disconnected = 0usize;
+    while let Some(event) = server.pop_event() {
+        match event.kind {
+            ZdsEventKind::InputDeviceConnected => connected += 1,
+            ZdsEventKind::InputDeviceDisconnected => disconnected += 1,
+            _ => {}
+        }
+    }
+    assert_eq!(connected, 3);
+    assert_eq!(disconnected, 1);
+}
