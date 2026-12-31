@@ -200,6 +200,17 @@ jobs:
           rustc --edition=2021 --test tests/process_manager_tests.rs -o /tmp/zikriyon-process-tests
           /tmp/zikriyon-process-tests
 
+  zds-peer-auth-tests:
+    name: ZDS SO_PEERCRED process authentication tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test kernel peer credential binding to managed child records
+        run: |
+          rustc --edition=2021 --test tests/zds_peer_auth_tests.rs -o /tmp/zikriyon-zds-peer-auth-tests
+          /tmp/zikriyon-zds-peer-auth-tests
+
   zds-protocol-tests:
     name: ZDS v1 wire protocol tests
     runs-on: ubuntu-latest
