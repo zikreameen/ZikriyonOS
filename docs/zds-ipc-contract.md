@@ -119,6 +119,11 @@ Both ZDM and ZDS reject overflowing surface coordinates; ZDM also rejects
 visible app surfaces whose origin is outside the display while allowing safe
 right/bottom edge clipping. Pointer routing tests cover the expanded app range.
 
-The capability registry is not yet connected to live create/update/destroy
-requests. Surface dispatch, focus/event-read transport, and the client-side
-pixel protocol are not yet enabled. The IPC endpoint remains HELLO-only.
+The new `ZdsAppSurfaceBridge` now connects authenticated server-side identity,
+opaque surface IDs, app-only ZDM leases, ZDS logical surfaces, capability checks,
+bounded pixel writes, focus, update, destroy, and disconnect cleanup. Host tests
+exercise ownership, stale-lease reuse, slot exhaustion, focus, pixel writes, and
+per-client teardown. The bridge is not yet invoked by the live socket request
+dispatcher: clients still receive HELLO-only responses. The pixel-write opcode
+and bounded payload codec are defined and tested, but live IPC pixel dispatch
+and event serialization remain disabled.
