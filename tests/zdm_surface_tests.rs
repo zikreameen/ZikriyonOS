@@ -407,3 +407,52 @@ fn zdm_app_surface_rejects_overflowing_and_out_of_screen_origins() {
         lease, "partially-clipped", Rect::new(90, 90, 10, 10), 7, false, true,
     ));
 }
+
+#[test]
+fn dirty_region_coalescing_never_loses_pixels_from_requested_damage() {
+    let mut damage = DirtyRects::new();
+    let mut expected = [false; 64 * 48];
+    let screen_width = 64u32;
+    let screen_height = 48u32;
+
+    // Deterministic varied rectangles exercise clipping, overlap, touching and
+    // transitive coalescing without relying on timing or random test seeds.
+    for index in 0..24u32 {
+        let x = (index.wrapping_mul(17).wrapping_add(5)) % 76;
+        let y = (index.wrapping_mul(11).wrapping_add(3)) % 58;
+        let width = 3 + (index.wrapping_mul(7) % 19);
+        let height = 2 + (index.wrapping_mul(13) % 15);
+        let rect = Rect::new(x, y, width, height);
+        let expanded = rect.with_shadow_pad(SHADOW_PAD).clipped(screen_width, screen_height);
+        for py in expanded.y..expanded.y + expanded.height {
+            for px in expanded.x..expanded.x + expanded.width {
+                expected[(py * screen_width + px) as usize] = true;
+            }
+        }
+        damage.add(rect, screen_width, screen_height);
+    }
+
+    if damage.needs_full_redraw() {
+        return; // Full-screen fallback safely covers every requested pixel.
+    }
+
+    for (index, required) in expected.iter().enumerate() {
+        if !required { continue; }
+        let x = index as u32 % screen_width;
+        let y = index as u32 / screen_width;
+        let covered = (0..damage.len()).any(|region_index| {
+            let region = damage.get(region_index).unwrap();
+            x >= region.x && y >= region.y
+                && x < region.x + region.width
+                && y < region.y + region.height
+        });
+        assert!(covered, "damage pixel ({x}, {y}) was dropped");
+    }
+
+    for region_index in 0..damage.len() {
+        let region = damage.get(region_index).unwrap();
+        assert!(region.x + region.width <= screen_width);
+        assert!(region.y + region.height <= screen_height);
+    }
+}
+
