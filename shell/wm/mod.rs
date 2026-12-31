@@ -2223,16 +2223,25 @@ unsafe fn sync_zdm_surfaces() {
     let manager = &mut crate::zdm::ZDM;
     manager.set_screen_size(FB_W, FB_H);
 
-    let display_format = match FB_BPP {
-        32 => Some(crate::zds::ZdsPixelFormat::Bgra32),
-        24 => Some(crate::zds::ZdsPixelFormat::Bgr24),
-        16 => Some(crate::zds::ZdsPixelFormat::Rgb565),
-        _ => None,
-    };
-    if let Some(format) = display_format {
-        let _ = crate::zds::ZDS.sync_display(
-            0, FB_W, FB_H, FB_STRIDE, FB_BPP, format, true,
-        );
+    let backend = crate::display::FbdevBackend::new(FB_W, FB_H, FB_STRIDE, FB_BPP);
+    let mut outputs = [crate::display::DisplayOutput::EMPTY; 1];
+    let output_count = crate::display::DisplayOutputBackend::enumerate(&backend, &mut outputs);
+    let mut output_index = 0usize;
+    while output_index < output_count {
+        let output = outputs[output_index];
+        let display_format = match output.bits_per_pixel {
+            32 => Some(crate::zds::ZdsPixelFormat::Bgra32),
+            24 => Some(crate::zds::ZdsPixelFormat::Bgr24),
+            16 => Some(crate::zds::ZdsPixelFormat::Rgb565),
+            _ => None,
+        };
+        if let Some(format) = display_format {
+            let _ = crate::zds::ZDS.sync_display(
+                output.id, output.width, output.height, output.stride,
+                output.bits_per_pixel, format, true,
+            );
+        }
+        output_index += 1;
     }
 
     let focused_slot = crate::zds::ZDS.focused_surface_slot().unwrap_or(FOCUS);
