@@ -2184,6 +2184,14 @@ unsafe fn raise_window(idx: usize) {
     let _ = crate::zds::ipc::SERVER.sync_focus_to_zdm();
 }
 
+/// System overlays and the dock sit above all windows and therefore
+/// capture pointer input before it reaches ZDS app surfaces.
+unsafe fn wm_pointer_captures(x: u32, y: u32) -> bool {
+    let overlay = ZK || STORE || OV || INST || CAL || NOTIF || QS
+        || ABOUT || POWER || KEYS || VIEW || CTX || LAUNCHER;
+    overlay || y >= FB_H.saturating_sub(theme().dock_height)
+}
+
 /// Toggle maximise for window IDX (fills the area right of the rail).
 unsafe fn toggle_max(idx: usize) {
     if MAXED[idx] {
@@ -3427,7 +3435,11 @@ pub fn gui_run() {
                         } else if code == 1 {
                             let y = (value - T_MINY) as i64 * (FB_H as i64 - 1) / (T_MAXY - T_MINY) as i64;
                             CUR_Y = if y < 0 { 0 } else if y as u32 >= FB_H { FB_H - 1 } else { y as u32 };
+                            if !wm_pointer_captures(CUR_X, CUR_Y) {
+                                if !wm_pointer_captures(CUR_X, CUR_Y) {
                             let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, 0, false);
+                        }
+                            }
                         }
                         draw_all();
                         continue;
@@ -3484,10 +3496,18 @@ pub fn gui_run() {
                         }
                         draw_all();
                     } else if etype == 1 && code == 273 {
-                        let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, code, value != 0);
-                        if value != 0 {
-                            let _ = crate::zds::ipc::SERVER.sync_focus_to_zdm();
+                        let pointer_captured = wm_pointer_captures(CUR_X, CUR_Y);
+                        let app_hit = !pointer_captured
+                            && crate::zds::ZDS.hit_test(CUR_X, CUR_Y)
+                                .map(|surface| surface.wm_slot as usize >= crate::zds::MAX_ZDS_WM_SURFACES)
+                                .unwrap_or(false);
+                        if !pointer_captured {
+                            let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, code, value != 0);
+                            if value != 0 {
+                                let _ = crate::zds::ipc::SERVER.sync_focus_to_zdm();
+                            }
                         }
+                        if app_hit { continue; }
                         // right click: desktop context menu
                         if value == 1 && CUR_X >= 62 {
                             CTX = true;
@@ -3497,10 +3517,18 @@ pub fn gui_run() {
                             draw_all();
                         }
                     } else if etype == 1 && code == 272 {
-                        let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, code, value != 0);
-                        if value != 0 {
-                            let _ = crate::zds::ipc::SERVER.sync_focus_to_zdm();
+                        let pointer_captured = wm_pointer_captures(CUR_X, CUR_Y);
+                        let app_hit = !pointer_captured
+                            && crate::zds::ZDS.hit_test(CUR_X, CUR_Y)
+                                .map(|surface| surface.wm_slot as usize >= crate::zds::MAX_ZDS_WM_SURFACES)
+                                .unwrap_or(false);
+                        if !pointer_captured {
+                            let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, code, value != 0);
+                            if value != 0 {
+                                let _ = crate::zds::ipc::SERVER.sync_focus_to_zdm();
+                            }
                         }
+                        if app_hit { continue; }
                         if value == 1 && CTX {
                             // click inside the context menu chooses the item
                             if CUR_X >= CTX_X && CUR_X < CTX_X + 170 && CUR_Y >= CTX_Y + 12 && CUR_Y < CTX_Y + 12 + 84 {
