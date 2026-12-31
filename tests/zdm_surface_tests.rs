@@ -76,7 +76,7 @@ fn framebuffer_mode_validation_rejects_unsupported_or_unsafe_modes() {
     assert_eq!(fb::validated_fb_stride(800, 600, 32, 1000, 1_000_000), None);
     assert_eq!(fb::validated_fb_stride(800, 600, 32, 0, 100), None);
     assert_eq!(fb::validated_fb_stride(u32::MAX, 600, 32, 0, usize::MAX), None);
-    assert_eq!(fb::validated_fb_stride(800, u32::MAX, 32, u32::MAX, usize::MAX), None);
+    assert_eq!(fb::validated_fb_stride(800, u32::MAX, 32, u32::MAX, u32::MAX as usize), None);
 }
 
 #[test]
