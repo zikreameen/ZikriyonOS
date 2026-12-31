@@ -321,6 +321,24 @@ impl ZdsIpcServer {
         self.clients[index] = ZdsIpcClient::EMPTY;
     }
 
+    /// Force-retire sessions owned by an exact PID/process-generation pair.
+    /// This closes inherited socket copies when a managed app exits, even if a
+    /// descendant accidentally kept the stream descriptor alive.
+    pub fn process_exited(&mut self, pid: i32, process_generation: u32) {
+        if pid <= 1 || process_generation == 0 { return; }
+        let mut index = 0usize;
+        while index < MAX_ZDS_IPC_CLIENTS {
+            let session = self.clients[index].session;
+            if self.clients[index].fd >= 0
+                && session.pid == pid
+                && session.process_generation == process_generation
+            {
+                self.disconnect(index);
+            }
+            index += 1;
+        }
+    }
+
     unsafe fn accept_ready(&mut self, registry: &ProcessRegistry) {
         if self.listener_fd < 0 { return; }
         loop {
@@ -805,6 +823,35 @@ mod transport_tests {
         unsafe {
             let _ = crate::sys::close(second[1]);
             server.poll_client(1);
+        }
+        assert_eq!(server.active_clients(), 0);
+    }
+
+    #[test]
+    fn process_exit_revokes_only_the_exact_generation_even_if_socket_is_open() {
+        let first = socket_pair();
+        let second = socket_pair();
+        let mut server = ZdsIpcServer::new();
+        register_test_client(&mut server, 0, first[0], 61, 41);
+        register_test_client(&mut server, 1, second[0], 62, 42);
+
+        server.process_exited(61, 41);
+        assert_eq!(server.active_clients(), 1);
+        assert_eq!(server.sessions.lookup_client(41), None);
+        assert!(server.sessions.lookup_client(42).is_some());
+        assert_eq!(unsafe { crate::sys::read(first[1], &mut [0u8; 1], 1) }, 0);
+
+        // PID reuse with a new generation must not be affected by an old exit.
+        register_test_client(&mut server, 0, first[1], 61, 43);
+        server.process_exited(61, 41);
+        assert_eq!(server.active_clients(), 2);
+        assert!(server.sessions.lookup_client(43).is_some());
+
+        unsafe {
+            let _ = crate::sys::close(first[1]);
+            let _ = crate::sys::close(second[1]);
+            server.disconnect(0);
+            server.disconnect(1);
         }
         assert_eq!(server.active_clients(), 0);
     }
