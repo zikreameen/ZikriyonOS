@@ -1810,11 +1810,6 @@ fn paper_wallpaper_pixel(x: u32, y: u32, width: u32, height: u32, wallpaper: Wal
     let mut color = base;
     let width64 = width as u64;
     let x64 = x as u64;
-    let arch = |base_y: u32, amplitude: u32| -> u32 {
-        let curve = 4 * x64 * (width64.saturating_sub(x64)) * amplitude as u64
-            / width64.saturating_mul(width64).max(1);
-        base_y.saturating_add(curve.min(u32::MAX as u64) as u32)
-    };
     // Broad, low-contrast sky glow: a smooth falloff avoids the old concentric
     // ring outlines and horizontal ribbon bands that looked harsh on VMs.
     let center_x = (width * 76 / 100) as i64;
@@ -1826,7 +1821,7 @@ fn paper_wallpaper_pixel(x: u32, y: u32, width: u32, height: u32, wallpaper: Wal
     let radius_sq_limit = radius * radius;
     if radius_sq < radius_sq_limit {
         let falloff = ((radius_sq_limit - radius_sq) * 34 / radius_sq_limit) as u32;
-        color = blend_color(color, (194, 224, 250), falloff.min(34));
+        color = blend_color(color, t.ribbon_tints[1], falloff.min(34));
     }
     let lower_dx = x as i64 - (width as i64 * 18 / 100);
     let lower_dy = y as i64 - (height as i64 * 88 / 100);
@@ -1834,7 +1829,7 @@ fn paper_wallpaper_pixel(x: u32, y: u32, width: u32, height: u32, wallpaper: Wal
     let lower_limit = (width as i64 * 48 / 100).pow(2);
     if lower_radius_sq < lower_limit {
         let falloff = ((lower_limit - lower_radius_sq) * 12 / lower_limit) as u32;
-        color = blend_color(color, (255, 255, 255), falloff.min(12));
+        color = blend_color(color, t.ribbon_tints[0], falloff.min(12));
     }
     color
 }
@@ -1900,7 +1895,7 @@ unsafe fn draw_desktop() {
             let (ix, iy) = positions[k];
             draw_icon_tile(ix, iy, t.icon_colors[k], glyphs[k]);
             let label_w = names[k].len() as u32 * 16;
-            fb_text(ix + (t.icon_size.saturating_sub(label_w)) / 2, iy + t.icon_size + 9, names[k], 2, 15, 23, 42);
+            fb_text(ix + t.icon_size / 2 - label_w / 2, iy + t.icon_size + 9, names[k], 2, 15, 23, 42);
             k += 1;
         }
     }
