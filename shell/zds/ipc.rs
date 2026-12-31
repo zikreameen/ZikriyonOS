@@ -249,6 +249,11 @@ impl ZdsIpcServer {
         }
     }
 
+    #[cfg(not(test))]
+    pub unsafe fn sync_focus_to_zdm(&mut self) -> bool {
+        self.bridge.sync_focus(&mut crate::zdm::ZDM, &crate::zds::ZDS)
+    }
+
     pub const fn active_clients(&self) -> usize { self.sessions.len() }
     pub const fn rejected_peers(&self) -> u32 { self.rejected_peers }
     pub const fn protocol_errors(&self) -> u32 { self.protocol_errors }
