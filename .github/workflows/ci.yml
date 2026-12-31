@@ -208,6 +208,17 @@ jobs:
           rustc --edition=2021 -O tests/zdm_damage_bench.rs -o /tmp/zikriyon-zdm-damage-bench
           /tmp/zikriyon-zdm-damage-bench
 
+  display-backend-tests:
+    name: Display backend capability and enumeration tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run fixed-capacity display backend contract tests
+        run: |
+          rustc --edition=2021 --test tests/display_backend_tests.rs -o /tmp/zikriyon-display-backend-tests
+          /tmp/zikriyon-display-backend-tests
+
   compositor-tests:
     name: ZDM and dirty-region geometry tests
     runs-on: ubuntu-latest
