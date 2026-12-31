@@ -640,15 +640,42 @@ impl ZdsServer {
         target
     }
 
+    pub fn pointer_capture_slot(&self) -> Option<usize> {
+        if self.pointer_capture_surface == 0 {
+            return None;
+        }
+        self.surfaces.iter().find(|surface| {
+            surface.is_valid()
+                && surface.visible
+                && surface.surface_id == self.pointer_capture_surface
+        }).map(|surface| surface.wm_slot as usize)
+    }
+
     pub fn route_pointer(&mut self, x: u32, y: u32, button: u16, pressed: bool) -> bool {
-        let Some(surface) = self.hit_test(x, y) else {
+        let captured = self.pointer_capture_surface;
+        let target = if captured != 0 {
+            self.surfaces.iter().find(|surface| {
+                surface.is_valid() && surface.visible && surface.surface_id == captured
+            }).copied()
+        } else {
+            self.hit_test(x, y)
+        };
+        let Some(surface) = target else {
+            self.pointer_capture_surface = 0;
+            self.pointer_capture_button = 0;
             return false;
         };
-        if pressed {
+        if pressed && button != 0 {
+            self.pointer_capture_surface = surface.surface_id;
+            self.pointer_capture_button = button;
             let _ = self.set_focus(surface.surface_id);
             let _ = self.raise_surface(surface.surface_id);
         }
-        self.emit(
+        let release_capture = !pressed
+            && button != 0
+            && self.pointer_capture_surface == surface.surface_id
+            && self.pointer_capture_button == button;
+        let delivered = self.emit(
             if button == 0 { ZdsEventKind::PointerMove } else { ZdsEventKind::PointerButton },
             surface.client_id,
             surface.surface_id,
@@ -657,7 +684,12 @@ impl ZdsServer {
             pressed as i32,
             x as i32,
             y as i32,
-        )
+        );
+        if release_capture {
+            self.pointer_capture_surface = 0;
+            self.pointer_capture_button = 0;
+        }
+        delivered
     }
 
     pub fn pop_event(&mut self) -> Option<ZdsEvent> {
