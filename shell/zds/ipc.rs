@@ -115,6 +115,7 @@ pub enum ZdsPeerAuthError {
     InvalidCredentialLength,
     UntrustedCredentials,
     UnmanagedProcess,
+    WrongProcessRole,
 }
 
 /// Query credentials from the kernel. A peer cannot override these fields in a
@@ -147,6 +148,12 @@ pub fn authenticate_peer(
         return Err(ZdsPeerAuthError::UntrustedCredentials);
     }
     let record = registry.lookup(credentials.pid).ok_or(ZdsPeerAuthError::UnmanagedProcess)?;
+    // The physical input service is a privileged producer, not a surface-owning
+    // application. Keep it out of the ordinary app IPC endpoint until its dedicated
+    // producer transport and capability checks are active.
+    if record.app_id == crate::process::PROCESS_APP_ID_INPUT_SERVICE {
+        return Err(ZdsPeerAuthError::WrongProcessRole);
+    }
     Ok(ZdsAuthenticatedPeer {
         pid: credentials.pid,
         uid: credentials.uid,
