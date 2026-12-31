@@ -512,9 +512,11 @@ impl ZdsServer {
             return 0;
         }
         let mut delivered = 0usize;
-        for display in self.displays.iter().copied() {
-            if display.connected {
-                if self.emit(
+        let mut display_index = 0usize;
+        while display_index < MAX_ZDS_DISPLAYS {
+            let display = self.displays[display_index];
+            if display.connected
+                && self.emit(
                     ZdsEventKind::DisplayConnected,
                     client_id,
                     0,
@@ -523,14 +525,17 @@ impl ZdsServer {
                     0,
                     display.width as i32,
                     display.height as i32,
-                ) {
-                    delivered += 1;
-                }
+                )
+            {
+                delivered += 1;
             }
+            display_index += 1;
         }
-        for device in self.input_devices.iter().copied() {
-            if device.connected {
-                if self.emit(
+        let mut device_index = 0usize;
+        while device_index < MAX_ZDS_INPUT_DEVICES {
+            let device = self.input_devices[device_index];
+            if device.connected
+                && self.emit(
                     ZdsEventKind::InputDeviceConnected,
                     client_id,
                     0,
@@ -539,10 +544,11 @@ impl ZdsServer {
                     device.kind as i32,
                     0,
                     0,
-                ) {
-                    delivered += 1;
-                }
+                )
+            {
+                delivered += 1;
             }
+            device_index += 1;
         }
         delivered
     }
@@ -626,7 +632,7 @@ impl ZdsServer {
                 let _ = self.emit(ZdsEventKind::FocusChanged, client_id, surface_id, 0, 0, 0, 0, 0);
             }
         }
-        if wm_slot as usize < MAX_ZDS_WM_SURFACES {
+        if (wm_slot as usize) < MAX_ZDS_WM_SURFACES {
             return true;
         }
         let kind = if !previous.is_valid() {
@@ -661,7 +667,7 @@ impl ZdsServer {
                         );
                     }
                 }
-                if surface.wm_slot as usize < MAX_ZDS_WM_SURFACES {
+                if (surface.wm_slot as usize) < MAX_ZDS_WM_SURFACES {
                     return true;
                 }
                 return self.emit(
@@ -764,7 +770,7 @@ impl ZdsServer {
             if surface.is_valid() && surface.surface_id == self.focused_surface && surface.visible {
                 // Legacy WM input is consumed by the WM event loop itself.
                 // Only app-owned surfaces receive events through EVENT_READ.
-                if surface.wm_slot as usize < MAX_ZDS_WM_SURFACES {
+                if (surface.wm_slot as usize) < MAX_ZDS_WM_SURFACES {
                     return true;
                 }
                 return self.emit(
@@ -826,7 +832,7 @@ impl ZdsServer {
             let _ = self.set_focus(surface.surface_id);
             let _ = self.raise_surface(surface.surface_id);
         }
-        if surface.wm_slot as usize < MAX_ZDS_WM_SURFACES {
+        if (surface.wm_slot as usize) < MAX_ZDS_WM_SURFACES {
             let release_capture = !pressed
                 && button != 0
                 && self.pointer_capture_surface == surface.surface_id
