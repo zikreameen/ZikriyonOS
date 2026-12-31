@@ -231,6 +231,17 @@ impl ZdsAppSurfaceBridge {
         if !zds.set_focus(surface_id) || !zds.raise_surface(surface_id) {
             return Err(ZdsSurfaceBridgeError::ZdsUnavailable);
         }
+        if !self.sync_focus(zdm, zds) {
+            return Err(ZdsSurfaceBridgeError::ZdmUnavailable);
+        }
+        Ok(())
+    }
+
+    /// Mirror the current ZDS focus and app-layer order into ZDM after pointer
+    /// routing or another trusted input path changes the focused surface.
+    pub fn sync_focus(&self, zdm: &mut ZdmManager, zds: &ZdsServer) -> bool {
+        let focused_surface = zds.focused_surface();
+        let mut focused_grant = None;
         let mut slot = ZDM_APP_SURFACE_START;
         while slot < ZDM_APP_SURFACE_START + MAX_ZDM_APP_SURFACES {
             if let Some(surface) = zds.surface(slot).copied() {
@@ -243,14 +254,18 @@ impl ZdsAppSurfaceBridge {
                         surface.active,
                         surface.visible,
                     );
+                    if surface.surface_id == focused_surface {
+                        focused_grant = Some(owner);
+                    }
                 }
             }
             slot += 1;
         }
-        if !zdm.raise_app_surface(Self::lease(_grant)) {
-            return Err(ZdsSurfaceBridgeError::ZdmUnavailable);
+        if let Some(grant) = focused_grant {
+            zdm.raise_app_surface(Self::lease(grant))
+        } else {
+            true
         }
-        Ok(())
     }
 
     /// Drain events only for an authenticated client generation that owns
