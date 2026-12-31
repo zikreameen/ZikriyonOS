@@ -16,18 +16,20 @@ ZDM remains the owner of per-window pixel buffers, window composition, z-order r
 - Fixed capacity: two display records, seven logical surfaces, and a 32-entry event ring.
 - Display registration validates dimensions, pixel format, bits-per-pixel, and minimum stride.
 - Surface registration validates unique IDs and stable WM slots; geometry, z-order, focus, visibility, and lifecycle changes update the registry.
+- The live WM now forwards keyboard press/release, mouse movement/buttons, and touchscreen movement into ZDS routing; existing WM interaction remains active during this transition.
 - Pointer routing selects the highest z-index visible surface under the pointer; button presses update focus. Key events route to the focused surface.
 - Queue overflow is bounded and counted; it never overwrites unread events.
+- An allocation-free per-client drain API lets an in-process client retrieve only its own events into caller-provided fixed storage while preserving other clients' relative event order.
 - The current WM publishes one framebuffer display and mirrors its seven legacy window slots as logical ZDS clients. These client IDs are temporary stable logical IDs, not process IDs.
 
 ## Deliberate limitations
 
-The event queue and routing API are implemented, but independent application processes do not yet have a syscall/IPC endpoint to consume their events. The current WM remains the input-device reader and event producer. A later IPC transport must preserve the fixed-capacity protocol and must not move composition or framebuffer access into ZDS.
+The event queue, input routing, and per-client drain API are implemented. The current WM remains the input-device reader and event producer. Independent application processes still do not have a syscall/IPC endpoint to invoke the drain API; this is the remaining process-isolation gap. A later IPC transport must preserve the fixed-capacity protocol and must not move composition or framebuffer access into ZDS.
 
 Only one display is currently registered by the WM. The second display slot is reserved for future multi-display work; no hotplug or multi-monitor behavior is claimed.
 
 ## Validation
 
-Host-side CI tests cover display-format/stride validation, primary-display selection, surface registration, duplicate IDs, focus transitions, topmost pointer routing, key delivery, unregister behavior, and bounded event-queue overflow.
+Host-side CI tests cover display-format/stride validation, primary-display selection, surface registration, duplicate IDs, focus transitions, topmost pointer routing, key delivery, unregister behavior, bounded event-queue overflow, per-client event isolation, and output-buffer capacity handling.
 
 The final kernel/ISO and BIOS/UEFI/GUI smoke tests remain paused until ZDM and ZDS development is complete.
