@@ -219,6 +219,17 @@ jobs:
           rustc --edition=2021 --test tests/display_backend_tests.rs -o /tmp/zikriyon-display-backend-tests
           /tmp/zikriyon-display-backend-tests
 
+  input-service-tests:
+    name: Input service source and queue tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run input source lifecycle and bounded queue tests
+        run: |
+          rustc --edition=2021 --test tests/input_service_tests.rs -o /tmp/zikriyon-input-service-tests
+          /tmp/zikriyon-input-service-tests
+
   input-evdev-tests:
     name: Evdev input ABI decoding tests
     runs-on: ubuntu-latest
