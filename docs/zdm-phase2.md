@@ -29,7 +29,7 @@ ZDM records region count, repainted pixels, scanout bytes, elapsed milliseconds 
 
 Host-side CI covers rectangle clipping, shadow expansion, damage coalescing/overflow, surface allocation and movement, fixed-slot bounds, app lease ownership and generation safety, pixel-write bounds, buffer zeroization, global z-order, framebuffer clip isolation, surface blitting and region-only scanout copies.
 
-The integrated BIOS, UEFI and GUI QEMU smoke workflow has passed on pushes to `main`. GUI acceptance verifies three overlapping ZDS app surfaces by sampling their expected framebuffer colors, checks that the sampled frame used bounded partial damage rather than a full-screen redraw, injects keyboard input, and requires the static ZDS probe to exit successfully after its surface lifecycle.
+Earlier integrated BIOS, UEFI and GUI QEMU smoke runs verified three overlapping ZDS app surfaces, bounded partial damage, keyboard input and successful probe exit. Those runs are historical acceptance evidence. Current main-branch CI intentionally skips kernel/ISO and QEMU jobs until ZDM/ZDS development is complete; do not treat the earlier runs as validation of later commits.
 
 ## Remaining work before ZDM is considered complete
 
