@@ -2,18 +2,24 @@
 
 ## Current status
 
-ZDS has a limited, authenticated AF_UNIX HELLO transport. This is a real process-to-process handshake, not a complete application IPC API.
+ZDS now provides an authenticated, bounded AF_UNIX application-surface IPC path. It is beyond the initial HELLO-only milestone, but it is not yet a production-complete application runtime.
 
 Implemented:
-- Strict, bounded ZDS v1 header and request-payload codecs.
-- Fixed-capacity process registry and fork/execve/wait4 lifecycle foundation.
-- Child launch closes inherited descriptors 3+ before execve, preserving only standard streams.
-- A separate static zds-probe ELF is built, copied into the initramfs, and launched by PID 1 when the desktop starts.
+- Strict, bounded ZDS v1 framing, request codecs, response codecs, and malformed-input checks.
+- Fixed-capacity process registry with fork/execve/wait4 launch and reap primitives.
+- Child launch closes inherited descriptors 3+ before execve, preserving standard streams.
+- A separate static zds-probe ELF is built, staged in the initramfs, and launched by PID 1 when the desktop starts.
 - A root-only AF_UNIX stream endpoint at /tmp/zikriyon-zds.sock, mode 0600.
-- Non-blocking listen/accept4, kernel SO_PEERCRED validation against PID 1's managed-child registry, bounded seven-client sessions, HELLO request/response, and disconnect cleanup.
-- Host tests cover spoofed/unmanaged PIDs, non-root credentials, duplicate sessions, stale generations, and capacity.
+- Non-blocking listen/accept4, kernel SO_PEERCRED validation against PID 1's managed-child registry, and bounded seven-client sessions.
+- Authenticated SURFACE_CREATE, SURFACE_UPDATE, SURFACE_DESTROY, FOCUS_REQUEST, SURFACE_PIXELS, and capability-checked EVENT_READ dispatch after HELLO.
+- Generation-bound app-only ZDM slot leases, server-generated opaque handles, bounded pixel copies into ZDM-owned buffers, and disconnect cleanup.
+- Host tests cover peer authentication, ownership, stale generations, slot exhaustion, event routing, compositor ordering, and bridge lifecycle.
 
-The endpoint currently accepts HELLO only. Surface create/update/destroy, focus, event-read, shared pixel transport, and app capability enforcement are not enabled. Other opcodes receive an explicit unsupported status. Runtime boot/exit behavior has not been verified because kernel/ISO and GUI smoke builds remain paused.
+Still incomplete:
+- The only automatically launched standalone ELF is the ZDS probe; it currently validates the handshake, not a full GUI app lifecycle.
+- Multi-client adversarial, malformed-frame, queue-pressure, and disconnect-race testing needs broader coverage.
+- Boot-time app surface creation, interactive app rendering/input, process exit/reaping under real runtime load, and performance have not been verified.
+- Kernel/ISO and BIOS/UEFI/GUI smoke builds remain paused until ZDM + ZDS development is complete.
 
 ## Security rules
 
