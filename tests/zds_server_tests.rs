@@ -455,3 +455,37 @@ fn pointer_capture_keeps_drag_and_release_routed_to_original_surface() {
     assert!(saw_drag);
     assert!(saw_release);
 }
+
+
+#[test]
+fn primary_display_migration_notifies_clients_and_keeps_single_primary() {
+    let mut server = ZdsServer::new();
+    assert!(server.sync_surface(
+        44, 440, zds::MAX_ZDS_WM_SURFACES,
+        Rect::new(0, 0, 20, 20), zds::MAX_ZDS_WM_SURFACES,
+        ZdsPixelFormat::Bgra32, true, true,
+    ));
+    while server.pop_event().is_some() {}
+
+    assert!(server.sync_display(0, 800, 600, 3_200, 32, ZdsPixelFormat::Bgra32, true));
+    assert!(server.sync_display(1, 1280, 720, 5_120, 32, ZdsPixelFormat::Bgra32, false));
+    while server.pop_event().is_some() {}
+
+    assert!(server.set_primary_display(1));
+    assert!(!server.display(0).unwrap().primary);
+    assert!(server.display(1).unwrap().primary);
+    assert!(!server.set_primary_display(2));
+
+    let mut old_demoted = false;
+    let mut new_promoted = false;
+    while let Some(event) = server.pop_event() {
+        if event.kind == ZdsEventKind::DisplayChanged && event.display_id == 0 && event.value == 0 {
+            old_demoted = true;
+        }
+        if event.kind == ZdsEventKind::DisplayChanged && event.display_id == 1 && event.value == 1 {
+            new_promoted = true;
+        }
+    }
+    assert!(old_demoted);
+    assert!(new_promoted);
+}
