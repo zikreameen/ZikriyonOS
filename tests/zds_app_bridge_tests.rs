@@ -83,6 +83,10 @@ fn bridge_updates_focuses_destroys_and_prevents_stale_lease_reuse() {
     let moved = Rect::new(40, 30, 70, 60);
     bridge.update(&mut manager, &mut server, 11, 3, 4, grant.surface_id, moved, true).unwrap();
     assert_eq!(server.surface(grant.wm_slot as usize).unwrap().bounds, moved);
+    let resized = manager.get(grant.wm_slot as usize).unwrap();
+    assert_eq!(resized.buffer_width, moved.width);
+    assert_eq!(resized.buffer_height, moved.height);
+    assert_eq!(resized.stride, moved.width * 4);
     bridge.focus(&mut manager, &mut server, 11, 3, 4, grant.surface_id).unwrap();
     assert_eq!(server.focused_surface(), grant.surface_id);
     assert!(manager.get(grant.wm_slot as usize).unwrap().active);
