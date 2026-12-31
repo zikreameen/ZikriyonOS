@@ -118,9 +118,13 @@ impl ZdmManager {
             surface.dirty = true;
         }
 
-        if visible && !self.ensure_buffer(slot) {
-            self.damage.full_screen();
-            return false;
+        if visible {
+            if !self.ensure_buffer(slot) {
+                self.damage.full_screen();
+                return false;
+            }
+            surface.origin_x = surface.bounds.x.saturating_sub(SHADOW_PAD);
+            surface.origin_y = surface.bounds.y.saturating_sub(SHADOW_PAD);
         }
         true
     }
