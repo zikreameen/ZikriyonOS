@@ -105,31 +105,42 @@ impl ProcessManager {
 
     pub const fn active_count(&self) -> usize { self.registry.len() }
 
-    /// Spawn a registered app as a separate process. Path, argv, and envp must be
-    /// NUL-terminated static byte/pointer arrays. The child immediately execs.
+    /// Spawn a registered app as a separate process. Argument and environment
+    /// entries are static, NUL-terminated byte strings; pointer arrays are built
+    /// on the current stack and remain valid across fork/exec in the child.
     pub unsafe fn spawn(
         &mut self,
         app_id: u16,
         path: &'static [u8],
-        argv: &'static [*const u8],
-        envp: &'static [*const u8],
+        argv: &'static [&'static [u8]],
+        envp: &'static [&'static [u8]],
     ) -> Result<i32, ProcessError> {
+        const MAX_ARGS: usize = 8;
         if app_id == 0 || path.is_empty() || path.len() > 256
             || *path.last().unwrap_or(&1) != 0 || path[..path.len() - 1].contains(&0)
         {
             return Err(ProcessError::InvalidExecutable);
         }
-        if argv.is_empty() || !argv.last().unwrap_or(&core::ptr::null()).is_null()
-            || argv[..argv.len().saturating_sub(1)].iter().any(|arg| arg.is_null())
+        if argv.is_empty() || argv.len() >= MAX_ARGS
+            || argv.iter().any(|arg| arg.is_empty() || arg.last() != Some(&0) || arg[..arg.len().saturating_sub(1)].contains(&0))
         {
             return Err(ProcessError::InvalidArgumentVector);
         }
-        if envp.is_empty() || !envp.last().unwrap_or(&core::ptr::null()).is_null()
-            || envp[..envp.len().saturating_sub(1)].iter().any(|entry| entry.is_null())
+        if envp.len() >= MAX_ARGS
+            || envp.iter().any(|entry| entry.is_empty() || entry.last() != Some(&0) || entry[..entry.len().saturating_sub(1)].contains(&0))
         {
             return Err(ProcessError::InvalidEnvironmentVector);
         }
         if self.registry.is_full() { return Err(ProcessError::Capacity); }
+
+        let mut argv_ptrs = [core::ptr::null(); MAX_ARGS];
+        let mut envp_ptrs = [core::ptr::null(); MAX_ARGS];
+        for (index, arg) in argv.iter().enumerate() {
+            argv_ptrs[index] = arg.as_ptr();
+        }
+        for (index, entry) in envp.iter().enumerate() {
+            envp_ptrs[index] = entry.as_ptr();
+        }
 
         let pid = sys::fork();
         if pid < 0 { return Err(ProcessError::ForkFailed(pid)); }
@@ -137,15 +148,13 @@ impl ProcessManager {
             // Keep stdio, but do not leak PID 1's framebuffer, input, mount or
             // listening-socket descriptors into an independently exec'd app.
             let _ = sys::close_range(3, u32::MAX, 0);
-            let _ = sys::execve(path.as_ptr(), argv.as_ptr(), envp.as_ptr());
+            let _ = sys::execve(path.as_ptr(), argv_ptrs.as_ptr(), envp_ptrs.as_ptr());
             sys::exit_group(127);
         }
         let child_pid = pid as i32;
         match self.registry.register(child_pid, app_id) {
             Ok(_) => Ok(child_pid),
             Err(error) => {
-                // Capacity was checked before fork and PIDs are unique. Defensive
-                // failure must not leave a child untracked.
                 let _ = sys::kill(child_pid as isize, 9);
                 let mut ignored_status = 0i32;
                 let _ = sys::wait4(child_pid as isize, &mut ignored_status, 0);
