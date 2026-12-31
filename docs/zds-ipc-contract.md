@@ -8,11 +8,16 @@ not a claim that IPC is implemented. ZDS v1 now has bounded header and request-p
 encode/decode helpers with strict validation; there is still no transport, peer
 authentication, request dispatcher, or independent application process model.
 
-The current userland has raw x86_64 wrappers for `socket`, `bind`, `connect`,
-`sendto`, and `recvfrom`, but it does not expose a complete server lifecycle
-(`listen`/`accept`) or a ZikriyonOS process identity/credential API. The current
-apps tree is also specifications and READMEs, not independently launched app
-executables. These are prerequisites, not details to paper over.
+The x86_64 Linux kernel configuration enables AF_UNIX (`CONFIG_UNIX=y`). Userland
+now has wrappers for `fork`, `execve`, `wait4`, `listen`, `accept4`, and
+`getsockopt` in addition to the existing socket calls. A fixed-capacity process
+manager is wired into the no_std userland; it records only children it launches,
+tracks app IDs and generations, validates static argv/envp vectors, and reaps each
+managed PID explicitly. This is a process-lifecycle foundation, not yet an active
+ZDS endpoint: no application executable is currently launched through it, and
+kernel-reported SO_PEERCRED is not yet bound to the registry by an IPC server.
+The apps tree remains UI specifications and READMEs rather than independent app
+executables.
 
 ## Non-negotiable security rules
 
@@ -37,11 +42,13 @@ executables. These are prerequisites, not details to paper over.
 
 Do not expose a public socket endpoint until all of the following exist and are tested:
 
-- A real independent app process launch/lifecycle model.
+- Launch independent app executables through the managed fork/execve path and
+  exercise child exit/reap behavior in the running system.
 - A server-side endpoint lifecycle supported by the kernel interface (for example,
   a complete local stream-socket listen/accept path, or a trusted socket-activation
   design).
-- Kernel-authenticated peer identity or an equivalent unforgeable capability.
+- Kernel-authenticated peer identity (AF_UNIX SO_PEERCRED) checked against the
+  process manager's active child registry, or an equivalent unforgeable capability.
 - Close/disconnect detection and deterministic client cleanup.
 - A documented permission model limiting access to the ZDS endpoint.
 
@@ -91,15 +98,16 @@ client-selected ownership in version 1.
 
 ## Implementation sequence
 
-1. Add a kernel-backed process identity and lifecycle contract, or document the
-   trusted capability supplied by the process manager.
-2. Establish independent app process creation and termination notification.
-3. Select and implement the authenticated local transport; add syscall wrappers only
-   when the kernel supports the corresponding operation.
+1. [x] Add a fixed-capacity process registry and fork/execve/wait4 launcher foundation;
+   wire it into the no_std userland. AF_UNIX is enabled in the pinned kernel config.
+2. Launch actual independent app executables and validate process creation, exit, and
+   reaping in the running system.
+3. Implement the AF_UNIX listen/accept4 server and obtain SO_PEERCRED from each
+   accepted connection; reject peers not present in the active managed-child registry.
 4. [x] Implement strict message header and request-payload encode/decode with
    malformed-input and bounds tests. Complete-frame helpers are available in
    `shell/zds/protocol.rs`; these helpers do not open a transport or authenticate peers.
-5. Bind transport peers to internal client slots; never accept caller-supplied IDs.
+5. Bind authenticated transport peers to internal client slots; never accept caller-supplied IDs.
 6. Add create/update/destroy/focus/event-read handlers and disconnect cleanup.
 7. Add multi-client adversarial tests: spoofed IDs, stale generations, cross-client
    surface access, truncated/oversized messages, unknown opcodes, queue pressure,
@@ -109,8 +117,8 @@ client-selected ownership in version 1.
 
 ## Current implementation boundary
 
-The v1 framing and payload codec are implemented and host-tested. Until the
-transport, process identity, independent process lifecycle, and disconnect cleanup
-prerequisites above are satisfied, the existing in-process `drain_client_events` API
-remains a host-testable coordination API only. It is not an app-process IPC interface
-and must not be described as one.
+The v1 framing and payload codec plus the fixed-capacity process-manager foundation
+are implemented and host-tested. Until actual app executables are launched and the
+AF_UNIX endpoint binds SO_PEERCRED to the managed-child registry, the existing
+in-process `drain_client_events` API remains a host-testable coordination API only.
+It is not an app-process IPC interface and must not be described as one.
