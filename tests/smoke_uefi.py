@@ -107,6 +107,22 @@ def main() -> int:
             failed += 1
         print("%s  %s" % ("PASS" if ok else "FAIL", cmd))
 
+    # Exercise the ZDS-to-ZDM app surface lifecycle on the UEFI boot path too.
+    os.write(master, b"gui\r")
+    probe_marker = b"ZDS probe exit code: 0"
+    probe_deadline = time.time() + 20
+    while time.time() < probe_deadline and probe_marker not in buf:
+        drain(0.2)
+    probe_ok = probe_marker in buf
+    print("%s  ZDS app surface lifecycle" % ("PASS" if probe_ok else "FAIL"))
+    if not probe_ok:
+        failed += 1
+        proc.kill()
+        shutil.rmtree(tmp, ignore_errors=True)
+        return 1
+    os.write(master, b"q\r")
+    drain(1.0)
+
     os.write(master, b"poweroff\n")
     drain(3)
     try:
