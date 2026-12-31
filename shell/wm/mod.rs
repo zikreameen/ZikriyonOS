@@ -2373,7 +2373,7 @@ unsafe fn draw_now() {
     let mut regions = 0u32;
     let mut repainted_pixels = 0u64;
     let mut scanout_bytes = 0u64;
-    let full_redraw: bool;
+    let mut full_redraw: bool;
     let bytes_per_pixel = (FB_BPP / 8) as u64;
 
     if !BACK.is_null() {
