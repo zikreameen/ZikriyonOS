@@ -178,6 +178,9 @@ impl ZdsAppSurfaceBridge {
             }
             Err(_) => {
                 let _ = zds.unregister_surface(surface_id);
+                if new_client {
+                    let _ = zds.discard_client_events(client_id);
+                }
                 let _ = zdm.release_app_slot(lease);
                 Err(ZdsSurfaceBridgeError::NoSlots)
             }
