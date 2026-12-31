@@ -24,14 +24,16 @@ Each visible surface receives a lazily allocated anonymous mapping sized for its
 
 ## Current implementation status
 
-This phase adds the surface registry, off-screen storage allocation, geometry/state synchronization from the WM, and CI enforcement that `shell/zdm` exists. The legacy WM renderer still performs its established full-frame redraw; it clears the mirrored damage queue only after that safe redraw. The new surface buffers are not yet the active render targets.
+This phase adds the surface registry, off-screen storage allocation, geometry/state synchronization from the WM, and CI enforcement that `shell/zdm` exists. The WM now renders dirty windows into independent BGRA32 surface buffers and composites them bottom-to-top over the desktop back buffer. Window focus/content changes mark the relevant surface dirty; geometry, stacking, visibility, and screen-size changes are mirrored into ZDM.
+
+The composition and scanout path still performs a full-frame desktop redraw and full back-buffer flush. The damage queue is connected to geometry/state changes but is currently cleared only after that safe full-frame redraw. Region-clipped background restore and partial scanout are not yet active.
 
 The next ZDM integration change must:
-1. render each dirty window into its own BGRA32 surface;
-2. composite visible surfaces in z-order over the desktop back buffer;
-3. clip repaint work to coalesced damage regions and flush only those scanout rows;
-4. invalidate old and new cursor footprints and keep dock/tray-only updates local;
-5. add deterministic tests for clipping, overlap/coalescing, overflow, movement, occlusion, and taskbar-only damage.
+1. make background, surface composition, overlays, and cursor painting respect a clipped damage region;
+2. invalidate both previous and new cursor footprints;
+3. keep dock/tray-only updates local while preserving a full-frame fallback for unknown damage and queue overflow;
+4. add deterministic tests for clipping, overlap/coalescing, overflow, movement, occlusion, and taskbar-only damage;
+5. measure repaint area, bytes copied, and elapsed time before claiming performance improvements.
 
 Do not claim lower CPU use or scanout bandwidth until the integrated path is measured.
 
