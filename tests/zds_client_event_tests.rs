@@ -147,3 +147,32 @@ fn event_queue_coalesces_motion_and_evicts_motion_before_critical_events() {
     assert!(!queue.push(key(1000)));
     assert_eq!(queue.dropped(), 1);
 }
+
+
+#[test]
+fn event_queue_limits_noisy_clients_without_blocking_other_clients() {
+    let mut queue = zds::ZdsEventQueue::new();
+    let key = |client_id: u32, code: u16| zds::ZdsEvent {
+        kind: zds::ZdsEventKind::Key,
+        client_id,
+        surface_id: client_id + 100,
+        display_id: 0,
+        code,
+        value: 1,
+        x: 0,
+        y: 0,
+        sequence: code as u32,
+    };
+    for code in 0..zds::MAX_ZDS_EVENTS_PER_CLIENT {
+        assert!(queue.push(key(1, code as u16)));
+    }
+    assert!(!queue.push(key(1, 99)));
+    assert!(queue.push(key(2, 1)));
+    assert_eq!(queue.len(), zds::MAX_ZDS_EVENTS_PER_CLIENT + 1);
+
+    let mut second_client_seen = false;
+    while let Some(event) = queue.pop() {
+        second_client_seen |= event.client_id == 2;
+    }
+    assert!(second_client_seen);
+}
