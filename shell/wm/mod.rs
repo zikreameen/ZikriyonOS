@@ -2868,6 +2868,9 @@ pub fn gui_run() {
                     let etype = u16::from_le_bytes([ev[16], ev[17]]);
                     let code = u16::from_le_bytes([ev[18], ev[19]]);
                     let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
+                    if etype == 1 {
+                        let _ = crate::zds::ZDS.route_key(code, value != 0);
+                    }
                     if etype == 1 && code == 56 && value == 0 {
                         ALT_DOWN = false;
                         continue;
@@ -3406,6 +3409,7 @@ pub fn gui_run() {
                             w.x = if nx < margin { margin as u32 } else if nx + w.w as i32 > FB_W as i32 { FB_W - w.w } else { nx as u32 };
                             w.y = if ny < 0 { 0 } else if ny + w.h as i32 > FB_H as i32 { FB_H - w.h } else { ny as u32 };
                         }
+                        let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, 0, false);
                         if RESIZE >= 0 {
                             let w = &mut WINS[RESIZE as usize];
                             let nw = CUR_X as i32 - w.x as i32 - RESIZE_DX;
@@ -3415,6 +3419,7 @@ pub fn gui_run() {
                         }
                         draw_all();
                     } else if etype == 1 && code == 273 {
+                        let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, code, value != 0);
                         // right click: desktop context menu
                         if value == 1 && CUR_X >= 62 {
                             CTX = true;
@@ -3424,6 +3429,7 @@ pub fn gui_run() {
                             draw_all();
                         }
                     } else if etype == 1 && code == 272 {
+                        let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, code, value != 0);
                         if value == 1 && CTX {
                             // click inside the context menu chooses the item
                             if CUR_X >= CTX_X && CUR_X < CTX_X + 170 && CUR_Y >= CTX_Y + 12 && CUR_Y < CTX_Y + 12 + 84 {
