@@ -213,3 +213,37 @@ fn framebuffer_clip_and_flush_touch_only_the_requested_region() {
         fb::fb_target_reset();
     }
 }
+
+#[test]
+fn zdm_pixel_span_writes_are_bounded_and_mark_surface_dirty() {
+    let mut manager = zdm::ZdmManager::new();
+    manager.set_screen_size(200, 200);
+    assert_eq!(
+        manager.write_pixels(99, 0, &[1]),
+        Err(zdm::ZdmPixelWriteError::InvalidSlot)
+    );
+    assert_eq!(
+        manager.write_pixels(0, 0, &[]),
+        Err(zdm::ZdmPixelWriteError::EmptyWrite)
+    );
+    assert_eq!(
+        manager.write_pixels(0, 0, &[1]),
+        Err(zdm::ZdmPixelWriteError::SurfaceUnavailable)
+    );
+
+    let bounds = Rect::new(20, 20, 100, 100);
+    assert!(unsafe { manager.sync_surface(0, "IPC probe", bounds, 0, true, true) });
+    let length = manager.get(0).unwrap().buffer_len;
+    let offset = length - 24;
+    manager.mark_rendered(0);
+    manager.write_pixels(0, offset, &[0xA1, 0xB2, 0xC3, 0xD4]).unwrap();
+    let surface = manager.get(0).unwrap();
+    assert!(surface.dirty);
+    let copied = unsafe { core::slice::from_raw_parts(surface.buffer.add(offset), 4) };
+    assert_eq!(copied, &[0xA1, 0xB2, 0xC3, 0xD4]);
+    assert!(manager.damage_len() > 0);
+    assert_eq!(
+        manager.write_pixels(0, length - 1, &[1, 2]),
+        Err(zdm::ZdmPixelWriteError::OutOfBounds)
+    );
+}
