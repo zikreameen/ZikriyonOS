@@ -245,6 +245,20 @@ impl ZdsCapabilityRegistry {
         self.grants.iter().copied().find(|g| g.is_valid() && g.surface_id == surface_id)
     }
 
+    pub fn has_client_grant(
+        &self,
+        client_id: u32,
+        app_id: u16,
+        process_generation: u32,
+    ) -> bool {
+        self.grants.iter().any(|grant| {
+            grant.is_valid()
+                && grant.client_id == client_id
+                && grant.app_id == app_id
+                && grant.process_generation == process_generation
+        })
+    }
+
     pub fn client_authorized(
         &self,
         client_id: u32,
