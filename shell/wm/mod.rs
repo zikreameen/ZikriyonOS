@@ -2676,7 +2676,7 @@ unsafe fn retire_evdev_source(device_id: u8) {
         _ => {}
     }
     let _ = crate::zds::ZDS.sync_input_device(device_id, kind, false);
-    let generation = crate::zds::ZDS.input_device(device_id)
+    let generation = crate::zds::ZDS.input_device(device_id as usize)
         .map(|device| device.generation).unwrap_or(0);
     match device_id {
         0 => KGEN = generation,
