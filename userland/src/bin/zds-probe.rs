@@ -25,6 +25,28 @@ const WIDTH: usize = 64;
 const HEIGHT: usize = 40;
 const PIXEL_BYTES: usize = WIDTH * HEIGHT * 4;
 
+/// Minimal freestanding memory primitives required by compiler-generated copies.
+#[no_mangle]
+pub unsafe extern "C" fn memset(destination: *mut u8, value: i32, count: usize) -> *mut u8 {
+    let mut index = 0usize;
+    while index < count {
+        core::ptr::write_volatile(destination.add(index), value as u8);
+        index += 1;
+    }
+    destination
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn memcpy(destination: *mut u8, source: *const u8, count: usize) -> *mut u8 {
+    let mut index = 0usize;
+    while index < count {
+        let value = core::ptr::read_volatile(source.add(index));
+        core::ptr::write_volatile(destination.add(index), value);
+        index += 1;
+    }
+    destination
+}
+
 #[repr(C)]
 struct SockAddrUn {
     family: u16,
