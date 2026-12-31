@@ -232,3 +232,17 @@ fn zds_registry_covers_disjoint_wm_and_app_surface_slot_ranges() {
         Rect::new(0, 0, 10, 10), 0, ZdsPixelFormat::Bgra32, true, false,
     ));
 }
+
+
+#[test]
+fn zds_surface_registry_rejects_coordinate_overflow() {
+    let mut server = ZdsServer::new();
+    assert!(!server.sync_surface(
+        7, 700, 7, Rect::new(u32::MAX - 2, 0, 10, 10), 7,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+    assert!(!server.sync_surface(
+        7, 701, 8, Rect::new(0, u32::MAX - 2, 10, 10), 8,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+}
