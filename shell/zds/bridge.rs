@@ -228,7 +228,7 @@ impl ZdsAppSurfaceBridge {
         let _grant = self.authorize(
             client_id, app_id, process_generation, surface_id, ZdsOperation::Focus,
         )?;
-        if !zds.set_focus(surface_id) {
+        if !zds.set_focus(surface_id) || !zds.raise_surface(surface_id) {
             return Err(ZdsSurfaceBridgeError::ZdsUnavailable);
         }
         let mut slot = ZDM_APP_SURFACE_START;
