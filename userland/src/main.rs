@@ -13,11 +13,11 @@
 #![no_std]
 #![no_main]
 
-mod fb;
-mod shell;
-mod sys;
+#[path = "../../core/fb/mod.rs"] mod fb;
+#[path = "../../shell/mod.rs"] mod shell;
+#[path = "../../core/sys/mod.rs"] mod sys;
 mod tls;
-mod wm;
+#[path = "../../shell/wm/mod.rs"] mod wm;
 
 use core::panic::PanicInfo;
 use shell::*;
