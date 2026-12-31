@@ -1,0 +1,10 @@
+# Paper Glass theme tokens
+theme = "paper-glass"
+wallpaper = "sky-ivory"
+titlebar_height_px = 32
+dock_height_px = 46
+tray_text = "#0F172A"
+active_indicator = "#1D4ED8"
+shadow_pad_px = 8
+logo_black_key = "transparent"
+icon_tiles = "rounded-colored"

@@ -154,3 +154,11 @@ jobs:
         run: python3 tests/smoke_uefi.py "${{ steps.iso.outputs.path }}"
       - name: Run GUI smoke test against checkout artifact
         run: python3 tests/gui_smoke.py "${{ steps.iso.outputs.path }}"
+
+  boundaries:
+    name: Userland architecture boundaries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify modular feature directories and app framebuffer isolation
+        run: bash ci/check-userland-boundaries.sh
