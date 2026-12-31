@@ -562,8 +562,30 @@ impl ZdsServer {
         if id as usize >= MAX_ZDS_DISPLAYS || !self.displays[id as usize].connected {
             return false;
         }
+        let was_primary = self.displays[id as usize].primary;
         self.displays[id as usize] = ZdsDisplay::EMPTY;
-        self.broadcast_to_app_clients(ZdsEventKind::DisplayDisconnected, 0, id, 0, 0, 0, 0)
+        let mut delivered =
+            self.broadcast_to_app_clients(ZdsEventKind::DisplayDisconnected, 0, id, 0, 0, 0, 0);
+
+        // If the primary output disappears, promote the lowest-ID connected
+        // output so clients never observe a connected topology with no primary.
+        if was_primary {
+            let fallback = self.displays.iter().position(|display| display.connected);
+            if let Some(index) = fallback {
+                self.displays[index].primary = true;
+                let display = self.displays[index];
+                delivered &= self.broadcast_to_app_clients(
+                    ZdsEventKind::DisplayChanged,
+                    0,
+                    display.id,
+                    0,
+                    1,
+                    display.width as i32,
+                    display.height as i32,
+                );
+            }
+        }
+        delivered
     }
 
     pub fn sync_surface(
