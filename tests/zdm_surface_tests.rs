@@ -365,3 +365,24 @@ fn zdm_app_surface_order_respects_z_index_and_stable_ties() {
     assert_eq!(order[1], first.slot as usize);
     assert_eq!(order[2], third.slot as usize);
 }
+
+
+#[test]
+fn zdm_app_surface_rejects_overflowing_and_out_of_screen_origins() {
+    let mut manager = zdm::ZdmManager::new();
+    manager.set_screen_size(100, 100);
+    let lease = manager.allocate_app_slot(71, 3).unwrap();
+
+    assert!(!manager.sync_app_surface(
+        lease, "overflow-x", Rect::new(u32::MAX - 4, 2, 10, 10), 7, false, true,
+    ));
+    assert!(!manager.sync_app_surface(
+        lease, "overflow-y", Rect::new(2, u32::MAX - 4, 10, 10), 7, false, true,
+    ));
+    assert!(!manager.sync_app_surface(
+        lease, "outside", Rect::new(101, 2, 10, 10), 7, false, true,
+    ));
+    assert!(manager.sync_app_surface(
+        lease, "partially-clipped", Rect::new(90, 90, 10, 10), 7, false, true,
+    ));
+}
