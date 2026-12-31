@@ -72,6 +72,8 @@ jobs:
             echo "checking $f"
             bash -n "$f"
           done
+      - name: Python smoke-test syntax check
+        run: python3 -m py_compile tests/gui_smoke.py tests/smoke_uefi.py tests/zds_probe_mock_server.py
       - name: shellcheck
         run: |
           sudo apt-get update
