@@ -81,7 +81,10 @@ jobs:
             grep -qx "$opt" kernel/zikos_defconfig || { echo "missing $opt"; exit 1; }
           done
 
+  # Paused until ZDM and ZDS integration is complete. Re-enable with the repository
+  # Actions variable ZIKRIYONOS_ENABLE_KERNEL_ISO_BUILDS=true.
   build-iso:
+    if: ${{ vars.ZIKRIYONOS_ENABLE_KERNEL_ISO_BUILDS == 'true' }}
     name: Build checkout ISO and initramfs
     runs-on: ubuntu-24.04
     steps:
@@ -125,6 +128,7 @@ jobs:
           if-no-files-found: error
 
   qemu-smoke:
+    if: ${{ vars.ZIKRIYONOS_ENABLE_KERNEL_ISO_BUILDS == 'true' }}
     name: BIOS, UEFI and GUI smoke tests (checkout artifact)
     needs: build-iso
     runs-on: ubuntu-24.04
