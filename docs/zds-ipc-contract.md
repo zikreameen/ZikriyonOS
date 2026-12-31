@@ -122,7 +122,10 @@ SURFACE_DESTROY, FOCUS_REQUEST, and SURFACE_PIXELS after HELLO. Create responses
 return a server-generated opaque surface handle. Host tests exercise bridge
 ownership, stale-lease reuse, slot exhaustion, focus, pixel writes, and per-client
 teardown; transport tests verify handle-bearing responses. EVENT_READ is now supported with a bounded per-client response batch; the client
-receives at most nine fixed-size event records per request.
+receives at most nine fixed-size event records per request. The fixed event queue
+coalesces stale pointer motion for the same surface and evicts motion before
+rejecting critical key/button/lifecycle events; drop and coalescing counters are
+exposed for diagnostics.
 
 
 ## Response payloads
