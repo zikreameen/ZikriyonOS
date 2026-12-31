@@ -2218,6 +2218,7 @@ unsafe fn sync_zdm_surfaces() {
         );
     }
 
+    let focused_slot = crate::zds::ZDS.focused_surface_slot().unwrap_or(FOCUS);
     let mut z = 0usize;
     while z < 7 {
         let idx = ORDER[z];
@@ -2234,7 +2235,7 @@ unsafe fn sync_zdm_surfaces() {
                 w.title,
                 bounds,
                 zdm_order,
-                FOCUS == idx,
+                focused_slot == idx,
                 visible,
             );
             if visible {
@@ -2250,7 +2251,7 @@ unsafe fn sync_zdm_surfaces() {
                     zds_order,
                     crate::zds::ZdsPixelFormat::Bgra32,
                     true,
-                    FOCUS == idx,
+                    focused_slot == idx,
                 );
             } else {
                 let _ = crate::zds::ZDS.unregister_surface(idx as u32 + 1);
@@ -2280,7 +2281,7 @@ unsafe fn render_zdm_surfaces() {
                         surface.origin_x,
                         surface.origin_y,
                     );
-                    draw_window(idx, idx == FOCUS);
+                    draw_window(idx, surface.active);
                     crate::fb::fb_target_set(BACK, FB_W, FB_H, FB_STRIDE, FB_BPP, FB_LEN, 0, 0);
                     crate::zdm::ZDM.mark_rendered(idx);
                 }
@@ -2314,7 +2315,7 @@ unsafe fn draw_scene_region() {
                         );
                         crate::zdm::ZDM.mark_rendered(slot);
                     } else {
-                        draw_window(slot, FOCUS == slot);
+                        draw_window(slot, surface.active);
                     }
                 }
             } else if surface.visible && surface.is_allocated() && !BACK.is_null() {
