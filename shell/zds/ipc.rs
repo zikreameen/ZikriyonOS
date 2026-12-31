@@ -291,18 +291,16 @@ impl ZdsIpcServer {
                 while i < count {
                     let grant = retired[i];
                     let _ = crate::zds::ZDS.unregister_surface(grant.surface_id);
-                    let slot = grant.wm_slot as usize;
-                    if let Some(surface) = crate::zdm::ZDM.get(slot).copied() {
-                        let _ = crate::zdm::ZDM.clear_surface(slot);
-                        let _ = crate::zdm::ZDM.sync_surface(
-                            slot,
-                            surface.title,
-                            surface.bounds,
-                            surface.z_index,
-                            false,
-                            false,
-                        );
-                    }
+                    // Revoke only the exact slot lease captured when this
+                    // capability was issued. A stale grant must never clear a
+                    // slot that has since been reassigned to another process.
+                    let lease = crate::zdm::ZdmAppSlotLease {
+                        client_id: grant.client_id,
+                        process_generation: grant.process_generation,
+                        slot: grant.wm_slot,
+                        generation: grant.slot_generation,
+                    };
+                    let _ = crate::zdm::ZDM.release_app_slot(lease);
                     i += 1;
                 }
             }
