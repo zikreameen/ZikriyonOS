@@ -33,7 +33,10 @@ pub struct ZdsSurfaceGrant {
     pub app_id: u16,
     pub process_generation: u32,
     pub surface_id: u32,
+    /// ZDM compositor slot granted by the server, never chosen by the client.
     pub wm_slot: u8,
+    /// Exact allocator generation required to retire/reuse this slot safely.
+    pub slot_generation: u32,
     pub generation: u32,
     pub capabilities: u16,
 }
@@ -45,6 +48,7 @@ impl ZdsSurfaceGrant {
         process_generation: 0,
         surface_id: 0,
         wm_slot: 0,
+        slot_generation: 0,
         generation: 0,
         capabilities: 0,
     };
@@ -54,6 +58,7 @@ impl ZdsSurfaceGrant {
             && self.app_id != 0
             && self.process_generation != 0
             && self.surface_id != 0
+            && self.slot_generation != 0
             && self.generation != 0
     }
 }
@@ -103,6 +108,7 @@ impl ZdsCapabilityRegistry {
         process_generation: u32,
         surface_id: u32,
         wm_slot: usize,
+        slot_generation: u32,
         capabilities: u16,
     ) -> Result<ZdsSurfaceGrant, ZdsCapabilityError> {
         if client_id == 0 || app_id == 0 || process_generation == 0 {
@@ -111,7 +117,7 @@ impl ZdsCapabilityRegistry {
         if surface_id == 0 {
             return Err(ZdsCapabilityError::InvalidSurface);
         }
-        if wm_slot < super::MAX_ZDS_WM_SURFACES || wm_slot >= MAX_ZDS_SURFACES {
+        if wm_slot < super::MAX_ZDS_WM_SURFACES || wm_slot >= MAX_ZDS_SURFACES || slot_generation == 0 {
             return Err(ZdsCapabilityError::InvalidSlot);
         }
         if capabilities == 0 || capabilities & !CAP_ALL != 0 {
@@ -149,6 +155,7 @@ impl ZdsCapabilityRegistry {
             process_generation,
             surface_id,
             wm_slot: wm_slot as u8,
+            slot_generation,
             generation,
             capabilities,
         };
