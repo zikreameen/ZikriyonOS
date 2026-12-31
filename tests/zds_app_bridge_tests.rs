@@ -149,3 +149,40 @@ fn bridge_exhausts_exactly_seven_app_slots_without_touching_wm_slots() {
         assert!(!manager.get(slot).unwrap().visible);
     }
 }
+
+
+#[test]
+fn bridge_event_reads_require_client_capability_and_preserve_other_clients() {
+    let mut bridge = ZdsAppSurfaceBridge::new();
+    let mut manager = screen();
+    let mut server = ZdsServer::new();
+    let first = bridge.create(
+        &mut manager, &mut server, 51, 6, 12, Rect::new(0, 0, 30, 30), true,
+    ).unwrap();
+    let second = bridge.create(
+        &mut manager, &mut server, 52, 7, 13, Rect::new(60, 60, 30, 30), true,
+    ).unwrap();
+    assert!(server.route_pointer(10, 10, 1, true));
+    assert!(server.route_pointer(70, 70, 1, true));
+
+    let mut first_events = [zds::ZdsEvent::EMPTY; 8];
+    let first_count = bridge.read_events(&mut server, 51, 6, 12, &mut first_events).unwrap();
+    assert!(first_count >= 1);
+    for event in first_events.iter().take(first_count) {
+        assert_eq!(event.client_id, 51);
+    }
+
+    let mut second_events = [zds::ZdsEvent::EMPTY; 8];
+    let second_count = bridge.read_events(&mut server, 52, 7, 13, &mut second_events).unwrap();
+    assert!(second_count >= 1);
+    for event in second_events.iter().take(second_count) {
+        assert_eq!(event.client_id, 52);
+    }
+
+    let mut denied = [zds::ZdsEvent::EMPTY; 8];
+    assert_eq!(
+        bridge.read_events(&mut server, 99, 99, 99, &mut denied),
+        Err(ZdsSurfaceBridgeError::PermissionDenied),
+    );
+    assert_ne!(first.surface_id, second.surface_id);
+}
