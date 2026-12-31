@@ -1,5 +1,6 @@
 #[path = "../shell/zds/protocol.rs"]
 pub mod protocol;
+pub const MAX_ZDS_WM_SURFACES: usize = 7;
 pub const MAX_ZDS_SURFACES: usize = 14;
 #[path = "../shell/zds/capability.rs"]
 pub mod capability;
