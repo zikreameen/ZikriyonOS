@@ -1,3 +1,6 @@
+#[path = "../shell/zds/protocol.rs"]
+pub mod protocol;
+mod zds { pub use crate::protocol; }
 mod sys {
     pub unsafe fn fork() -> isize { -1 }
     pub unsafe fn execve(_: *const u8, _: *const *const u8, _: *const *const u8) -> isize { -1 }
@@ -6,6 +9,15 @@ mod sys {
     pub unsafe fn kill(_: isize, _: i32) -> isize { 0 }
     pub unsafe fn close_range(_: u32, _: u32, _: u32) -> isize { 0 }
     pub unsafe fn getsockopt(_: isize, _: i32, _: i32, _: *mut u8, _: *mut u32) -> isize { -95 }
+    pub unsafe fn unlink(_: *const u8) -> isize { 0 }
+    pub unsafe fn socket(_: i32, _: i32, _: i32) -> isize { -1 }
+    pub unsafe fn bind(_: isize, _: *const u8, _: usize) -> isize { -1 }
+    pub unsafe fn chmod(_: *const u8, _: usize) -> isize { 0 }
+    pub unsafe fn listen(_: isize, _: i32) -> isize { -1 }
+    pub unsafe fn close(_: isize) -> isize { 0 }
+    pub unsafe fn accept4(_: isize, _: *mut u8, _: *mut u32, _: i32) -> isize { -11 }
+    pub unsafe fn write(_: isize, _: *const u8, _: usize) -> isize { -11 }
+    pub unsafe fn read(_: isize, _: *mut u8, _: usize) -> isize { -11 }
 }
 #[path = "../shell/process/mod.rs"]
 mod process;
