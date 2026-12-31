@@ -108,10 +108,12 @@ fn bridge_disconnect_retires_only_the_exiting_process_and_its_events() {
     let mut bridge = ZdsAppSurfaceBridge::new();
     let mut manager = screen();
     let mut server = ZdsServer::new();
-    let bounds = Rect::new(0, 0, 50, 50);
-    let first = bridge.create(&mut manager, &mut server, 31, 4, 8, bounds, true).unwrap();
-    let other = bridge.create(&mut manager, &mut server, 32, 5, 9, bounds, true).unwrap();
+    let first_bounds = Rect::new(0, 0, 30, 30);
+    let other_bounds = Rect::new(50, 50, 30, 30);
+    let first = bridge.create(&mut manager, &mut server, 31, 4, 8, first_bounds, true).unwrap();
+    let other = bridge.create(&mut manager, &mut server, 32, 5, 9, other_bounds, true).unwrap();
     assert!(server.route_pointer(10, 10, 1, true));
+    assert!(server.route_pointer(60, 60, 1, true));
 
     let mut retired = [ZdsSurfaceGrant::EMPTY; zds::MAX_ZDS_SURFACES - zds::MAX_ZDS_WM_SURFACES];
     let count = bridge.disconnect(&mut manager, &mut server, 31, 8, &mut retired);
