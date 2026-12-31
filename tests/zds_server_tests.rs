@@ -49,11 +49,17 @@ fn display_registration_always_preserves_exactly_one_primary_output() {
     // nominate one explicitly.
     assert!(server.sync_display(0, 800, 600, 3_200, 32, ZdsPixelFormat::Bgra32, false));
     assert!(server.display(0).unwrap().primary);
+    let initial_generation = server.display(0).unwrap().generation;
+
+    // An unchanged discovery sample is idempotent and does not churn identity.
+    assert!(server.sync_display(0, 800, 600, 3_200, 32, ZdsPixelFormat::Bgra32, false));
+    assert_eq!(server.display(0).unwrap().generation, initial_generation);
 
     // Updating the existing primary without a primary hint must not leave the
-    // topology with zero primary outputs.
+    // topology with zero primary outputs, but a mode change gets a new generation.
     assert!(server.sync_display(0, 1024, 768, 4_096, 32, ZdsPixelFormat::Bgra32, false));
     assert!(server.display(0).unwrap().primary);
+    assert_ne!(server.display(0).unwrap().generation, initial_generation);
 
     // A secondary output stays secondary while the existing primary is live.
     assert!(server.sync_display(1, 1280, 720, 5_120, 32, ZdsPixelFormat::Bgra32, false));
