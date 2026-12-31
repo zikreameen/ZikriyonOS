@@ -262,11 +262,11 @@ fn replace_line(len: usize, new_line: &[u8]) {
     }
 }
 
-const BUILTIN_NAMES: [&str; 37] = [
+const BUILTIN_NAMES: [&str; 38] = [
     "help", "clear", "uname", "hostname", "ls", "cat", "echo", "pwd", "cd", "mkdir", "rm",
     "touch", "cp", "mv", "mkfs", "install", "mount", "umount", "chmod", "stat", "df", "sync",
     "free", "dmesg", "ps", "lsblk", "uptime", "date", "hwclock", "sleep", "head", "tail",
-    "wc", "grep", "reboot", "poweroff", "exit",
+    "wc", "grep", "reboot", "poweroff", "suspend", "exit",
 ];
 
 /// Tab completion: builtin names for the first word, file paths for words with '/'.
@@ -1072,6 +1072,7 @@ fn cmd_help() {
     out!("  Keymap: tap Space = space; hold Space (>= 180 ms) + C/X/V = copy/cut/paste (keymap ...)\n");
     out!("  reboot            reboot the machine\n");
     out!("  poweroff          power off the machine\n");
+    out!("  suspend           suspend to RAM (if supported by kernel/platform)\n");
     out!("  exit              stop zik-sh (halts the machine)\n");
 }
 
@@ -3133,6 +3134,7 @@ fn cmd_sync() {
 }
 
 fn cmd_reboot() {
+    crate::zdm::audio::play_transition(crate::zdm::audio::AudioCue::Restart, 520);
     out!("ZikriyonOS: rebooting...\n");
     umount_all();
     log_line("shutdown: reboot");
@@ -3145,7 +3147,22 @@ fn cmd_reboot() {
     }
 }
 
+fn cmd_suspend() {
+    crate::zdm::audio::play_transition(crate::zdm::audio::AudioCue::Sleep, 650);
+    out!("ZikriyonOS: suspending to RAM...\n");
+    unsafe {
+        sync();
+        let result = reboot(RB_SW_SUSPEND);
+        if result < 0 {
+            out!("suspend: kernel or platform does not support software suspend (error {})\n", result);
+        } else {
+            out!("ZikriyonOS: resumed from suspend.\n");
+        }
+    }
+}
+
 pub fn cmd_poweroff() {
+    crate::zdm::audio::play_transition(crate::zdm::audio::AudioCue::Shutdown, 650);
     out!("ZikriyonOS: powering off...\n");
     umount_all();
     log_line("shutdown: poweroff");
@@ -6781,6 +6798,7 @@ fn run_simple(line: &str) {
         }
         "reboot" => cmd_reboot(),
         "poweroff" => cmd_poweroff(),
+        "suspend" => cmd_suspend(),
         "exit" => {
             out!("zik-sh: exiting — halting ZikriyonOS\n");
             halt();

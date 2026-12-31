@@ -5,6 +5,8 @@
 //! orchestrator; it renders dirty windows into these surfaces, composites them in
 //! z-order through clipped damage regions, and flushes those regions to scanout.
 
+pub mod audio;
+
 use crate::compositor::{DirtyRects, Rect, SHADOW_PAD};
 use crate::sys::{mmap, munmap};
 

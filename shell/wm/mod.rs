@@ -916,8 +916,8 @@ unsafe fn qs_choose() {
         0 => { WP = (WP + 1) % 3; }
         1 => { tz_cycle(); }
         2 => { QS = false; ABOUT = true; }
-        3 => { QS = false; LAUNCHER = true; LAUNCH_SEL = 4; LQLEN = 0; }
-        4 => { QS = false; POWER = true; POWER_SEL = 0; }
+        3 => { QS = false; LAUNCHER = true; crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); LAUNCH_SEL = 4; LQLEN = 0; }
+        4 => { QS = false; POWER = true; POWER_SEL = 0; crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
         _ => {}
     }
     draw_all();
@@ -1084,12 +1084,12 @@ fn cstr_bytes(b: &[u8]) -> &[u8] {
 }
 
 /// Power menu (Cosmic): clock pill pe click -> Shut down / Restart / Cancel.
-const POWER_ITEMS: [&str; 3] = ["Shut down", "Restart", "Cancel"];
+const POWER_ITEMS: [&str; 4] = ["Shut down", "Restart", "Sleep", "Cancel"];
 
 unsafe fn draw_power() {
     let t = theme();
     let pw = 300u32;
-    let ph = 196u32;
+    let ph = 232u32;
     let px = (FB_W - pw) / 2;
     let py = 120u32;
     fb_rect(px + 5, py + 6, pw, ph, t.panel_shadow.0, t.panel_shadow.1, t.panel_shadow.2);
@@ -1098,7 +1098,7 @@ unsafe fn draw_power() {
     fb_text(px + 18, py + 16, "Power", 2, c_text().0, c_text().1, c_text().2);
     fb_text(px + 18, py + 44, "ZikriyonOS 7.1.0", 1, c_dim().0, c_dim().1, c_dim().2);
     let mut i = 0usize;
-    while i < 3 {
+    while i < POWER_ITEMS.len() {
         let iy = py + 70 + i as u32 * 36;
         let sel = i == POWER_SEL;
         let row = if sel { t.panel_selected } else { t.panel_item };
@@ -1112,6 +1112,7 @@ unsafe fn power_choose() {
     match POWER_SEL {
         0 => { POWER = false; crate::shell::run("poweroff"); }
         1 => { POWER = false; crate::shell::run("reboot"); }
+        2 => { POWER = false; crate::shell::run("suspend"); }
         _ => { POWER = false; }
     }
     draw_all();
@@ -1720,6 +1721,7 @@ unsafe fn launch_choose() {
         }
         _ => {}
     }
+    crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::WindowOpen, mono_ms());
     LAUNCHER = false;
 }
 
@@ -2674,6 +2676,7 @@ pub fn login_screen() -> bool {
         let mut ev = [0u8; 24];
         ioctl(0, 0x4B3A, 1); // KD_GRAPHICS
         loop {
+            crate::zdm::audio::pump();
             // ---- draw ----
             draw_dm_bg();
             let uname = core::str::from_utf8(&user[..ulen]).unwrap_or("");
@@ -2714,6 +2717,7 @@ pub fn login_screen() -> bool {
                         return true;
                     }
                     pwlen = 0;
+                    crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::Alert, mono_ms());
                     msg = "Incorrect password — try again";
                     continue;
                 }
@@ -2857,8 +2861,10 @@ pub fn gui_run() {
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
         draw_all();
+        crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::OpenOs, mono_ms());
         let mut ev = [0u8; 24];
         loop {
+            crate::zdm::audio::pump();
             let mut exited = [crate::process::ProcessExit {
                 pid: 0, app_id: 0, generation: 0, status: 0,
             }; crate::process::MAX_MANAGED_PROCESSES];
@@ -3006,6 +3012,7 @@ pub fn gui_run() {
                     if code == 64 {
                         // F6: Zikriyon Store
                         STORE = !STORE;
+                        if STORE { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
                         STORE_SEL = 0;
                         draw_all();
                         continue;
@@ -3055,6 +3062,7 @@ pub fn gui_run() {
                     if code == 61 {
                         // F3: workspace overview
                         OV = !OV;
+                        if OV { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
                         OV_SEL = FOCUS;
                         draw_all();
                         continue;
@@ -3071,6 +3079,7 @@ pub fn gui_run() {
                     if code == 66 {
                         // F8: installer wizard
                         INST = !INST;
+                        if INST { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
                         INST_N = 0;
                         draw_all();
                         continue;
@@ -3108,8 +3117,8 @@ pub fn gui_run() {
                     }
                     if POWER {
                         match code {
-                            103 => { POWER_SEL = if POWER_SEL == 0 { 2 } else { POWER_SEL - 1 }; draw_all(); }
-                            108 => { POWER_SEL = (POWER_SEL + 1) % 3; draw_all(); }
+                            103 => { POWER_SEL = if POWER_SEL == 0 { 3 } else { POWER_SEL - 1 }; draw_all(); }
+                            108 => { POWER_SEL = (POWER_SEL + 1) % 4; draw_all(); }
                             28 => power_choose(),
                             1 => { POWER = false; draw_all(); }
                             _ => {}
@@ -3201,6 +3210,7 @@ pub fn gui_run() {
                     }
                     if code == 59 {
                         // F1: toggle the launcher
+                        crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms());
                         LAUNCHER = true;
                         LAUNCH_SEL = 0;
                         draw_all();
@@ -3209,6 +3219,7 @@ pub fn gui_run() {
                     if code == 88 {
                         // F12: shortcut keys overlay
                         KEYS = !KEYS;
+                        if KEYS { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
                         draw_all();
                         continue;
                     }
@@ -3600,11 +3611,14 @@ pub fn gui_run() {
                             } else if CUR_X >= FB_W.saturating_sub(380) {
                                 if CUR_X >= FB_W.saturating_sub(152) {
                                     CAL = !CAL;
+                                    if CAL { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
                                 } else if CUR_X < FB_W.saturating_sub(316) {
                                     NOTIF = !NOTIF;
+                                    if NOTIF { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::Notify, mono_ms()); }
                                     QS = false;
                                 } else {
                                     QS = !QS;
+                                    if QS { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
                                     NOTIF = false;
                                 }
                             }
@@ -3668,6 +3682,7 @@ pub fn gui_run() {
                         }
                         if value == 1 && CUR_Y >= FB_H.saturating_sub(theme().dock_height) && CUR_X >= FB_W.saturating_sub(152) {
                             CAL = !CAL;
+                            if CAL { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
                             draw_all();
                             continue;
                         }
@@ -3698,7 +3713,7 @@ pub fn gui_run() {
                             let pw = 300u32;
                             let px = (FB_W - pw) / 2;
                             let py = 120u32;
-                            if CUR_X >= px && CUR_X < px + pw && CUR_Y >= py + 70 && CUR_Y < py + 70 + 3 * 36 {
+                            if CUR_X >= px && CUR_X < px + pw && CUR_Y >= py + 70 && CUR_Y < py + 70 + 4 * 36 {
                                 POWER_SEL = ((CUR_Y - py - 70) / 36) as usize;
                                 power_choose();
                                 continue;

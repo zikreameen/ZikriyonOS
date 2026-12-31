@@ -14,6 +14,13 @@ fi
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE"/{dev,proc,sys,tmp,etc,root,bin,mnt,var/log,usr/bin,var/lib/zos,zos,usr/share/zikos}
+# Deterministically synthesize and embed the built-in Paper Glass PCM system cues.
+SOUND_OUT="$ROOT/build/paper-glass-sounds"
+python3 "$ROOT/assets/sounds/paper-glass/generate.py" --output-dir "$SOUND_OUT"
+mkdir -p "$STAGE/usr/share/sounds/paper-glass"
+cp "$SOUND_OUT"/*.wav "$STAGE/usr/share/sounds/paper-glass/"
+cp "$SOUND_OUT/manifest.json" "$STAGE/usr/share/sounds/paper-glass/manifest.json"
+chmod 644 "$STAGE"/usr/share/sounds/paper-glass/*
 cp "$ROOT/initramfs/init" "$STAGE/init"
 chmod 755 "$STAGE/init"
 cp "$ROOT/initramfs/usr/bin/zds-probe" "$STAGE/usr/bin/zds-probe"
