@@ -364,7 +364,8 @@ pub extern "C" fn zds_probe_main() -> ! {
                 let event_offset = 24 + event_index * 24;
                 let kind = response[event_offset];
                 let key_code = get_u16(&response, event_offset + 2);
-                let pressed = get_u32(&response, event_offset + 16) as i32;
+                // ZDS v1 event wire layout stores value at +4 and sequence at +16.
+                let pressed = get_u32(&response, event_offset + 4) as i32;
                 let event_surface = get_u32(&response, event_offset + 20);
                 if kind == 7 && key_code == 30 && pressed == 1 && event_surface == handle {
                     key_seen = true;
