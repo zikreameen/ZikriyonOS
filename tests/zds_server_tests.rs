@@ -339,3 +339,18 @@ fn unregistering_a_surface_releases_its_pointer_capture() {
     assert!(server.unregister_surface(202));
     assert_eq!(server.pointer_capture_slot(), None);
 }
+
+
+#[test]
+fn legacy_wm_input_and_surface_sync_do_not_pollute_app_event_queue() {
+    let mut server = ZdsServer::new();
+    assert!(server.sync_surface(
+        1, 1, 0, Rect::new(0, 0, 60, 40), 0,
+        ZdsPixelFormat::Bgra32, true, true,
+    ));
+    assert_eq!(server.pending_events(), 0);
+    assert!(server.route_pointer(10, 10, 1, true));
+    assert!(server.route_pointer(10, 10, 1, false));
+    assert!(server.route_key(30, true));
+    assert_eq!(server.pending_events(), 0);
+}
