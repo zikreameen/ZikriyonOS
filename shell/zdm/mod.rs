@@ -274,6 +274,24 @@ impl ZdmManager {
         Ok(())
     }
 
+    /// Zero a retired client's ZDM buffer before its fixed slot can be reused.
+    /// This prevents pixels from a previous process generation leaking into a
+    /// newly granted surface even when the backing mapping is retained.
+    pub fn clear_surface(&mut self, slot: usize) -> bool {
+        let Some(surface) = self.surfaces.get_mut(slot) else {
+            return false;
+        };
+        if !surface.is_allocated() {
+            return false;
+        }
+        unsafe {
+            core::ptr::write_bytes(surface.buffer, 0, surface.buffer_len);
+        }
+        surface.dirty = true;
+        self.damage.add(surface.bounds, self.screen_width, self.screen_height);
+        true
+    }
+
     pub fn mark_dirty(&mut self, slot: usize) {
         if let Some(surface) = self.surfaces.get_mut(slot) {
             if surface.visible {
