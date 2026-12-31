@@ -35,7 +35,7 @@ The endpoint currently accepts HELLO only. Surface create/update/destroy, focus,
 - SO_PEERCRED is read immediately after accept4, before any request is decoded.
 - The session registry has seven fixed slots. Duplicate PID/client identities and stale generations are rejected.
 - The current server dispatches only HELLO. It does not yet expose surface/event APIs.
-- A fixed-capacity ZDS capability registry now binds logical surface IDs and compositor slots to authenticated client/app/process generations. Grants support least-privilege create/update/destroy/focus/event-read operations and generation-scoped revocation. Disconnect cleanup extracts only grants for the retired client/process generation, unregisters their logical ZDS surfaces, zeroes the corresponding ZDM pixel buffers, and hides those buffers before slots can be reused. The registry is still not wired into live surface IPC dispatch.
+- A fixed-capacity ZDS capability registry now binds logical surface IDs and compositor slots to authenticated client/app/process generations. Grants support least-privilege create/update/destroy/focus/event-read operations and generation-scoped revocation. Disconnect cleanup extracts only grants for the retired client/process generation, unregisters their logical ZDS surfaces, releases the exact generation-tagged ZDM app-slot lease, zeroing and hiding its buffer before that slot can be reused. Capability grants now retain the allocator generation as well as their own grant generation. The registry is still not wired into live surface IPC dispatch.
 
 Do not enable surface/event dispatch until the following are implemented and tested:
 - A ZDM-owned surface buffer bridge with bounded pixel updates. No raw pointer or framebuffer descriptor is passed to an app.
@@ -107,6 +107,12 @@ initial separate app layer, not yet a unified z-order interleaved with WM
 windows. App surfaces can be configured only through a generation-bound lease;
 pixel writes remain bounded and ZDM-owned.
 
-The expanded ZDS surface registry, capability-to-lease integration, live IPC
-surface dispatch, and client-side rendering protocol are not yet enabled. The
-IPC endpoint remains HELLO-only.
+The ZDS fixed-capacity registry now covers all 14 compositor slots, matching the
+seven legacy WM slots plus seven app slots. Capability grants are restricted to
+the app-only range (7-13) and retain the exact ZDM lease generation for safe
+retirement. Disconnect cleanup now releases only that exact lease, so an old
+grant cannot clear a slot already reassigned to another process generation.
+
+The capability registry is not yet connected to live create/update/destroy
+requests. Surface dispatch, focus/event-read transport, and the client-side
+pixel protocol are not yet enabled. The IPC endpoint remains HELLO-only.
