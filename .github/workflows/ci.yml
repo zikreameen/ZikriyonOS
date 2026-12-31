@@ -45,6 +45,9 @@ jobs:
           ! readelf -l "$PROBE" | grep -q INTERP
           ! readelf -d "$PROBE" | grep -q NEEDED
           echo "ZDS probe ELF size=$(stat -c%s "$PROBE") bytes"
+      - name: Exercise static ZDS surface lifecycle against protocol fixture
+        working-directory: .
+        run: python3 tests/zds_probe_mock_server.py userland/target/release/zds-probe
       - name: Verify no_std / no libc in the crate
         run: |
           grep -q '#!\[no_std\]' userland/src/main.rs
