@@ -127,7 +127,8 @@ mod tests {
     #[test]
     fn round_trip_header_and_request_id() {
         let mut frame = [0u8; ZDS_HEADER_LEN + 4];
-        encode_header(&mut frame, ZdsOpcode::SurfaceCreate, frame.len(), 0x1234).unwrap();
+        let frame_len = frame.len();
+        encode_header(&mut frame, ZdsOpcode::SurfaceCreate, frame_len, 0x1234).unwrap();
         let decoded = decode_header(&frame).unwrap();
         assert_eq!(decoded.opcode, ZdsOpcode::SurfaceCreate);
         assert_eq!(decoded.message_len as usize, frame.len());
