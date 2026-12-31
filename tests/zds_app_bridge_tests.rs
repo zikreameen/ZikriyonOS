@@ -1,0 +1,149 @@
+#[path = "../core/compositor/mod.rs"]
+mod compositor;
+
+mod sys {
+    static mut TEST_BUFFER: [u8; 65_536] = [0; 65_536];
+
+    pub unsafe fn mmap(
+        _addr: usize,
+        len: usize,
+        _prot: usize,
+        _flags: usize,
+        _fd: isize,
+        _off: usize,
+    ) -> isize {
+        if len > 65_536 { return -12; }
+        core::ptr::addr_of_mut!(TEST_BUFFER).cast::<u8>() as isize
+    }
+
+    pub unsafe fn munmap(_addr: *mut u8, _len: usize) -> isize { 0 }
+}
+
+#[path = "../shell/zdm/mod.rs"]
+mod zdm;
+#[path = "../shell/zds/mod.rs"]
+mod zds;
+
+use compositor::Rect;
+use zds::bridge::{ZdsAppSurfaceBridge, ZdsSurfaceBridgeError};
+use zds::capability::ZdsSurfaceGrant;
+use zds::ZdsServer;
+
+fn screen() -> zdm::ZdmManager {
+    let mut manager = zdm::ZdmManager::new();
+    manager.set_screen_size(320, 240);
+    manager
+}
+
+#[test]
+fn bridge_creates_lease_bound_surface_and_enforces_client_ownership() {
+    let mut bridge = ZdsAppSurfaceBridge::new();
+    let mut manager = screen();
+    let mut server = ZdsServer::new();
+    let bounds = Rect::new(20, 30, 80, 60);
+    let grant = bridge.create(&mut manager, &mut server, 41, 7, 9, bounds, true).unwrap();
+
+    assert_eq!(bridge.active_surfaces(), 1);
+    assert_eq!(grant.client_id, 41);
+    assert_eq!(grant.app_id, 7);
+    assert_eq!(grant.process_generation, 9);
+    assert_eq!(grant.wm_slot as usize, zdm::ZDM_APP_SURFACE_START);
+    assert!(manager.owns_app_slot(zdm::ZdmAppSlotLease {
+        client_id: grant.client_id,
+        process_generation: grant.process_generation,
+        slot: grant.wm_slot,
+        generation: grant.slot_generation,
+    }));
+    assert!(server.surface(grant.wm_slot as usize).is_some());
+    let surface = manager.get(grant.wm_slot as usize).unwrap();
+    assert!(surface.visible && surface.is_allocated());
+
+    bridge.write_pixels(&mut manager, 41, 7, 9, grant.surface_id, 0, &[9, 8, 7, 255]).unwrap();
+    let buffer = manager.get(grant.wm_slot as usize).unwrap();
+    assert_eq!(unsafe { core::slice::from_raw_parts(buffer.buffer, 4) }, &[9, 8, 7, 255]);
+
+    assert_eq!(
+        bridge.write_pixels(&mut manager, 42, 7, 9, grant.surface_id, 0, &[1, 2, 3, 4]),
+        Err(ZdsSurfaceBridgeError::NotOwner),
+    );
+    assert_eq!(
+        bridge.update(&mut manager, &mut server, 42, 7, 9, grant.surface_id, bounds, true),
+        Err(ZdsSurfaceBridgeError::NotOwner),
+    );
+}
+
+#[test]
+fn bridge_updates_focuses_destroys_and_prevents_stale_lease_reuse() {
+    let mut bridge = ZdsAppSurfaceBridge::new();
+    let mut manager = screen();
+    let mut server = ZdsServer::new();
+    let original = Rect::new(10, 10, 60, 50);
+    let grant = bridge.create(&mut manager, &mut server, 11, 3, 4, original, true).unwrap();
+
+    let moved = Rect::new(40, 30, 70, 60);
+    bridge.update(&mut manager, &mut server, 11, 3, 4, grant.surface_id, moved, true).unwrap();
+    assert_eq!(server.surface(grant.wm_slot as usize).unwrap().bounds, moved);
+    bridge.focus(&mut manager, &mut server, 11, 3, 4, grant.surface_id).unwrap();
+    assert_eq!(server.focused_surface(), grant.surface_id);
+    assert!(manager.get(grant.wm_slot as usize).unwrap().active);
+
+    bridge.destroy(&mut manager, &mut server, 11, 3, 4, grant.surface_id).unwrap();
+    assert_eq!(bridge.active_surfaces(), 0);
+    assert!(server.surface(grant.wm_slot as usize).is_none());
+    let retired = manager.get(grant.wm_slot as usize).unwrap();
+    assert!(!retired.visible && !retired.active);
+    assert_eq!(unsafe { core::slice::from_raw_parts(retired.buffer, 4) }, &[0, 0, 0, 0]);
+
+    assert_eq!(
+        bridge.write_pixels(&mut manager, 11, 3, 4, grant.surface_id, 0, &[1, 2, 3, 4]),
+        Err(ZdsSurfaceBridgeError::NotOwner),
+    );
+    let replacement = bridge.create(&mut manager, &mut server, 22, 5, 6, original, false).unwrap();
+    assert_eq!(replacement.wm_slot, grant.wm_slot);
+    assert_ne!(replacement.slot_generation, grant.slot_generation);
+}
+
+#[test]
+fn bridge_disconnect_retires_only_the_exiting_process_and_its_events() {
+    let mut bridge = ZdsAppSurfaceBridge::new();
+    let mut manager = screen();
+    let mut server = ZdsServer::new();
+    let bounds = Rect::new(0, 0, 50, 50);
+    let first = bridge.create(&mut manager, &mut server, 31, 4, 8, bounds, true).unwrap();
+    let other = bridge.create(&mut manager, &mut server, 32, 5, 9, bounds, true).unwrap();
+    assert!(server.route_pointer(10, 10, 1, true));
+
+    let mut retired = [ZdsSurfaceGrant::EMPTY; zds::MAX_ZDS_SURFACES - zds::MAX_ZDS_WM_SURFACES];
+    let count = bridge.disconnect(&mut manager, &mut server, 31, 8, &mut retired);
+    assert_eq!(count, 1);
+    assert_eq!(retired[0].surface_id, first.surface_id);
+    assert!(server.surface(first.wm_slot as usize).is_none());
+    assert!(server.surface(other.wm_slot as usize).is_some());
+    assert_eq!(bridge.active_surfaces(), 1);
+    while let Some(event) = server.pop_event() {
+        assert_eq!(event.client_id, 32);
+    }
+}
+
+#[test]
+fn bridge_exhausts_exactly_seven_app_slots_without_touching_wm_slots() {
+    let mut bridge = ZdsAppSurfaceBridge::new();
+    let mut manager = screen();
+    let mut server = ZdsServer::new();
+    let bounds = Rect::new(1, 1, 20, 20);
+    for index in 0..zdm::MAX_ZDM_APP_SURFACES {
+        let grant = bridge.create(
+            &mut manager, &mut server, index as u32 + 1, index as u16 + 1,
+            index as u32 + 10, bounds, false,
+        ).unwrap();
+        assert_eq!(grant.wm_slot as usize, zdm::ZDM_APP_SURFACE_START + index);
+    }
+    assert_eq!(bridge.active_surfaces(), zdm::MAX_ZDM_APP_SURFACES);
+    assert_eq!(
+        bridge.create(&mut manager, &mut server, 99, 99, 99, bounds, false),
+        Err(ZdsSurfaceBridgeError::NoSlots),
+    );
+    for slot in 0..zdm::MAX_ZDM_WM_SURFACES {
+        assert!(!manager.get(slot).unwrap().visible);
+    }
+}
