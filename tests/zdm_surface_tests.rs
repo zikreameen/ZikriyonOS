@@ -343,3 +343,25 @@ fn zdm_app_surface_rejects_invalid_geometry_and_stale_lease() {
     assert!(manager.release_app_slot(lease));
     assert!(!manager.sync_app_surface(lease, "stale", Rect::new(1, 1, 10, 10), 0, false, true));
 }
+
+
+#[test]
+fn zdm_app_surface_order_respects_z_index_and_stable_ties() {
+    let mut manager = zdm::ZdmManager::new();
+    manager.set_screen_size(200, 160);
+    let first = manager.allocate_app_slot(1, 1).unwrap();
+    let second = manager.allocate_app_slot(2, 1).unwrap();
+    let third = manager.allocate_app_slot(3, 1).unwrap();
+    let bounds = Rect::new(10, 10, 30, 20);
+
+    assert!(manager.sync_app_surface(first, "first", bounds, 20, false, true));
+    assert!(manager.sync_app_surface(second, "second", bounds, 5, false, true));
+    assert!(manager.sync_app_surface(third, "third", bounds, 20, false, true));
+
+    let mut order = [0usize; zdm::MAX_ZDM_APP_SURFACES];
+    let count = manager.app_surface_order(&mut order);
+    assert_eq!(count, 3);
+    assert_eq!(order[0], second.slot as usize);
+    assert_eq!(order[1], first.slot as usize);
+    assert_eq!(order[2], third.slot as usize);
+}
