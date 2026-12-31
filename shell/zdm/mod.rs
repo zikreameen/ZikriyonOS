@@ -1,4 +1,6 @@
 //! Zikriyon Display Manager (ZDM) surface registry.
+
+pub mod audio;
 //!
 //! Owns per-window geometry, stacking, focus/visibility state, bounded damage, and
 //! 32-bit BGRA off-screen surface storage. The WM remains the event/input owner while
