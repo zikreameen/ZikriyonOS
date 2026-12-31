@@ -100,3 +100,32 @@ fn revoked_surface_handle_cannot_be_reused_by_old_client() {
         Err(ZdsCapabilityError::NotOwner)
     );
 }
+
+#[test]
+fn disconnect_take_returns_only_matching_generation_for_runtime_cleanup() {
+    let mut caps = registry();
+    caps.grant(10, 7, 44, 1001, 1, CAP_SURFACE_DESTROY).unwrap();
+    caps.grant(10, 7, 44, 1002, 2, CAP_SURFACE_DESTROY).unwrap();
+    caps.grant(10, 7, 45, 1003, 3, CAP_SURFACE_DESTROY).unwrap();
+
+    let mut retired = [zds::capability::ZdsSurfaceGrant::EMPTY; zds::MAX_ZDS_SURFACES];
+    let count = caps.take_client_grants(10, 44, &mut retired);
+
+    assert_eq!(count, 2);
+    assert_eq!(retired[0].surface_id, 1001);
+    assert_eq!(retired[1].surface_id, 1002);
+    assert!(caps.lookup(1001).is_none());
+    assert!(caps.lookup(1002).is_none());
+    assert!(caps.lookup(1003).is_some());
+    assert_eq!(caps.len(), 1);
+}
+
+#[test]
+fn generation_wrap_skips_values_still_held_by_live_grants() {
+    let mut caps = registry();
+    let first = caps.grant(10, 7, 44, 1001, 1, CAP_SURFACE_UPDATE).unwrap();
+    caps.next_generation = u32::MAX;
+    let second = caps.grant(11, 8, 55, 1002, 2, CAP_SURFACE_UPDATE).unwrap();
+    assert_ne!(first.generation, second.generation);
+    assert_ne!(second.generation, 0);
+}
