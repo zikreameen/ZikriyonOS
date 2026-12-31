@@ -391,6 +391,34 @@ impl ZdmManager {
         self.app_slots.len()
     }
 
+    /// Return visible, allocated app slots in ascending compositor z-order.
+    /// Equal z-indices are stable and ordered by slot number.
+    pub fn app_surface_order(&self, out: &mut [usize; MAX_ZDM_APP_SURFACES]) -> usize {
+        let mut count = 0usize;
+        let mut slot = ZDM_APP_SURFACE_START;
+        while slot < MAX_ZDM_SURFACES {
+            let surface = &self.surfaces[slot];
+            if surface.visible && surface.is_allocated() {
+                let mut insert_at = count;
+                while insert_at > 0 {
+                    let previous_slot = out[insert_at - 1];
+                    let previous = &self.surfaces[previous_slot];
+                    if previous.z_index < surface.z_index
+                        || (previous.z_index == surface.z_index && previous_slot < slot)
+                    {
+                        break;
+                    }
+                    out[insert_at] = previous_slot;
+                    insert_at -= 1;
+                }
+                out[insert_at] = slot;
+                count += 1;
+            }
+            slot += 1;
+        }
+        count
+    }
+
     pub fn record_frame(
         &mut self,
         regions: u32,
