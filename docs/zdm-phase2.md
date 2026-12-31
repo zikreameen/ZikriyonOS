@@ -1,39 +1,44 @@
-# Zikriyon Display Manager (ZDM) Phase 2
+# Zikriyon Display Manager (ZDM)
 
 ## Ownership
 
-ZDM owns window-surface state and composition policy:
-- fixed-capacity surface slots matching the current seven-window WM limit;
-- per-surface off-screen BGRA32 storage, geometry, stride, and screen-space origin;
-- z-order, title, active/focus state, visibility, and dirty state;
-- old/new geometry invalidation through the fixed-capacity core damage queue.
+ZDM owns per-window pixel storage and composition policy:
+- fixed-capacity surface registry with 14 slots;
+- slots 0-6 are reserved for the legacy window manager;
+- slots 7-13 are leased to authenticated ZDS application clients;
+- BGRA32 off-screen storage, geometry, stride, origin, visibility, focus and z-order;
+- fixed-capacity damage tracking and clipped repaint policy.
 
-The existing WM remains the keyboard, pointer, touch, and window-lifecycle event owner during this migration. It mirrors its current state into ZDM so the renderer can be moved without changing the user-facing event model in one risky rewrite.
+The WM remains the keyboard, pointer, touch, and legacy window-lifecycle orchestrator. It mirrors its own surfaces into ZDM. Independent app surfaces enter through the authenticated ZDS bridge; apps never receive framebuffer pointers or direct compositor access.
 
-## Surface storage
+## Surface storage and ownership
 
-Each visible surface receives a lazily allocated anonymous mapping sized for its window bounds plus the configured 8px shadow margin. Storage is BGRA32 and is zero-initialized. A resize grows the mapping safely and releases the old mapping with `munmap`. Surface slots are fixed; no Rust heap allocator or `std` is introduced.
+Surface buffers are lazily allocated anonymous mappings and zero-initialized. Resizes and teardown release old storage safely. Application slots are assigned by a server-side allocator and represented by generation-tagged leases bound to client and process generations. Applications cannot choose compositor slots or opaque surface IDs.
 
-## Damage contract
+Releasing an exact app lease clears its pixel buffer, hides the surface, and prevents stale owners from modifying a later allocation. Pixel writes are bounded and copied into ZDM-owned BGRA32 storage.
 
-- Reuse `core/compositor::DirtyRects` and `SHADOW_PAD = 8`.
-- Geometry changes invalidate both the previous and new bounds.
-- Focus, z-order, visibility, and title changes mark the surface dirty.
-- Screen-size changes and allocation failures request a safe full-screen redraw.
-- Queue overflow retains the existing full-frame fallback.
+## Composition and damage
 
-## Current implementation status
+The compositor replays visible WM and app surfaces in one global z-order. WM and app slot ranges remain disjoint for ownership, while their windows can be interleaved in the stack. Desktop overlays, dock and cursor remain above the window stack.
 
-This phase adds the surface registry, off-screen storage allocation, geometry/state synchronization from the WM, and CI enforcement that `shell/zdm` exists. The WM now renders dirty windows into independent BGRA32 surface buffers and composites them bottom-to-top over the desktop back buffer. Window focus/content changes mark the relevant surface dirty; geometry, stacking, visibility, and screen-size changes are mirrored into ZDM.
+Geometry changes invalidate old and new bounds. Focus, stacking, visibility and content changes mark relevant surfaces dirty. The WM consumes clipped damage regions, restores desktop pixels, composites intersecting surfaces, redraws overlays/cursor through the clip, and flushes affected scanout rows. Unknown overlay transitions, initial frames, wallpaper/theme changes and damage-queue overflow retain a safe full-screen fallback.
 
-The WM now consumes the damage queue as repaint regions. For each clipped region it restores the desktop, composites all visible window surfaces in z-order, redraws shell overlays and the cursor through the same clip, and flushes only the affected scanout rows from the back buffer. Previous and current cursor footprints are invalidated. Dock changes invalidate the 46px dock strip. Unknown overlay transitions, wallpaper/theme changes, initial frames, and queue overflow use a safe full-screen redraw.
+ZDM records region count, repainted pixels, scanout bytes, elapsed milliseconds and full-redraw status. These are instrumentation, not proof of a performance improvement.
 
-The current damage model is conservative: generic `draw_all()` invalidates the focused window, dock, and cursor; an active or recently closed overlay triggers a full-screen fallback. A one-second dock-only tick now updates the dock without marking the focused window or cursor dirty. ZDM records regions, repainted pixels, scanout bytes, elapsed milliseconds, and whether the frame used the full-screen fallback; the System Monitor displays these counters. These counters are instrumentation, not a benchmark claim.
+## Validation completed
 
-Host-side CI tests cover rectangle clipping, shadow expansion, touching-region coalescing, off-screen rejection, queue overflow, surface allocation, movement damage, fixed-slot bounds, frame metric recording, framebuffer clip isolation, surface blitting, and region-only scanout copies. Remaining ZDM validation is repeatable repaint-area/bytes/time benchmarks. BIOS/UEFI/GUI smoke tests stay deferred until the final build window opens after ZDM and ZDS are complete.
+Host-side CI covers rectangle clipping, shadow expansion, damage coalescing/overflow, surface allocation and movement, fixed-slot bounds, app lease ownership and generation safety, pixel-write bounds, buffer zeroization, global z-order, framebuffer clip isolation, surface blitting and region-only scanout copies.
 
-Do not claim lower CPU use or scanout bandwidth until the integrated path is measured.
+The integrated BIOS, UEFI and GUI QEMU smoke workflow has passed on pushes to `main`. GUI acceptance verifies three overlapping ZDS app surfaces by sampling their expected framebuffer colors, checks that the sampled frame used bounded partial damage rather than a full-screen redraw, injects keyboard input, and requires the static ZDS probe to exit successfully after its surface lifecycle.
+
+## Remaining work before ZDM is considered complete
+
+- Run repeatable repaint-area, scanout-byte and elapsed-time benchmarks across representative window movement, resize, focus, dock and overlay workloads.
+- Reduce conservative full-screen fallbacks where correctness can be preserved, and add regression tests for each optimized transition.
+- Validate on physical display hardware and additional resolutions; QEMU success is not a substitute for real hardware coverage.
+
+Do not claim lower CPU use or scanout bandwidth until measured benchmarks support it.
 
 ## ZDS boundary
 
-ZDS (Zikriyon Display Server) remains a separate later component. It will own display-device coordination, application surface registration protocol, display events, and multi-display lifecycle. ZDM owns per-window state and composition. ZDS must not absorb ZDM's compositor responsibilities.
+ZDS owns display coordination, authenticated application surface lifecycle and client-event delivery. ZDM remains the sole owner of per-window pixel buffers, composition, z-order rendering and damage policy.
