@@ -112,7 +112,9 @@ The ZDS fixed-capacity registry now covers all 14 compositor slots, matching the
 seven legacy WM slots plus seven app slots. Capability grants are restricted to
 the app-only range (7-13) and retain the exact ZDM lease generation for safe
 retirement. Disconnect cleanup now releases only that exact lease, so an old
-grant cannot clear a slot already reassigned to another process generation.
+grant cannot clear a slot already reassigned to another process generation. It
+also discards queued events for the disconnected client while preserving other
+clients' pending event order.
 Both ZDM and ZDS reject overflowing surface coordinates; ZDM also rejects
 visible app surfaces whose origin is outside the display while allowing safe
 right/bottom edge clipping. Pointer routing tests cover the expanded app range.
