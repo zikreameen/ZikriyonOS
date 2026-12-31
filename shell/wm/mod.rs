@@ -3667,6 +3667,15 @@ pub fn gui_run() {
                             }
                         }
                         if value == 1 {
+                            // App surfaces are the top visual layer above legacy WM
+                            // windows. Once ZDS has routed this click to an app,
+                            // the legacy WM must not also activate a covered window.
+                            if crate::zds::ZDS.hit_test(CUR_X, CUR_Y)
+                                .map(|surface| surface.wm_slot as usize >= crate::zds::MAX_ZDS_WM_SURFACES)
+                                .unwrap_or(false)
+                            {
+                                continue;
+                            }
                             // press: focus the window under the cursor; start drag on its title bar
                             let mut hit: i32 = -1;
                             let mut i = 0usize;
