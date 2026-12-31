@@ -3526,6 +3526,7 @@ pub fn gui_run() {
                             draw_all();
                         }
                     } else if etype == 1 && code == 272 {
+                        let pointer_overlay = wm_overlay_hit(CUR_X, CUR_Y);
                         let pointer_captured = wm_pointer_captures(CUR_X, CUR_Y);
                         let capture_slot = crate::zds::ZDS.pointer_capture_slot();
                         let app_hit = match capture_slot {
@@ -3541,7 +3542,7 @@ pub fn gui_run() {
                                 let _ = crate::zds::ipc::SERVER.sync_focus_to_zdm();
                             }
                         }
-                        if app_hit { continue; }
+                        if app_hit || (capture_slot.is_some() && pointer_overlay) { continue; }
                         if value == 1 && CTX {
                             // click inside the context menu chooses the item
                             if CUR_X >= CTX_X && CUR_X < CTX_X + 170 && CUR_Y >= CTX_Y + 12 && CUR_Y < CTX_Y + 12 + 84 {
