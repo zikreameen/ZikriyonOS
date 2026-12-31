@@ -15,7 +15,7 @@ fn registry() -> ZdsCapabilityRegistry {
 #[test]
 fn grant_binds_surface_to_authenticated_process_generation() {
     let mut caps = registry();
-    let grant = caps.grant(10, 7, 44, 1001, 16, CAP_SURFACE_UPDATE | CAP_EVENT_READ).unwrap();
+    let grant = caps.grant(10, 7, 44, 1001, 9, CAP_SURFACE_UPDATE | CAP_EVENT_READ).unwrap();
     assert_eq!(grant.wm_slot, 9);
     assert!(caps.authorize(10, 7, 44, 1001, grant.generation, ZdsOperation::Update).is_ok());
     assert!(caps.authorize(10, 7, 44, 1001, grant.generation, ZdsOperation::ReadEvents).is_ok());
