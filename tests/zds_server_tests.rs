@@ -355,3 +355,22 @@ fn legacy_wm_input_and_surface_sync_do_not_pollute_app_event_queue() {
     assert!(server.route_key(30, true));
     assert_eq!(server.pending_events(), 0);
 }
+
+
+#[test]
+fn hiding_a_surface_releases_its_pointer_capture() {
+    let mut server = ZdsServer::new();
+    let slot = zds::MAX_ZDS_WM_SURFACES;
+    let bounds = Rect::new(10, 10, 40, 40);
+    assert!(server.sync_surface(
+        31, 301, slot, bounds, slot,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+    assert!(server.route_pointer(20, 20, 1, true));
+    assert_eq!(server.pointer_capture_slot(), Some(slot));
+    assert!(server.sync_surface(
+        31, 301, slot, bounds, slot,
+        ZdsPixelFormat::Bgra32, false, false,
+    ));
+    assert_eq!(server.pointer_capture_slot(), None);
+}
