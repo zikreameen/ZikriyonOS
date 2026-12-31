@@ -505,6 +505,48 @@ impl ZdsServer {
         self.input_devices.get(id).filter(|device| device.connected)
     }
 
+    /// Send current display and input-device state to a newly authenticated
+    /// app client after its first surface capability is granted.
+    pub fn emit_initial_state_to_client(&mut self, client_id: u32) -> usize {
+        if client_id == 0 {
+            return 0;
+        }
+        let mut delivered = 0usize;
+        for display in self.displays.iter().copied() {
+            if display.connected {
+                if self.emit(
+                    ZdsEventKind::DisplayConnected,
+                    client_id,
+                    0,
+                    display.id,
+                    0,
+                    0,
+                    display.width as i32,
+                    display.height as i32,
+                ) {
+                    delivered += 1;
+                }
+            }
+        }
+        for device in self.input_devices.iter().copied() {
+            if device.connected {
+                if self.emit(
+                    ZdsEventKind::InputDeviceConnected,
+                    client_id,
+                    0,
+                    0,
+                    device.id as u16,
+                    device.kind as i32,
+                    0,
+                    0,
+                ) {
+                    delivered += 1;
+                }
+            }
+        }
+        delivered
+    }
+
     pub fn disconnect_display(&mut self, id: u8) -> bool {
         if id as usize >= MAX_ZDS_DISPLAYS || !self.displays[id as usize].connected {
             return false;
