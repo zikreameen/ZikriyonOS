@@ -913,7 +913,7 @@ unsafe fn qs_choose() {
         0 => { WP = (WP + 1) % 3; }
         1 => { tz_cycle(); }
         2 => { QS = false; ABOUT = true; }
-        3 => { QS = false; LAUNCHER = true; LAUNCH_SEL = 4; LQLEN = 0; }
+        3 => { QS = false; LAUNCHER = true; crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); LAUNCH_SEL = 4; LQLEN = 0; }
         4 => { QS = false; POWER = true; POWER_SEL = 0; crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
         _ => {}
     }
@@ -3422,6 +3422,7 @@ pub fn gui_run() {
                         if value == 1 && CUR_X < 62 && CUR_Y < 64 {
                             // the Z emblem: toggle the launcher
                             LAUNCHER = !LAUNCHER;
+                            if LAUNCHER { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
                             LAUNCH_SEL = 0;
                             draw_all();
                             continue;
