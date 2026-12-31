@@ -407,3 +407,45 @@ fn hiding_a_surface_releases_its_pointer_capture() {
     ));
     assert_eq!(server.pointer_capture_slot(), None);
 }
+
+
+#[test]
+fn pointer_capture_keeps_drag_and_release_routed_to_original_surface() {
+    let mut server = ZdsServer::new();
+    assert!(server.sync_surface(
+        11, 101, zds::MAX_ZDS_WM_SURFACES,
+        Rect::new(0, 0, 40, 40), zds::MAX_ZDS_WM_SURFACES,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+    assert!(server.sync_surface(
+        22, 202, zds::MAX_ZDS_WM_SURFACES + 1,
+        Rect::new(50, 50, 40, 40), zds::MAX_ZDS_WM_SURFACES + 1,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+
+    assert!(server.route_pointer(10, 10, 1, true));
+    assert_eq!(server.pointer_capture_slot(), Some(zds::MAX_ZDS_WM_SURFACES));
+
+    // Drag outside the original surface and over another client. Capture keeps
+    // the motion and matching release with the client that received the press.
+    assert!(server.route_pointer(60, 60, 0, false));
+    assert!(server.route_pointer(60, 60, 1, false));
+    assert_eq!(server.pointer_capture_slot(), None);
+
+    let mut saw_press = false;
+    let mut saw_drag = false;
+    let mut saw_release = false;
+    while let Some(event) = server.pop_event() {
+        assert_eq!(event.client_id, 11);
+        assert_eq!(event.surface_id, 101);
+        match event.kind {
+            ZdsEventKind::PointerButton if event.value == 1 => saw_press = true,
+            ZdsEventKind::PointerMove => saw_drag = true,
+            ZdsEventKind::PointerButton if event.value == 0 => saw_release = true,
+            _ => {}
+        }
+    }
+    assert!(saw_press);
+    assert!(saw_drag);
+    assert!(saw_release);
+}
