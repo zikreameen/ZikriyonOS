@@ -166,6 +166,10 @@ impl ZdsAppSurfaceBridge {
         match grant {
             Ok(grant) => {
                 if new_client {
+                    // The first surface is created by this client itself, so
+                    // its SURFACE_REGISTERED echo is redundant. Reserve the
+                    // bounded queue for the initial display/device snapshot.
+                    let _ = zds.discard_client_events(client_id);
                     let _ = zds.emit_initial_state_to_client(client_id);
                 }
                 let _ = zds.raise_surface(surface_id);
