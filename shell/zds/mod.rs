@@ -426,11 +426,14 @@ impl ZdsServer {
         format: ZdsPixelFormat,
         primary: bool,
     ) -> bool {
+        let Some(minimum_stride) = width.checked_mul(bits_per_pixel / 8) else {
+            return false;
+        };
         if id as usize >= MAX_ZDS_DISPLAYS
             || width == 0
             || height == 0
             || bits_per_pixel != format.bits_per_pixel()
-            || stride < width.saturating_mul(bits_per_pixel / 8)
+            || stride < minimum_stride
         {
             return false;
         }
