@@ -138,6 +138,8 @@ def main() -> int:
 
     os.write(master, b"gui\r")
     drain(2.5)
+    # The probe keeps its surface focused until it receives this real key event.
+    mcmd("sendkey a", 0.4)
     probe_marker = b"ZDS probe exit code: 0"
     probe_deadline = time.time() + 15
     while time.time() < probe_deadline and probe_marker not in buf:
