@@ -143,20 +143,27 @@ def main() -> int:
 
     failed = 0
     os.write(master, b"gui\r")
-    drain(2.5)
+    drain(4.0)
 
-    # Inspect a pixel inside the probe's 64x40 app surface before sending the key.
+    # Inspect visible, overlapping app surfaces before sending the key.
     app_shot = os.path.join(tmp, "app-surface.ppm")
     mcmd("screendump " + app_shot, 1.0)
     try:
         app_w, app_h, app_px = read_ppm(app_shot)
-        sample = pixel_at(app_px, app_w, 50, 50)
-        expected = (35, 170, 200)
-        app_ok = app_w > 50 and app_h > 50 and all(abs(a - b) <= 8 for a, b in zip(sample, expected))
+        samples = [
+            pixel_at(app_px, app_w, 50, 50),  # surface 0, uncovered area
+            pixel_at(app_px, app_w, 70, 55),  # surface 1 above surface 0
+            pixel_at(app_px, app_w, 90, 70),  # surface 2 above both lower surfaces
+        ]
+        expected = [(35, 170, 200), (75, 150, 200), (115, 170, 200)]
+        app_ok = app_w > 90 and app_h > 70 and all(
+            len(sample) == 3 and all(abs(a - b) <= 8 for a, b in zip(sample, target))
+            for sample, target in zip(samples, expected)
+        )
     except Exception:  # noqa: BLE001
-        sample = None
+        samples = None
         app_ok = False
-    print("%s  ZDM app pixels visible at (50,50): %s" % ("PASS" if app_ok else "FAIL", sample))
+    print("%s  ZDM multi-surface pixels and z-order: %s" % ("PASS" if app_ok else "FAIL", samples))
     if not app_ok:
         failed += 1
 
