@@ -2294,6 +2294,7 @@ unsafe fn draw_scene_region() {
 }
 
 unsafe fn draw_now() {
+    let frame_started = mono_ms();
     sync_zdm_surfaces();
     if BACK.is_null() {
         let p = mmap(0, FB_LEN, 3, 0x22, -1, 0);
@@ -2326,14 +2327,23 @@ unsafe fn draw_now() {
         CURSOR_DIRTY = false;
     }
 
+    let mut regions = 0u32;
+    let mut repainted_pixels = 0u64;
+    let mut scanout_bytes = 0u64;
+    let mut full_redraw = false;
+    let bytes_per_pixel = (FB_BPP / 8) as u64;
+
     if !BACK.is_null() {
         render_zdm_surfaces();
-        let full = crate::zdm::ZDM.needs_full_redraw();
+        let queued_full = crate::zdm::ZDM.needs_full_redraw();
         let damage_count = crate::zdm::ZDM.damage_len();
-        let region_count = if full || damage_count == 0 { 1 } else { damage_count };
+        let fallback_full = queued_full || damage_count == 0;
+        full_redraw = fallback_full;
+        let region_count = if fallback_full { 1 } else { damage_count };
+        let mut flush_failed = false;
         let mut region_index = 0usize;
         while region_index < region_count {
-            let rect = if full || damage_count == 0 {
+            let rect = if fallback_full {
                 crate::compositor::Rect::new(0, 0, FB_W, FB_H)
             } else {
                 crate::zdm::ZDM.damage_at(region_index)
@@ -2343,15 +2353,40 @@ unsafe fn draw_now() {
             crate::fb::fb_clip_set(rect.x, rect.y, rect.width, rect.height);
             draw_scene_region();
             crate::fb::fb_clip_clear();
-            let _ = crate::fb::fb_flush_rect(rect.x, rect.y, rect.width, rect.height);
+            if !crate::fb::fb_flush_rect(rect.x, rect.y, rect.width, rect.height) {
+                flush_failed = true;
+            }
+            let area = (rect.width as u64).saturating_mul(rect.height as u64);
+            repainted_pixels = repainted_pixels.saturating_add(area);
+            scanout_bytes = scanout_bytes.saturating_add(area.saturating_mul(bytes_per_pixel));
+            regions = regions.saturating_add(1);
             region_index += 1;
+        }
+        if flush_failed {
+            core::ptr::copy_nonoverlapping(BACK, crate::fb::FB, FB_LEN);
+            full_redraw = true;
+            regions = 1;
+            repainted_pixels = (FB_W as u64).saturating_mul(FB_H as u64);
+            scanout_bytes = repainted_pixels.saturating_mul(bytes_per_pixel);
         }
         crate::fb::fb_target_reset();
     } else {
         crate::fb::fb_clip_clear();
         crate::fb::fb_target_reset();
         draw_scene_region();
+        full_redraw = true;
+        regions = 1;
+        repainted_pixels = (FB_W as u64).saturating_mul(FB_H as u64);
+        scanout_bytes = repainted_pixels.saturating_mul(bytes_per_pixel);
     }
+
+    crate::zdm::ZDM.record_frame(
+        regions,
+        repainted_pixels,
+        scanout_bytes,
+        mono_ms().saturating_sub(frame_started),
+        full_redraw,
+    );
     crate::zdm::ZDM.finish_legacy_full_redraw();
 }
 
