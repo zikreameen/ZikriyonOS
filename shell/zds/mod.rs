@@ -447,9 +447,11 @@ impl ZdsServer {
             return true;
         }
 
+        let mut demoted_primary = None;
         if primary {
             for display in self.displays.iter_mut() {
-                if display.connected {
+                if display.connected && display.primary && display.id != id {
+                    demoted_primary = Some(*display);
                     display.primary = false;
                 }
             }
@@ -471,7 +473,17 @@ impl ZdsServer {
         } else {
             ZdsEventKind::DisplayConnected
         };
-        self.broadcast_to_app_clients(kind, 0, id, 0, 0, width as i32, height as i32)
+        let mut delivered = true;
+        if let Some(demoted) = demoted_primary {
+            delivered &= self.broadcast_to_app_clients(
+                ZdsEventKind::DisplayChanged, 0, demoted.id, 0, 0,
+                demoted.width as i32, demoted.height as i32,
+            );
+        }
+        delivered &= self.broadcast_to_app_clients(
+            kind, 0, id, 0, primary as i32, width as i32, height as i32,
+        );
+        delivered
     }
 
     pub fn sync_input_device(
