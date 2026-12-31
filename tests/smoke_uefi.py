@@ -8,6 +8,7 @@ import os
 import pty
 import select
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -45,6 +46,7 @@ def main() -> int:
         return 0
     tmp = tempfile.mkdtemp(prefix="zikos-uefi-")
     vars_copy = os.path.join(tmp, "OVMF_VARS.fd")
+    mon_path = os.path.join(tmp, "mon.sock")
     shutil.copyfile(vars_src, vars_copy)
 
     master, slave = pty.openpty()
@@ -59,6 +61,7 @@ def main() -> int:
         "-drive", "if=pflash,format=raw,file=" + vars_copy,
         "-cdrom", iso,
         "-boot", "d",
+        "-monitor", "unix:%s,server,nowait" % mon_path,
     ]
     proc = subprocess.Popen(qemu, stdin=slave, stdout=slave, stderr=slave, env=env)
     os.close(slave)
@@ -96,6 +99,27 @@ def main() -> int:
         proc.kill()
         return 1
 
+    monitor = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    monitor.settimeout(1)
+    for _ in range(30):
+        try:
+            monitor.connect(mon_path)
+            break
+        except OSError:
+            time.sleep(0.2)
+    try:
+        monitor.recv(65536)
+    except OSError:
+        pass
+
+    def mcmd(command, wait=0.5):
+        monitor.sendall(command.encode() + b"\\n")
+        time.sleep(wait)
+        try:
+            monitor.recv(65536)
+        except OSError:
+            pass
+
     failed = 0
     for cmd, expect in [("uname", "7.3.11-ZIKOS"), ("cat /etc/os-release", "ZikriyonOS"), ("whoami", "zikriyon")]:
         before = len(buf)
@@ -109,6 +133,8 @@ def main() -> int:
 
     # Exercise the ZDS-to-ZDM app surface lifecycle on the UEFI boot path too.
     os.write(master, b"gui\r")
+    drain(1.5)
+    mcmd("sendkey a", 0.4)
     probe_marker = b"ZDS probe exit code: 0"
     probe_deadline = time.time() + 20
     while time.time() < probe_deadline and probe_marker not in buf:
@@ -118,6 +144,7 @@ def main() -> int:
     if not probe_ok:
         failed += 1
         proc.kill()
+        monitor.close()
         shutil.rmtree(tmp, ignore_errors=True)
         return 1
     os.write(master, b"q\r")
@@ -129,6 +156,7 @@ def main() -> int:
         proc.wait(timeout=10)
     except Exception:
         proc.kill()
+    monitor.close()
     shutil.rmtree(tmp, ignore_errors=True)
     print("smoke_uefi: %s" % ("all passed" if failed == 0 else "%d failed" % failed))
     return 1 if failed else 0
