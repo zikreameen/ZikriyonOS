@@ -157,7 +157,11 @@ impl ZdsAppSurfaceBridge {
             CAP_SURFACE_UPDATE | CAP_SURFACE_DESTROY | CAP_FOCUS_REQUEST | CAP_EVENT_READ,
         );
         match grant {
-            Ok(grant) => Ok(grant),
+            Ok(grant) => {
+                let _ = zds.raise_surface(surface_id);
+                let _ = self.sync_focus(zdm, zds);
+                Ok(grant)
+            }
             Err(_) => {
                 let _ = zds.unregister_surface(surface_id);
                 let _ = zdm.release_app_slot(lease);
@@ -240,12 +244,12 @@ impl ZdsAppSurfaceBridge {
     /// Mirror the current ZDS focus and app-layer order into ZDM after pointer
     /// routing or another trusted input path changes the focused surface.
     pub fn sync_focus(&self, zdm: &mut ZdmManager, zds: &ZdsServer) -> bool {
-        let focused_surface = zds.focused_surface();
-        let mut focused_grant = None;
-        let mut slot = ZDM_APP_SURFACE_START;
-        while slot < ZDM_APP_SURFACE_START + MAX_ZDM_APP_SURFACES {
+        let mut slot = 0usize;
+        while slot < MAX_ZDS_SURFACES {
             if let Some(surface) = zds.surface(slot).copied() {
-                if let Some(owner) = self.capabilities.lookup(surface.surface_id) {
+                if slot < ZDM_APP_SURFACE_START {
+                    let _ = zdm.set_surface_z_index(slot, surface.z_index as usize);
+                } else if let Some(owner) = self.capabilities.lookup(surface.surface_id) {
                     let _ = zdm.sync_app_surface(
                         Self::lease(owner),
                         APP_SURFACE_TITLE,
@@ -254,18 +258,11 @@ impl ZdsAppSurfaceBridge {
                         surface.active,
                         surface.visible,
                     );
-                    if surface.surface_id == focused_surface {
-                        focused_grant = Some(owner);
-                    }
                 }
             }
             slot += 1;
         }
-        if let Some(grant) = focused_grant {
-            zdm.raise_app_surface(Self::lease(grant))
-        } else {
-            true
-        }
+        true
     }
 
     /// Drain events only for an authenticated client generation that owns
