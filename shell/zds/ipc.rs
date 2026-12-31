@@ -303,6 +303,7 @@ impl ZdsIpcServer {
                     let _ = crate::zdm::ZDM.release_app_slot(lease);
                     i += 1;
                 }
+                let _ = crate::zds::ZDS.discard_client_events(client.session.client_id);
             }
             #[cfg(test)]
             let _ = (&retired, count);
