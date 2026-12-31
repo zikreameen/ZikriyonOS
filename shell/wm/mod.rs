@@ -2189,7 +2189,8 @@ unsafe fn raise_window(idx: usize) {
 unsafe fn wm_pointer_captures(x: u32, y: u32) -> bool {
     let overlay = ZK || STORE || OV || INST || CAL || NOTIF || QS
         || ABOUT || POWER || KEYS || VIEW || CTX || LAUNCHER;
-    overlay || y >= FB_H.saturating_sub(theme().dock_height)
+    (overlay || y >= FB_H.saturating_sub(theme().dock_height))
+        && crate::zds::ZDS.pointer_capture_slot().is_none()
 }
 
 /// Toggle maximise for window IDX (fills the area right of the rail).
@@ -3497,10 +3498,14 @@ pub fn gui_run() {
                         draw_all();
                     } else if etype == 1 && code == 273 {
                         let pointer_captured = wm_pointer_captures(CUR_X, CUR_Y);
-                        let app_hit = !pointer_captured
-                            && crate::zds::ZDS.hit_test(CUR_X, CUR_Y)
-                                .map(|surface| surface.wm_slot as usize >= crate::zds::MAX_ZDS_WM_SURFACES)
-                                .unwrap_or(false);
+                        let capture_slot = crate::zds::ZDS.pointer_capture_slot();
+                        let app_hit = match capture_slot {
+                            Some(slot) => slot >= crate::zds::MAX_ZDS_WM_SURFACES,
+                            None => !pointer_captured
+                                && crate::zds::ZDS.hit_test(CUR_X, CUR_Y)
+                                    .map(|surface| surface.wm_slot as usize >= crate::zds::MAX_ZDS_WM_SURFACES)
+                                    .unwrap_or(false),
+                        };
                         if !pointer_captured {
                             let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, code, value != 0);
                             if value != 0 {
