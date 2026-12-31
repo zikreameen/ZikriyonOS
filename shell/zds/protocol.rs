@@ -10,6 +10,8 @@ pub const ZDS_PROTOCOL_VERSION: u16 = 1;
 pub const ZDS_HEADER_LEN: usize = 20;
 pub const ZDS_MAX_MESSAGE_LEN: usize = 256;
 pub const ZDS_MAX_EVENT_BATCH: u16 = 32;
+pub const ZDS_MAX_EVENT_RESPONSE_BATCH: usize = 9;
+pub const ZDS_EVENT_WIRE_LEN: usize = 24;
 pub const ZDS_MAX_PIXEL_WRITE_LEN: usize = ZDS_MAX_MESSAGE_LEN - ZDS_HEADER_LEN - 8;
 
 const HELLO_PAYLOAD_LEN: usize = 0;
@@ -60,6 +62,39 @@ pub enum ZdsProtocolError {
     InvalidSurfaceFormat,
     InvalidRequestFlags,
     ResponseIsNotRequest,
+    NotResponse,
+    InvalidResponsePayload,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ZdsResponseHeader {
+    pub request_id: u32,
+    pub status: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ZdsWireEvent {
+    pub kind: u8,
+    pub display_id: u8,
+    pub code: u16,
+    pub value: i32,
+    pub x: i32,
+    pub y: i32,
+    pub sequence: u32,
+    pub surface_id: u32,
+}
+
+impl ZdsWireEvent {
+    pub const EMPTY: Self = Self {
+        kind: 0,
+        display_id: 0,
+        code: 0,
+        value: 0,
+        x: 0,
+        y: 0,
+        sequence: 0,
+        surface_id: 0,
+    };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,6 +201,67 @@ pub fn decode_header(frame: &[u8]) -> Result<ZdsMessageHeader, ZdsProtocolError>
         message_len,
         request_id: read_u32(frame, 12),
     })
+}
+
+/// Decode the common response header (status follows the 20-byte frame header).
+pub fn decode_response_header(frame: &[u8]) -> Result<ZdsResponseHeader, ZdsProtocolError> {
+    let header = decode_header(frame)?;
+    if header.opcode != ZdsOpcode::Response {
+        return Err(ZdsProtocolError::NotResponse);
+    }
+    if frame.len() < ZDS_HEADER_LEN + 2 {
+        return Err(ZdsProtocolError::InvalidResponsePayload);
+    }
+    Ok(ZdsResponseHeader {
+        request_id: header.request_id,
+        status: read_u16(frame, ZDS_HEADER_LEN),
+    })
+}
+
+/// A successful SURFACE_CREATE response carries one server-generated opaque handle.
+pub fn decode_response_handle(frame: &[u8]) -> Result<(ZdsResponseHeader, u32), ZdsProtocolError> {
+    let response = decode_response_header(frame)?;
+    if frame.len() != ZDS_HEADER_LEN + 6 {
+        return Err(ZdsProtocolError::InvalidResponsePayload);
+    }
+    let handle = read_u32(frame, ZDS_HEADER_LEN + 2);
+    if handle == 0 {
+        return Err(ZdsProtocolError::InvalidResponsePayload);
+    }
+    Ok((response, handle))
+}
+
+/// Decode the bounded event batch response into caller-owned storage.
+pub fn decode_event_response(
+    frame: &[u8],
+    out: &mut [ZdsWireEvent],
+) -> Result<(ZdsResponseHeader, usize), ZdsProtocolError> {
+    let response = decode_response_header(frame)?;
+    if frame.len() < ZDS_HEADER_LEN + 4 {
+        return Err(ZdsProtocolError::InvalidResponsePayload);
+    }
+    let count = read_u16(frame, ZDS_HEADER_LEN + 2) as usize;
+    if count > ZDS_MAX_EVENT_RESPONSE_BATCH || count > out.len()
+        || frame.len() != ZDS_HEADER_LEN + 4 + count * ZDS_EVENT_WIRE_LEN
+    {
+        return Err(ZdsProtocolError::InvalidResponsePayload);
+    }
+    let mut index = 0usize;
+    while index < count {
+        let offset = ZDS_HEADER_LEN + 4 + index * ZDS_EVENT_WIRE_LEN;
+        out[index] = ZdsWireEvent {
+            kind: frame[offset],
+            display_id: frame[offset + 1],
+            code: read_u16(frame, offset + 2),
+            value: i32::from_le_bytes([frame[offset + 4], frame[offset + 5], frame[offset + 6], frame[offset + 7]]),
+            x: i32::from_le_bytes([frame[offset + 8], frame[offset + 9], frame[offset + 10], frame[offset + 11]]),
+            y: i32::from_le_bytes([frame[offset + 12], frame[offset + 13], frame[offset + 14], frame[offset + 15]]),
+            sequence: read_u32(frame, offset + 16),
+            surface_id: read_u32(frame, offset + 20),
+        };
+        index += 1;
+    }
+    Ok((response, count))
 }
 
 /// Encode a header into caller-owned storage. Payload bytes are supplied separately.
@@ -514,6 +610,47 @@ mod tests {
         assert_eq!(decode_request(ZdsOpcode::SurfaceCreate, &create), Err(ZdsProtocolError::InvalidGeometry));
         assert_eq!(decode_request(ZdsOpcode::Hello, &[0]), Err(ZdsProtocolError::InvalidPayload));
         assert_eq!(decode_request(ZdsOpcode::Response, &[]), Err(ZdsProtocolError::ResponseIsNotRequest));
+    }
+
+    #[test]
+    fn response_handle_and_event_batch_decoders_validate_payload_shapes() {
+        let mut handle_frame = [0u8; ZDS_HEADER_LEN + 6];
+        encode_header(&mut handle_frame, ZdsOpcode::Response, handle_frame.len(), 90).unwrap();
+        write_u16(&mut handle_frame, ZDS_HEADER_LEN, 0);
+        write_u32(&mut handle_frame, ZDS_HEADER_LEN + 2, 0x1234_5678);
+        assert_eq!(
+            decode_response_handle(&handle_frame),
+            Ok((ZdsResponseHeader { request_id: 90, status: 0 }, 0x1234_5678)),
+        );
+
+        let mut event_frame = [0u8; ZDS_HEADER_LEN + 4 + ZDS_EVENT_WIRE_LEN];
+        encode_header(&mut event_frame, ZdsOpcode::Response, event_frame.len(), 91).unwrap();
+        write_u16(&mut event_frame, ZDS_HEADER_LEN, 0);
+        write_u16(&mut event_frame, ZDS_HEADER_LEN + 2, 1);
+        let event = ZDS_HEADER_LEN + 4;
+        event_frame[event] = 8;
+        event_frame[event + 1] = 1;
+        write_u16(&mut event_frame, event + 2, 272);
+        event_frame[event + 4..event + 8].copy_from_slice(&1i32.to_le_bytes());
+        event_frame[event + 8..event + 12].copy_from_slice(&40i32.to_le_bytes());
+        event_frame[event + 12..event + 16].copy_from_slice(&50i32.to_le_bytes());
+        write_u32(&mut event_frame, event + 16, 777);
+        write_u32(&mut event_frame, event + 20, 0xabcdef01);
+        let mut out = [ZdsWireEvent::EMPTY; 2];
+        let (header, count) = decode_event_response(&event_frame, &mut out).unwrap();
+        assert_eq!(header.request_id, 91);
+        assert_eq!(count, 1);
+        assert_eq!(out[0].kind, 8);
+        assert_eq!(out[0].code, 272);
+        assert_eq!(out[0].x, 40);
+        assert_eq!(out[0].y, 50);
+        assert_eq!(out[0].sequence, 777);
+        assert_eq!(out[0].surface_id, 0xabcdef01);
+
+        assert_eq!(
+            decode_event_response(&event_frame, &mut []),
+            Err(ZdsProtocolError::InvalidResponsePayload),
+        );
     }
 
     #[test]
