@@ -103,6 +103,7 @@ pub const SYS_EXECVE: usize = 59;
 pub const SYS_WAIT4: usize = 61;
 pub const SYS_KILL: usize = 62;
 pub const SYS_ACCEPT4: usize = 288;
+pub const SYS_CLOSE_RANGE: usize = 436;
 pub const SYS_CHMOD: usize = 90;
 pub const SYS_PWRITE64: usize = 18;
 pub const SYS_RENAME: usize = 82;
@@ -270,6 +271,11 @@ pub unsafe fn wait4(pid: isize, status: *mut i32, options: i32) -> isize {
 /// kill(2): signal a child whose exec/registry setup must be rolled back.
 pub unsafe fn kill(pid: isize, signal: i32) -> isize {
     syscall2(SYS_KILL, pid as usize, signal as isize as usize)
+}
+
+/// close_range(2): close inherited descriptors in the forked child before exec.
+pub unsafe fn close_range(first: u32, last: u32, flags: u32) -> isize {
+    syscall3(SYS_CLOSE_RANGE, first as usize, last as usize, flags as usize)
 }
 
 pub unsafe fn socket(domain: i32, ty: i32, proto: i32) -> isize {
