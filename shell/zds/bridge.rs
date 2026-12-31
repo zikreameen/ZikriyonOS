@@ -184,12 +184,12 @@ impl ZdsAppSurfaceBridge {
         let previous = zds.surface(slot).copied().ok_or(ZdsSurfaceBridgeError::ZdsUnavailable)?;
         let lease = Self::lease(grant);
         if !zdm.sync_app_surface(
-            lease, APP_SURFACE_TITLE, bounds, slot, previous.active, visible,
+            lease, APP_SURFACE_TITLE, bounds, previous.z_index as usize, previous.active, visible,
         ) {
             return Err(ZdsSurfaceBridgeError::InvalidGeometry);
         }
         if !zds.sync_surface(
-            client_id, surface_id, slot, bounds, slot, previous.format, visible, previous.active,
+            client_id, surface_id, slot, bounds, previous.z_index as usize, previous.format, visible, previous.active,
         ) {
             let _ = zdm.sync_app_surface(
                 lease, APP_SURFACE_TITLE, previous.bounds, slot, previous.active, previous.visible,
