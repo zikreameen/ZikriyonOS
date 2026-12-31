@@ -34,6 +34,9 @@ fn display_registration_validates_stride_format_and_primary_output() {
     assert!(server.sync_display(1, 1280, 720, 3_840, 24, ZdsPixelFormat::Bgr24, true));
     assert!(!server.display(0).unwrap().primary);
     assert!(server.display(1).unwrap().primary);
+    assert!(server.disconnect_display(1));
+    assert!(server.display(0).unwrap().primary);
+    assert!(server.display(1).is_none());
     assert!(!server.sync_display(1, 1280, 720, 1_000, 24, ZdsPixelFormat::Bgr24, true));
     assert!(!server.sync_display(2, 100, 100, 400, 32, ZdsPixelFormat::Bgra32, false));
 }
@@ -422,6 +425,9 @@ fn pointer_capture_keeps_drag_and_release_routed_to_original_surface() {
         Rect::new(50, 50, 40, 40), zds::MAX_ZDS_WM_SURFACES + 1,
         ZdsPixelFormat::Bgra32, true, false,
     ));
+    // Ignore the initial SurfaceRegistered notifications; this test concerns
+    // only pointer capture delivery after the press begins.
+    while server.pop_event().is_some() {}
 
     assert!(server.route_pointer(10, 10, 1, true));
     assert_eq!(server.pointer_capture_slot(), Some(zds::MAX_ZDS_WM_SURFACES));
