@@ -143,3 +143,10 @@ the protocol response decoders to validate handle and event-batch lengths.
 Response status values are: `0` success, `1` unsupported operation/format,
 `2` protocol-state error, `3` ownership or capability denied, `4` invalid
 identity/geometry/payload, and `5` unavailable surface or exhausted resources.
+
+
+App surface pixel storage is tightly packed BGRA32 with no WM shadow padding.
+For a create/update geometry of width `w` and height `h`, the app buffer is
+`w * h * 4` bytes and the row stride is `w * 4` bytes. SURFACE_PIXELS offsets
+are byte offsets from the start of that buffer; the server bounds-checks every
+write before copying into ZDM-owned storage.
