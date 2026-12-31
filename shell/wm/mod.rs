@@ -2884,6 +2884,11 @@ pub fn gui_run() {
                 exited_index += 1;
             }
             crate::zds::ipc::SERVER.poll(crate::PROCESS_MANAGER.registry());
+            // ZDS surface/pixel/focus operations enqueue ZDM damage independently
+            // of evdev input; schedule a compositor pass even on an idle desktop.
+            if crate::zdm::ZDM.damage_len() != 0 {
+                DRAW_PENDING = true;
+            }
             let dock_tick = mono_ms();
             if dock_tick.saturating_sub(LAST_DOCK_TICK_MS) >= 1000 {
                 LAST_DOCK_TICK_MS = dock_tick;
