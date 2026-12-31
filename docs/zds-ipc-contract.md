@@ -62,7 +62,7 @@ Defined request opcodes:
 - EVENT_READ
 - RESPONSE
 
-The live endpoint dispatches HELLO, surface create/update/destroy, focus requests, bounded pixel writes, and EVENT_READ through the authenticated bridge. Event responses contain a status, a count, and up to nine fixed-size 24-byte event records.
+The live endpoint dispatches HELLO, surface create/update/destroy, focus requests, bounded pixel writes, and EVENT_READ through the authenticated bridge. Event responses contain a status, a count, and up to eight fixed-size 24-byte event records.
 
 ## Implementation sequence
 
@@ -122,7 +122,7 @@ SURFACE_DESTROY, FOCUS_REQUEST, and SURFACE_PIXELS after HELLO. Create responses
 return a server-generated opaque surface handle. Host tests exercise bridge
 ownership, stale-lease reuse, slot exhaustion, focus, pixel writes, and per-client
 teardown; transport tests verify handle-bearing responses. EVENT_READ is now supported with a bounded per-client response batch; the client
-receives at most nine fixed-size event records per request. The fixed event queue
+receives at most eight fixed-size event records per request. The fixed event queue
 coalesces stale pointer motion for the same surface, caps each client at eight
 queued events, and evicts motion before rejecting critical key/button/lifecycle
 events; drop and coalescing counters are exposed for diagnostics.
@@ -132,7 +132,7 @@ events; drop and coalescing counters are exposed for diagnostics.
 
 Every response begins with a 16-bit status code. A successful SURFACE_CREATE
 response appends a 32-bit server-generated opaque surface handle. EVENT_READ
-responses append a 16-bit event count followed by up to nine 24-byte records:
+responses append a 16-bit event count followed by up to eight 24-byte records:
 kind (1), display ID (1), code (2), value (4), x (4), y (4), sequence (4),
 and surface ID (4). All multi-byte fields are little-endian. Clients can use
 the protocol response decoders to validate handle and event-batch lengths.
