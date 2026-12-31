@@ -342,3 +342,24 @@ fn first_app_surface_receives_initial_display_and_input_device_state() {
         2,
     );
 }
+
+
+#[test]
+fn showing_a_hidden_app_surface_raises_it_in_the_global_window_stack() {
+    let mut bridge = ZdsAppSurfaceBridge::new();
+    let mut manager = screen();
+    let mut server = ZdsServer::new();
+    let bounds = Rect::new(20, 20, 80, 60);
+    let first = bridge.create(&mut manager, &mut server, 111, 15, 61, bounds, true).unwrap();
+    let second = bridge.create(&mut manager, &mut server, 112, 16, 62, bounds, false).unwrap();
+
+    let mut order = [0usize; zdm::MAX_ZDM_SURFACES];
+    let count = manager.compositor_order(&mut order);
+    assert_eq!(count, 1);
+    assert_eq!(order[0], first.wm_slot as usize);
+
+    bridge.update(&mut manager, &mut server, 112, 16, 62, second.surface_id, bounds, true).unwrap();
+    let count = manager.compositor_order(&mut order);
+    assert_eq!(count, 2);
+    assert_eq!(order[count - 1], second.wm_slot as usize);
+}
