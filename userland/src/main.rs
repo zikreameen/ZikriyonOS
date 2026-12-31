@@ -15,6 +15,7 @@
 
 #[path = "../../core/fb/mod.rs"] mod fb;
 #[path = "../../core/display/mod.rs"] pub mod display;
+#[path = "../../core/input/mod.rs"] pub mod input;
 #[path = "../../core/compositor/mod.rs"] pub mod compositor;
 #[path = "../../shell/zdm/mod.rs"] pub mod zdm;
 #[path = "../../shell/zds/mod.rs"] pub mod zds;
