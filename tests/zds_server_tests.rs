@@ -99,3 +99,33 @@ fn event_queue_overflow_is_bounded_and_counted() {
     assert!(queue.pop().is_some());
     assert_eq!(queue.len(), zds::MAX_ZDS_EVENTS - 1);
 }
+
+#[test]
+fn invalid_focus_request_does_not_clear_current_focus() {
+    let mut server = ZdsServer::new();
+    assert!(server.sync_surface(
+        9, 909, 0, Rect::new(0, 0, 30, 30), 0,
+        ZdsPixelFormat::Bgra32, true, true,
+    ));
+    assert_eq!(server.focused_surface(), 909);
+    assert!(!server.set_focus(123_456));
+    assert_eq!(server.focused_surface(), 909);
+    assert!(server.surface(0).unwrap().active);
+}
+
+#[test]
+fn surface_slot_cannot_be_reassigned_to_another_client() {
+    let mut server = ZdsServer::new();
+    assert!(server.sync_surface(
+        1, 101, 0, Rect::new(0, 0, 20, 20), 0,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+    assert!(!server.sync_surface(
+        2, 101, 0, Rect::new(0, 0, 20, 20), 0,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+    assert!(!server.sync_surface(
+        1, 101, 0, Rect::new(0, 0, 20, 20), zds::MAX_ZDS_SURFACES,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+}
