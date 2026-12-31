@@ -32,11 +32,11 @@ fn display_registration_validates_stride_format_and_primary_output() {
 fn pointer_routing_targets_topmost_surface_and_keys_follow_focus() {
     let mut server = ZdsServer::new();
     assert!(server.sync_surface(
-        11, 101, 0, Rect::new(0, 0, 100, 100), 0,
+        11, 101, zds::MAX_ZDS_WM_SURFACES, Rect::new(0, 0, 100, 100), zds::MAX_ZDS_WM_SURFACES,
         ZdsPixelFormat::Bgra32, true, true,
     ));
     assert!(server.sync_surface(
-        22, 202, 1, Rect::new(50, 50, 100, 100), 1,
+        22, 202, zds::MAX_ZDS_WM_SURFACES + 1, Rect::new(50, 50, 100, 100), zds::MAX_ZDS_WM_SURFACES + 1,
         ZdsPixelFormat::Bgra32, true, false,
     ));
     assert_eq!(server.focused_surface(), 101);
@@ -63,13 +63,13 @@ fn pointer_routing_targets_topmost_surface_and_keys_follow_focus() {
 fn unregistering_focused_surface_clears_focus_and_slot() {
     let mut server = ZdsServer::new();
     assert!(server.sync_surface(
-        7, 77, 3, Rect::new(10, 10, 40, 40), 2,
+        7, 77, zds::MAX_ZDS_WM_SURFACES, Rect::new(10, 10, 40, 40), zds::MAX_ZDS_WM_SURFACES,
         ZdsPixelFormat::Bgra32, true, true,
     ));
     assert_eq!(server.focused_surface(), 77);
     assert!(server.unregister_surface(77));
     assert_eq!(server.focused_surface(), 0);
-    assert!(server.surface(3).is_none());
+    assert!(server.surface(zds::MAX_ZDS_WM_SURFACES).is_none());
     let mut saw_focus_lost = false;
     while let Some(event) = server.pop_event() {
         if event.kind == ZdsEventKind::FocusChanged && event.surface_id == 77 && event.value == 0 {
