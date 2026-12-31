@@ -1641,7 +1641,7 @@ fn lq_nth(n: usize) -> i32 {
 
 unsafe fn draw_launcher() {
     let t = theme();
-    // Windows 11 style: search field + 2-column tile grid
+    // Paper Glass launcher: three-column pinned-app grid.
     let px = 72u32;
     let py = 90u32;
     let pw = 384u32;
@@ -3146,8 +3146,8 @@ pub fn gui_run() {
                         match code {
                             103 => {
                                 let mut k = 0usize;
-                                while k < 8 {
-                                    let c = if LAUNCH_SEL == 0 { 7 } else { LAUNCH_SEL - 1 };
+                                while k < LAUNCH_ITEMS.len() {
+                                    let c = if LAUNCH_SEL == 0 { LAUNCH_ITEMS.len() - 1 } else { LAUNCH_SEL - 1 };
                                     LAUNCH_SEL = c;
                                     if lq_match(c) {
                                         break;
@@ -3157,8 +3157,8 @@ pub fn gui_run() {
                             }
                             108 => {
                                 let mut k = 0usize;
-                                while k < 8 {
-                                    LAUNCH_SEL = (LAUNCH_SEL + 1) % 8;
+                                while k < LAUNCH_ITEMS.len() {
+                                    LAUNCH_SEL = (LAUNCH_SEL + 1) % LAUNCH_ITEMS.len();
                                     if lq_match(LAUNCH_SEL) {
                                         break;
                                     }
@@ -3185,7 +3185,7 @@ pub fn gui_run() {
                                         LQLEN += 1;
                                         // select the first match
                                         let mut k = 0usize;
-                                        while k < 8 {
+                                        while k < LAUNCH_ITEMS.len() {
                                             if lq_match(k) {
                                                 LAUNCH_SEL = k;
                                                 break;
@@ -3707,10 +3707,10 @@ pub fn gui_run() {
                             draw_all();
                             continue;
                         }
-                        if value == 1 && LAUNCHER && CUR_X >= 84 && CUR_X < 84 + 2 * 182 && CUR_Y >= 146 && CUR_Y < 146 + 4 * 64 {
-                            let col = ((CUR_X - 84) / 182) as usize;
+                        if value == 1 && LAUNCHER && CUR_X >= 82 && CUR_X < 82 + 3 * 122 && CUR_Y >= 146 && CUR_Y < 146 + 2 * 64 {
+                            let col = ((CUR_X - 82) / 122) as usize;
                             let row = ((CUR_Y - 146) / 64) as usize;
-                            let sel = lq_nth(row * 2 + col);
+                            let sel = lq_nth(row * 3 + col);
                             if sel >= 0 {
                                 LAUNCH_SEL = sel as usize;
                                 launch_choose();
