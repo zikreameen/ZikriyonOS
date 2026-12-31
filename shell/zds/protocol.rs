@@ -1,13 +1,21 @@
-//! ZDS wire-protocol v1 framing primitives.
+//! ZDS wire-protocol v1 framing and payload codecs.
 //!
-//! This module deliberately handles framing only. It does not authenticate peers,
-//! allocate client slots, or dispatch requests. Those require the process/transport
-//! prerequisites documented in docs/zds-ipc-contract.md.
+//! This module deliberately does not authenticate peers, allocate client slots,
+//! or dispatch requests. Those require the process/transport prerequisites in
+//! docs/zds-ipc-contract.md. Payloads are explicitly serialized; Rust struct
+//! layouts are never sent over the wire.
 
 pub const ZDS_PROTOCOL_MAGIC: [u8; 4] = *b"ZDS1";
 pub const ZDS_PROTOCOL_VERSION: u16 = 1;
 pub const ZDS_HEADER_LEN: usize = 20;
 pub const ZDS_MAX_MESSAGE_LEN: usize = 256;
+pub const ZDS_MAX_EVENT_BATCH: u16 = 32;
+
+const HELLO_PAYLOAD_LEN: usize = 0;
+const SURFACE_CREATE_PAYLOAD_LEN: usize = 20;
+const SURFACE_UPDATE_PAYLOAD_LEN: usize = 24;
+const SURFACE_HANDLE_PAYLOAD_LEN: usize = 4;
+const EVENT_READ_PAYLOAD_LEN: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u16)]
@@ -44,6 +52,11 @@ pub enum ZdsProtocolError {
     UnknownOpcode,
     InvalidLength,
     ReservedFlags,
+    InvalidPayload,
+    InvalidGeometry,
+    InvalidSurfaceFormat,
+    InvalidRequestFlags,
+    ResponseIsNotRequest,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +64,38 @@ pub struct ZdsMessageHeader {
     pub opcode: ZdsOpcode,
     pub message_len: u32,
     pub request_id: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ZdsSurfaceCreateRequest {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    /// 0 = BGRA32, 1 = BGR24, 2 = RGB565.
+    pub format: u8,
+    pub visible: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ZdsSurfaceUpdateRequest {
+    /// Server-issued, generation-tagged handle. Never a client-selected owner ID.
+    pub handle: u32,
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    pub visible: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZdsRequest {
+    Hello,
+    SurfaceCreate(ZdsSurfaceCreateRequest),
+    SurfaceUpdate(ZdsSurfaceUpdateRequest),
+    SurfaceDestroy { handle: u32 },
+    FocusRequest { handle: u32 },
+    EventRead { max_events: u16 },
 }
 
 fn read_u16(bytes: &[u8], offset: usize) -> u16 {
@@ -66,8 +111,22 @@ fn read_u32(bytes: &[u8], offset: usize) -> u32 {
     ])
 }
 
-/// Decode a complete frame header. The input must contain exactly one complete
-/// message, so trailing bytes cannot be accidentally interpreted as another frame.
+fn write_u16(bytes: &mut [u8], offset: usize, value: u16) {
+    bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+}
+
+fn write_u32(bytes: &mut [u8], offset: usize, value: u32) {
+    bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+fn validate_geometry(x: u32, y: u32, width: u32, height: u32) -> Result<(), ZdsProtocolError> {
+    if width == 0 || height == 0 || x.checked_add(width).is_none() || y.checked_add(height).is_none() {
+        return Err(ZdsProtocolError::InvalidGeometry);
+    }
+    Ok(())
+}
+
+/// Decode one complete frame header. The caller must pass exactly one frame.
 pub fn decode_header(frame: &[u8]) -> Result<ZdsMessageHeader, ZdsProtocolError> {
     if frame.len() < ZDS_HEADER_LEN {
         return Err(ZdsProtocolError::TruncatedHeader);
@@ -97,8 +156,7 @@ pub fn decode_header(frame: &[u8]) -> Result<ZdsMessageHeader, ZdsProtocolError>
     })
 }
 
-/// Encode a header into caller-owned storage. Payload bytes are supplied by the
-/// caller and are not copied or interpreted here.
+/// Encode a header into caller-owned storage. Payload bytes are supplied separately.
 pub fn encode_header(
     out: &mut [u8],
     opcode: ZdsOpcode,
@@ -112,12 +170,152 @@ pub fn encode_header(
         return Err(ZdsProtocolError::InvalidLength);
     }
     out[0..4].copy_from_slice(&ZDS_PROTOCOL_MAGIC);
-    out[4..6].copy_from_slice(&ZDS_PROTOCOL_VERSION.to_le_bytes());
-    out[6..8].copy_from_slice(&(opcode as u16).to_le_bytes());
-    out[8..12].copy_from_slice(&(message_len as u32).to_le_bytes());
-    out[12..16].copy_from_slice(&request_id.to_le_bytes());
-    out[16..20].copy_from_slice(&0u32.to_le_bytes());
+    write_u16(out, 4, ZDS_PROTOCOL_VERSION);
+    write_u16(out, 6, opcode as u16);
+    write_u32(out, 8, message_len as u32);
+    write_u32(out, 12, request_id);
+    write_u32(out, 16, 0);
     Ok(())
+}
+
+/// Decode a request payload. The transport must supply authenticated peer identity
+/// separately; no payload field is accepted as a client or process identity.
+pub fn decode_request(
+    opcode: ZdsOpcode,
+    payload: &[u8],
+) -> Result<ZdsRequest, ZdsProtocolError> {
+    match opcode {
+        ZdsOpcode::Hello => {
+            if payload.len() != HELLO_PAYLOAD_LEN {
+                return Err(ZdsProtocolError::InvalidPayload);
+            }
+            Ok(ZdsRequest::Hello)
+        }
+        ZdsOpcode::SurfaceCreate => {
+            if payload.len() != SURFACE_CREATE_PAYLOAD_LEN {
+                return Err(ZdsProtocolError::InvalidPayload);
+            }
+            let x = read_u32(payload, 0);
+            let y = read_u32(payload, 4);
+            let width = read_u32(payload, 8);
+            let height = read_u32(payload, 12);
+            validate_geometry(x, y, width, height)?;
+            let format = payload[16];
+            if format > 2 {
+                return Err(ZdsProtocolError::InvalidSurfaceFormat);
+            }
+            let flags = payload[17];
+            if flags & !1 != 0 || payload[18] != 0 || payload[19] != 0 {
+                return Err(ZdsProtocolError::InvalidRequestFlags);
+            }
+            Ok(ZdsRequest::SurfaceCreate(ZdsSurfaceCreateRequest {
+                x, y, width, height, format, visible: flags & 1 != 0,
+            }))
+        }
+        ZdsOpcode::SurfaceUpdate => {
+            if payload.len() != SURFACE_UPDATE_PAYLOAD_LEN {
+                return Err(ZdsProtocolError::InvalidPayload);
+            }
+            let handle = read_u32(payload, 0);
+            if handle == 0 {
+                return Err(ZdsProtocolError::InvalidPayload);
+            }
+            let x = read_u32(payload, 4);
+            let y = read_u32(payload, 8);
+            let width = read_u32(payload, 12);
+            let height = read_u32(payload, 16);
+            validate_geometry(x, y, width, height)?;
+            let flags = payload[20];
+            if flags & !1 != 0 || payload[21] != 0 || payload[22] != 0 || payload[23] != 0 {
+                return Err(ZdsProtocolError::InvalidRequestFlags);
+            }
+            Ok(ZdsRequest::SurfaceUpdate(ZdsSurfaceUpdateRequest {
+                handle, x, y, width, height, visible: flags & 1 != 0,
+            }))
+        }
+        ZdsOpcode::SurfaceDestroy | ZdsOpcode::FocusRequest => {
+            if payload.len() != SURFACE_HANDLE_PAYLOAD_LEN {
+                return Err(ZdsProtocolError::InvalidPayload);
+            }
+            let handle = read_u32(payload, 0);
+            if handle == 0 {
+                return Err(ZdsProtocolError::InvalidPayload);
+            }
+            if opcode == ZdsOpcode::SurfaceDestroy {
+                Ok(ZdsRequest::SurfaceDestroy { handle })
+            } else {
+                Ok(ZdsRequest::FocusRequest { handle })
+            }
+        }
+        ZdsOpcode::EventRead => {
+            if payload.len() != EVENT_READ_PAYLOAD_LEN {
+                return Err(ZdsProtocolError::InvalidPayload);
+            }
+            let max_events = read_u16(payload, 0);
+            if max_events == 0 || max_events > ZDS_MAX_EVENT_BATCH {
+                return Err(ZdsProtocolError::InvalidPayload);
+            }
+            Ok(ZdsRequest::EventRead { max_events })
+        }
+        ZdsOpcode::Response => Err(ZdsProtocolError::ResponseIsNotRequest),
+    }
+}
+
+/// Encode a request payload into caller-owned storage and return the bytes written.
+pub fn encode_request_payload(
+    request: ZdsRequest,
+    out: &mut [u8],
+) -> Result<usize, ZdsProtocolError> {
+    let needed = match request {
+        ZdsRequest::Hello => HELLO_PAYLOAD_LEN,
+        ZdsRequest::SurfaceCreate(_) => SURFACE_CREATE_PAYLOAD_LEN,
+        ZdsRequest::SurfaceUpdate(_) => SURFACE_UPDATE_PAYLOAD_LEN,
+        ZdsRequest::SurfaceDestroy { .. } | ZdsRequest::FocusRequest { .. } => SURFACE_HANDLE_PAYLOAD_LEN,
+        ZdsRequest::EventRead { .. } => EVENT_READ_PAYLOAD_LEN,
+    };
+    if out.len() < needed {
+        return Err(ZdsProtocolError::InvalidPayload);
+    }
+
+    match request {
+        ZdsRequest::Hello => {}
+        ZdsRequest::SurfaceCreate(value) => {
+            validate_geometry(value.x, value.y, value.width, value.height)?;
+            if value.format > 2 { return Err(ZdsProtocolError::InvalidSurfaceFormat); }
+            write_u32(out, 0, value.x);
+            write_u32(out, 4, value.y);
+            write_u32(out, 8, value.width);
+            write_u32(out, 12, value.height);
+            out[16] = value.format;
+            out[17] = value.visible as u8;
+            out[18] = 0;
+            out[19] = 0;
+        }
+        ZdsRequest::SurfaceUpdate(value) => {
+            if value.handle == 0 { return Err(ZdsProtocolError::InvalidPayload); }
+            validate_geometry(value.x, value.y, value.width, value.height)?;
+            write_u32(out, 0, value.handle);
+            write_u32(out, 4, value.x);
+            write_u32(out, 8, value.y);
+            write_u32(out, 12, value.width);
+            write_u32(out, 16, value.height);
+            out[20] = value.visible as u8;
+            out[21] = 0;
+            out[22] = 0;
+            out[23] = 0;
+        }
+        ZdsRequest::SurfaceDestroy { handle } | ZdsRequest::FocusRequest { handle } => {
+            if handle == 0 { return Err(ZdsProtocolError::InvalidPayload); }
+            write_u32(out, 0, handle);
+        }
+        ZdsRequest::EventRead { max_events } => {
+            if max_events == 0 || max_events > ZDS_MAX_EVENT_BATCH {
+                return Err(ZdsProtocolError::InvalidPayload);
+            }
+            write_u16(out, 0, max_events);
+        }
+    }
+    Ok(needed)
 }
 
 #[cfg(test)]
@@ -138,24 +336,24 @@ mod tests {
     #[test]
     fn rejects_truncated_and_malformed_frames() {
         assert_eq!(decode_header(&[0u8; 8]), Err(ZdsProtocolError::TruncatedHeader));
-
         let mut frame = [0u8; ZDS_HEADER_LEN];
         encode_header(&mut frame, ZdsOpcode::Hello, ZDS_HEADER_LEN, 1).unwrap();
         frame[0] = b'X';
         assert_eq!(decode_header(&frame), Err(ZdsProtocolError::BadMagic));
-
         encode_header(&mut frame, ZdsOpcode::Hello, ZDS_HEADER_LEN, 1).unwrap();
         frame[16] = 1;
         assert_eq!(decode_header(&frame), Err(ZdsProtocolError::ReservedFlags));
+        encode_header(&mut frame, ZdsOpcode::Hello, ZDS_HEADER_LEN, 1).unwrap();
+        frame[4] = 2;
+        assert_eq!(decode_header(&frame), Err(ZdsProtocolError::UnsupportedVersion));
     }
 
     #[test]
     fn rejects_unknown_opcode_and_inexact_length() {
         let mut frame = [0u8; ZDS_HEADER_LEN];
         encode_header(&mut frame, ZdsOpcode::Hello, ZDS_HEADER_LEN, 1).unwrap();
-        frame[6..8].copy_from_slice(&99u16.to_le_bytes());
+        write_u16(&mut frame, 6, 99);
         assert_eq!(decode_header(&frame), Err(ZdsProtocolError::UnknownOpcode));
-
         encode_header(&mut frame, ZdsOpcode::Hello, ZDS_HEADER_LEN + 1, 1).unwrap();
         assert_eq!(decode_header(&frame), Err(ZdsProtocolError::InvalidLength));
     }
@@ -167,5 +365,57 @@ mod tests {
             encode_header(&mut frame, ZdsOpcode::Hello, ZDS_MAX_MESSAGE_LEN + 1, 1),
             Err(ZdsProtocolError::InvalidLength)
         );
+    }
+
+    #[test]
+    fn request_payloads_round_trip_without_struct_layout_serialization() {
+        let requests = [
+            ZdsRequest::Hello,
+            ZdsRequest::SurfaceCreate(ZdsSurfaceCreateRequest {
+                x: 10, y: 20, width: 640, height: 480, format: 0, visible: true,
+            }),
+            ZdsRequest::SurfaceUpdate(ZdsSurfaceUpdateRequest {
+                handle: 0x1020, x: 4, y: 8, width: 320, height: 200, visible: false,
+            }),
+            ZdsRequest::SurfaceDestroy { handle: 77 },
+            ZdsRequest::FocusRequest { handle: 88 },
+            ZdsRequest::EventRead { max_events: 16 },
+        ];
+        let opcodes = [
+            ZdsOpcode::Hello, ZdsOpcode::SurfaceCreate, ZdsOpcode::SurfaceUpdate,
+            ZdsOpcode::SurfaceDestroy, ZdsOpcode::FocusRequest, ZdsOpcode::EventRead,
+        ];
+        let mut storage = [0u8; ZDS_MAX_MESSAGE_LEN - ZDS_HEADER_LEN];
+        for (request, opcode) in requests.iter().copied().zip(opcodes.iter().copied()) {
+            let len = encode_request_payload(request, &mut storage).unwrap();
+            assert_eq!(decode_request(opcode, &storage[..len]).unwrap(), request);
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_payloads_and_unauthorized_identity_fields() {
+        let mut create = [0u8; SURFACE_CREATE_PAYLOAD_LEN];
+        write_u32(&mut create, 8, 100);
+        write_u32(&mut create, 12, 100);
+        create[16] = 3;
+        assert_eq!(decode_request(ZdsOpcode::SurfaceCreate, &create), Err(ZdsProtocolError::InvalidSurfaceFormat));
+        create[16] = 0;
+        create[17] = 2;
+        assert_eq!(decode_request(ZdsOpcode::SurfaceCreate, &create), Err(ZdsProtocolError::InvalidRequestFlags));
+        create[17] = 0;
+        write_u32(&mut create, 0, u32::MAX);
+        assert_eq!(decode_request(ZdsOpcode::SurfaceCreate, &create), Err(ZdsProtocolError::InvalidGeometry));
+        assert_eq!(decode_request(ZdsOpcode::Hello, &[0]), Err(ZdsProtocolError::InvalidPayload));
+        assert_eq!(decode_request(ZdsOpcode::Response, &[]), Err(ZdsProtocolError::ResponseIsNotRequest));
+    }
+
+    #[test]
+    fn rejects_invalid_handles_and_event_batch_sizes() {
+        assert_eq!(decode_request(ZdsOpcode::SurfaceDestroy, &[0, 0, 0, 0]), Err(ZdsProtocolError::InvalidPayload));
+        assert_eq!(decode_request(ZdsOpcode::FocusRequest, &[0, 0, 0, 0]), Err(ZdsProtocolError::InvalidPayload));
+        assert_eq!(decode_request(ZdsOpcode::EventRead, &[0, 0]), Err(ZdsProtocolError::InvalidPayload));
+        assert_eq!(decode_request(ZdsOpcode::EventRead, &[33, 0]), Err(ZdsProtocolError::InvalidPayload));
+        let mut out = [0u8; 4];
+        assert_eq!(encode_request_payload(ZdsRequest::SurfaceDestroy { handle: 0 }, &mut out), Err(ZdsProtocolError::InvalidPayload));
     }
 }
