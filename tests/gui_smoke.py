@@ -138,6 +138,15 @@ def main() -> int:
 
     os.write(master, b"gui\r")
     drain(2.5)
+    probe_marker = b"ZDS probe exit code: 0"
+    probe_deadline = time.time() + 15
+    while time.time() < probe_deadline and probe_marker not in buf:
+        drain(0.2)
+    if probe_marker not in buf:
+        print("gui_smoke: FAIL — ZDS app surface lifecycle probe did not exit successfully")
+        proc.kill()
+        return 1
+    print("PASS  ZDS app surface create/pixels/focus/events/destroy lifecycle")
     shot1 = os.path.join(tmp, "s1.ppm")
     mcmd("screendump " + shot1, 1.0)
 
