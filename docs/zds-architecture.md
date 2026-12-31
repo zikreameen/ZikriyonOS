@@ -18,7 +18,7 @@ ZDM remains the owner of per-window pixel buffers, window composition, z-order r
 - Surface registration validates unique IDs and stable WM slots; geometry, z-order, focus, visibility, and lifecycle changes update the registry.
 - The live WM now forwards keyboard press/release, mouse movement/buttons, and touchscreen movement into ZDS routing; existing WM interaction remains active during this transition.
 - Pointer routing selects the highest z-index visible surface under the pointer; button presses update focus. Key events route to the focused surface.
-- Queue overflow is bounded and counted; it never overwrites unread events.
+- Queue pressure coalesces repeated pointer-motion samples for the same client/surface and evicts stale motion before rejecting a key, button, or lifecycle event. If the queue contains only non-coalescible events, the incoming event is rejected and the drop counter increments.
 - An allocation-free per-client drain API lets an in-process client retrieve only its own events into caller-provided fixed storage while preserving other clients' relative event order.
 - The current WM publishes one framebuffer display and mirrors its seven legacy window slots as logical ZDS clients. These client IDs are temporary stable logical IDs, not process IDs.
 
@@ -30,6 +30,6 @@ Only one display is currently registered by the WM. The second display slot is r
 
 ## Validation
 
-Host-side CI tests cover display-format/stride validation, primary-display selection, surface registration, duplicate IDs, focus transitions, topmost pointer routing, key delivery, unregister behavior, bounded event-queue overflow, per-client event isolation, and output-buffer capacity handling.
+Host-side CI tests cover display-format/stride validation, primary-display selection, surface registration, duplicate IDs, focus transitions, topmost pointer routing, key delivery, unregister behavior, bounded event-queue overflow, pointer-motion coalescing, critical-event preservation, per-client event isolation, and output-buffer capacity handling.
 
 The final kernel/ISO and BIOS/UEFI/GUI smoke tests remain paused until ZDM and ZDS development is complete.
