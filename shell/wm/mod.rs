@@ -10,7 +10,7 @@ use crate::fb::*;
 use crate::shell::PathBuf;
 use crate::sys::*;
 
-static ZDS_PROBE_ARGV: [&[u8]; 1] = [b"zds-probe\\0"];
+static ZDS_PROBE_ARGV: [&[u8]; 1] = [b"zds-probe\0"];
 static ZDS_PROBE_ENVP: [&[u8]; 0] = [];
 
 type Rgb = (u8, u8, u8);
@@ -2778,7 +2778,7 @@ pub fn gui_run() {
         if crate::zds::ipc::SERVER.start().is_ok() && !crate::ZDS_PROBE_LAUNCHED {
             if crate::PROCESS_MANAGER.spawn(
                 1,
-                b"/usr/bin/zds-probe\\0",
+                b"/usr/bin/zds-probe\0",
                 &ZDS_PROBE_ARGV,
                 &ZDS_PROBE_ENVP,
             ).is_ok() {
