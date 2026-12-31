@@ -222,6 +222,7 @@ impl ZdsIpcClient {
 pub enum ZdsIpcServerError {
     SocketCreate(isize),
     Bind(isize),
+    Chmod(isize),
     Listen(isize),
 }
 
@@ -273,7 +274,12 @@ impl ZdsIpcServer {
             let _ = sys::close(fd);
             return Err(ZdsIpcServerError::Bind(bound));
         }
-        let _ = sys::chmod(SOCKET_PATH.as_ptr(), 0o600);
+        let permissioned = sys::chmod(SOCKET_PATH.as_ptr(), 0o600);
+        if permissioned < 0 {
+            let _ = sys::close(fd);
+            let _ = sys::unlink(SOCKET_PATH.as_ptr());
+            return Err(ZdsIpcServerError::Chmod(permissioned));
+        }
         let listening = sys::listen(fd, MAX_ZDS_IPC_CLIENTS as i32);
         if listening < 0 {
             let _ = sys::close(fd);
