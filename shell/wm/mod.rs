@@ -2919,6 +2919,9 @@ pub fn gui_run() {
                     if etype == 1 {
                         let _ = crate::zds::ZDS.route_key(code, value != 0);
                     }
+                    let app_focused = crate::zds::ZDS.focused_surface_slot()
+                        .map(|slot| slot >= crate::zds::MAX_ZDS_WM_SURFACES)
+                        .unwrap_or(false);
                     if etype == 1 && code == 56 && value == 0 {
                         ALT_DOWN = false;
                         continue;
@@ -2981,7 +2984,7 @@ pub fn gui_run() {
                         ALT_DOWN = true;
                         continue;
                     }
-                    if ALT_DOWN && (code == 105 || code == 106) {
+                    if !app_focused && ALT_DOWN && (code == 105 || code == 106) {
                         // Alt+Left / Alt+Right: snap the focused window to half the screen
                         let w = &mut WINS[FOCUS];
                         MAXED[FOCUS] = false;
@@ -2995,7 +2998,7 @@ pub fn gui_run() {
                         draw_all();
                         continue;
                     }
-                    if ALT_DOWN && code == 103 {
+                    if !app_focused && ALT_DOWN && code == 103 {
                         // Alt+Up: maximise
                         toggle_max(FOCUS);
                         raise_window(FOCUS);
@@ -3169,14 +3172,14 @@ pub fn gui_run() {
                         draw_all();
                         continue;
                     }
-                    if code == 63 {
+                    if code == 63 && !app_focused {
                         // F5: toggle maximise for the focused window
                         toggle_max(FOCUS);
                         raise_window(FOCUS);
                         draw_all();
                         continue;
                     }
-                    if code == 62 {
+                    if code == 62 && !app_focused {
                         // F4: close the focused window (focus moves to the next visible one)
                         CLOSED[FOCUS] = true;
                         MINI[FOCUS] = false;
@@ -3191,6 +3194,11 @@ pub fn gui_run() {
                         }
                         FOCUS = nf;
                         draw_all();
+                        continue;
+                    }
+                    // The focused app already received this key through ZDS.
+                    // Do not also mutate a background legacy WM window.
+                    if app_focused {
                         continue;
                     }
                     let focused_term = WINS[FOCUS].title == "zik-sh — terminal";
