@@ -34,7 +34,7 @@ The endpoint currently accepts HELLO only. Surface create/update/destroy, focus,
 - Listener and accepted descriptors are non-blocking and close-on-exec.
 - SO_PEERCRED is read immediately after accept4, before any request is decoded.
 - The session registry has seven fixed slots. Duplicate PID/client identities and stale generations are rejected.
-- The current server dispatches only HELLO. It does not yet expose surface/event APIs.
+- The live server dispatches HELLO plus surface create/update/destroy, focus, and bounded pixel-write requests. EVENT_READ remains unsupported pending event serialization and delivery.
 - A fixed-capacity ZDS capability registry now binds logical surface IDs and compositor slots to authenticated client/app/process generations. Grants support least-privilege create/update/destroy/focus/event-read operations and generation-scoped revocation. Disconnect cleanup extracts only grants for the retired client/process generation, unregisters their logical ZDS surfaces, releases the exact generation-tagged ZDM app-slot lease, zeroing and hiding its buffer before that slot can be reused. Capability grants now retain the allocator generation as well as their own grant generation. The registry is still not wired into live surface IPC dispatch.
 
 Do not enable surface/event dispatch until the following are implemented and tested:
@@ -67,7 +67,7 @@ Defined request opcodes:
 - EVENT_READ
 - RESPONSE
 
-Only HELLO is currently dispatched by the live endpoint. Other request opcodes are rejected as unsupported until the ZDM surface bridge and permission checks are complete.
+The live endpoint dispatches HELLO, surface create/update/destroy, focus requests, and bounded pixel writes through the authenticated bridge. EVENT_READ remains unsupported until event serialization and delivery are complete.
 
 ## Implementation sequence
 
@@ -119,11 +119,12 @@ Both ZDM and ZDS reject overflowing surface coordinates; ZDM also rejects
 visible app surfaces whose origin is outside the display while allowing safe
 right/bottom edge clipping. Pointer routing tests cover the expanded app range.
 
-The new `ZdsAppSurfaceBridge` now connects authenticated server-side identity,
-opaque surface IDs, app-only ZDM leases, ZDS logical surfaces, capability checks,
-bounded pixel writes, focus, update, destroy, and disconnect cleanup. Host tests
-exercise ownership, stale-lease reuse, slot exhaustion, focus, pixel writes, and
-per-client teardown. The bridge is not yet invoked by the live socket request
-dispatcher: clients still receive HELLO-only responses. The pixel-write opcode
-and bounded payload codec are defined and tested, but live IPC pixel dispatch
-and event serialization remain disabled.
+The `ZdsAppSurfaceBridge` connects authenticated server-side identity, opaque
+surface IDs, app-only ZDM leases, ZDS logical surfaces, capability checks,
+bounded pixel writes, focus, update, destroy, and disconnect cleanup. The live
+AF_UNIX dispatcher now invokes it for SURFACE_CREATE, SURFACE_UPDATE,
+SURFACE_DESTROY, FOCUS_REQUEST, and SURFACE_PIXELS after HELLO. Create responses
+return a server-generated opaque surface handle. Host tests exercise bridge
+ownership, stale-lease reuse, slot exhaustion, focus, pixel writes, and per-client
+teardown; transport tests verify handle-bearing responses. EVENT_READ remains
+explicitly unsupported until bounded event serialization and delivery land.
