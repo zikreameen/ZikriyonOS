@@ -2661,14 +2661,19 @@ fn touch_open() -> isize {
 /// deliberately excluded because nonblocking reads use it to end a drain cycle.
 unsafe fn retire_evdev_source(device_id: u8) {
     let (kind, fd) = match device_id {
-        0 => (crate::zds::ZdsInputDeviceKind::Keyboard, &mut KFD),
-        1 => (crate::zds::ZdsInputDeviceKind::Pointer, &mut MFD),
-        2 => (crate::zds::ZdsInputDeviceKind::Touch, &mut TFD),
+        0 => (crate::zds::ZdsInputDeviceKind::Keyboard, KFD),
+        1 => (crate::zds::ZdsInputDeviceKind::Pointer, MFD),
+        2 => (crate::zds::ZdsInputDeviceKind::Touch, TFD),
         _ => return,
     };
-    if *fd >= 0 {
-        close(*fd);
-        *fd = -1;
+    if fd >= 0 {
+        close(fd);
+    }
+    match device_id {
+        0 => { KFD = -1; }
+        1 => { MFD = -1; }
+        2 => { TFD = -1; }
+        _ => {}
     }
     let _ = crate::zds::ZDS.sync_input_device(device_id, kind, false);
     let generation = crate::zds::ZDS.input_device(device_id)
