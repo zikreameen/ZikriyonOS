@@ -325,6 +325,51 @@ impl ZdmManager {
         self.app_slots.owns(lease)
     }
 
+    /// Configure a leased app surface and allocate its ZDM-owned pixel buffer.
+    /// Callers must obtain the lease from the authenticated ZDS server control plane.
+    pub fn sync_app_surface(
+        &mut self,
+        lease: ZdmAppSlotLease,
+        title: &'static str,
+        bounds: Rect,
+        z_index: usize,
+        active: bool,
+        visible: bool,
+    ) -> bool {
+        if !self.app_slots.owns(lease) || bounds.width == 0 || bounds.height == 0
+            || bounds.width > self.screen_width || bounds.height > self.screen_height
+        {
+            return false;
+        }
+        let slot = lease.slot as usize;
+        {
+            let surface = &mut self.surfaces[slot];
+            if surface.visible {
+                self.damage.add(surface.bounds, self.screen_width, self.screen_height);
+            }
+            surface.bounds = bounds;
+            surface.z_index = z_index;
+            surface.title = title;
+            surface.active = active;
+            surface.visible = visible;
+            surface.dirty = true;
+            if visible {
+                self.damage.add(bounds, self.screen_width, self.screen_height);
+            }
+        }
+        if visible {
+            if !unsafe { self.ensure_buffer(slot) } {
+                self.surfaces[slot].visible = false;
+                self.damage.full_screen();
+                return false;
+            }
+            let surface = &mut self.surfaces[slot];
+            surface.origin_x = surface.bounds.x.saturating_sub(SHADOW_PAD);
+            surface.origin_y = surface.bounds.y.saturating_sub(SHADOW_PAD);
+        }
+        true
+    }
+
     /// Retire an app slot only when the exact process-generation lease matches.
     /// Pixels are zeroed and the surface hidden before the slot can be reused.
     pub fn release_app_slot(&mut self, lease: ZdmAppSlotLease) -> bool {
