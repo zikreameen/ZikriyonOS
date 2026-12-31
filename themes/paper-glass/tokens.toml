@@ -1,10 +1,17 @@
 # Paper Glass theme tokens
+# Visual contract for the shell renderer; values are mirrored in shell/wm/mod.rs.
 theme = "paper-glass"
-wallpaper = "sky-ivory"
+wallpaper = "sky-ivory-soft-glow"
 titlebar_height_px = 32
 dock_height_px = 46
-tray_text = "#0F172A"
+tray_background = "#0F172A"
+tray_text = "#FFFFFF"
 active_indicator = "#1D4ED8"
+icon_tile_size_px = 68
+icon_border = "1px"
+icon_shadow = "soft"
+label_text = "#0F172A"
+letter_spacing_px = 0
 shadow_pad_px = 8
 logo_black_key = "transparent"
 icon_tiles = "rounded-colored"
