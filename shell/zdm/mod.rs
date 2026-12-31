@@ -143,6 +143,16 @@ impl ZdmManager {
 
         if visible {
             if !self.ensure_buffer(slot) {
+                let surface = &mut self.surfaces[slot];
+                if !surface.buffer.is_null() && surface.buffer_len != 0 {
+                    let _ = munmap(surface.buffer, surface.buffer_len);
+                }
+                surface.buffer = core::ptr::null_mut();
+                surface.buffer_len = 0;
+                surface.stride = 0;
+                surface.buffer_width = 0;
+                surface.buffer_height = 0;
+                surface.dirty = true;
                 self.damage.full_screen();
                 return false;
             }
