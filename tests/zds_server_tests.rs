@@ -27,6 +27,15 @@ use compositor::Rect;
 use zds::{ZdsEventKind, ZdsEventQueue, ZdsPixelFormat, ZdsServer};
 
 #[test]
+fn display_registration_rejects_stride_arithmetic_overflow() {
+    let mut server = ZdsServer::new();
+    assert!(!server.sync_display(
+        0, u32::MAX, 768, u32::MAX, 32, ZdsPixelFormat::Bgra32, true,
+    ));
+    assert!(server.display(0).is_none());
+}
+
+#[test]
 fn display_registration_validates_stride_format_and_primary_output() {
     let mut server = ZdsServer::new();
     assert!(server.sync_display(0, 640, 480, 2_560, 32, ZdsPixelFormat::Bgra32, true));
