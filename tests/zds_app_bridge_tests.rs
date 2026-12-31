@@ -70,6 +70,18 @@ fn bridge_creates_lease_bound_surface_and_enforces_client_ownership() {
         bridge.update(&mut manager, &mut server, 42, 7, 9, grant.surface_id, bounds, true),
         Err(ZdsSurfaceBridgeError::NotOwner),
     );
+    assert_eq!(
+        bridge.destroy(&mut manager, &mut server, 42, 7, 9, grant.surface_id),
+        Err(ZdsSurfaceBridgeError::NotOwner),
+    );
+    assert_eq!(
+        bridge.focus(&mut manager, &mut server, 41, 99, 9, grant.surface_id),
+        Err(ZdsSurfaceBridgeError::NotOwner),
+    );
+    assert_eq!(
+        bridge.write_pixels(&mut manager, 41, 7, 10, grant.surface_id, 0, &[1, 2, 3, 4]),
+        Err(ZdsSurfaceBridgeError::NotOwner),
+    );
 }
 
 #[test]
