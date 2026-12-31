@@ -2176,8 +2176,8 @@ unsafe fn raise_window(idx: usize) {
     out[6] = idx;
     ORDER = out;
     FOCUS = idx;
-    let _ = crate::zdm::ZDM.raise_surface(idx);
     let _ = crate::zds::ZDS.raise_surface(idx as u32 + 1);
+    let _ = crate::zds::ipc::SERVER.sync_focus_to_zdm();
 }
 
 /// Toggle maximise for window IDX (fills the area right of the rail).
