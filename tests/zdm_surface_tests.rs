@@ -3,6 +3,9 @@ mod compositor;
 
 mod sys {
     pub const O_RDWR: usize = 2;
+    pub const O_RDONLY: usize = 0;
+    pub const O_WRONLY: usize = 1;
+    pub const O_NONBLOCK: usize = 0x800;
     static mut TEST_BUFFER: [u8; 65_536] = [0; 65_536];
 
     pub unsafe fn mmap(
@@ -27,6 +30,9 @@ mod sys {
     pub unsafe fn ioctl(_fd: isize, _request: usize, _arg: usize) -> isize { -1 }
     pub unsafe fn close(_fd: isize) -> isize { 0 }
     pub unsafe fn read(_fd: isize, _buf: *mut u8, _len: usize) -> isize { -1 }
+    pub unsafe fn write(_fd: isize, _buf: *const u8, _len: usize) -> isize { -1 }
+    pub unsafe fn mono_ms() -> u64 { 0 }
+    pub unsafe fn sleep_ms(_ms: u64) {}
 }
 
 mod shell {
