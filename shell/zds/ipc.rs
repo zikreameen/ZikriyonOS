@@ -175,6 +175,10 @@ const EAGAIN: isize = -11;
 const EINTR: isize = -4;
 const RESPONSE_LEN: usize = 22;
 const RESPONSE_HANDLE_LEN: usize = 26;
+#[cfg(not(test))]
+const EVENT_RESPONSE_MAX: usize = 9;
+#[cfg(not(test))]
+const EVENT_WIRE_LEN: usize = 24;
 const STATUS_OK: u16 = 0;
 const STATUS_UNSUPPORTED: u16 = 1;
 const STATUS_PROTOCOL_ERROR: u16 = 2;
@@ -372,6 +376,43 @@ impl ZdsIpcServer {
     }
 
     #[cfg(not(test))]
+    fn queue_event_response(
+        client: &mut ZdsIpcClient,
+        request_id: u32,
+        status: u16,
+        events: &[crate::zds::ZdsEvent],
+    ) {
+        let count = events.len().min(EVENT_RESPONSE_MAX);
+        let message_len = 24 + count * EVENT_WIRE_LEN;
+        let frame = &mut client.tx;
+        frame[0..4].copy_from_slice(b"ZDS1");
+        frame[4..6].copy_from_slice(&1u16.to_le_bytes());
+        frame[6..8].copy_from_slice(&0x8000u16.to_le_bytes());
+        frame[8..12].copy_from_slice(&(message_len as u32).to_le_bytes());
+        frame[12..16].copy_from_slice(&request_id.to_le_bytes());
+        frame[16..20].copy_from_slice(&0u32.to_le_bytes());
+        frame[20..22].copy_from_slice(&status.to_le_bytes());
+        frame[22..24].copy_from_slice(&(count as u16).to_le_bytes());
+
+        let mut index = 0usize;
+        while index < count {
+            let event = events[index];
+            let offset = 24 + index * EVENT_WIRE_LEN;
+            frame[offset] = event.kind as u8;
+            frame[offset + 1] = event.display_id;
+            frame[offset + 2..offset + 4].copy_from_slice(&event.code.to_le_bytes());
+            frame[offset + 4..offset + 8].copy_from_slice(&event.value.to_le_bytes());
+            frame[offset + 8..offset + 12].copy_from_slice(&event.x.to_le_bytes());
+            frame[offset + 12..offset + 16].copy_from_slice(&event.y.to_le_bytes());
+            frame[offset + 16..offset + 20].copy_from_slice(&event.sequence.to_le_bytes());
+            frame[offset + 20..offset + 24].copy_from_slice(&event.surface_id.to_le_bytes());
+            index += 1;
+        }
+        client.tx_len = message_len;
+        client.tx_offset = 0;
+    }
+
+    #[cfg(not(test))]
     fn bridge_status(error: ZdsSurfaceBridgeError) -> u16 {
         match error {
             ZdsSurfaceBridgeError::NotOwner | ZdsSurfaceBridgeError::PermissionDenied => STATUS_DENIED,
@@ -473,7 +514,25 @@ impl ZdsIpcServer {
                     Err(error) => Self::bridge_status(error),
                 };
             }
-            ZdsRequest::EventRead { .. } => status = STATUS_UNSUPPORTED,
+            ZdsRequest::EventRead { max_events } => {
+                let mut events = [crate::zds::ZdsEvent::EMPTY; EVENT_RESPONSE_MAX];
+                let capacity = (max_events as usize).min(EVENT_RESPONSE_MAX);
+                match self.bridge.read_events(
+                    &mut crate::zds::ZDS,
+                    session.client_id,
+                    session.app_id,
+                    session.process_generation,
+                    &mut events[..capacity],
+                ) {
+                    Ok(count) => {
+                        if let Some(client) = self.clients.get_mut(index) {
+                            Self::queue_event_response(client, request_id, STATUS_OK, &events[..count]);
+                        }
+                        return;
+                    }
+                    Err(error) => status = Self::bridge_status(error),
+                }
+            },
         }
 
         if let Some(client) = self.clients.get_mut(index) {
