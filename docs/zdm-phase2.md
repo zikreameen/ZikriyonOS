@@ -30,7 +30,7 @@ The WM now consumes the damage queue as repaint regions. For each clipped region
 
 The current damage model is conservative: generic `draw_all()` invalidates the focused window, dock, and cursor; an active or recently closed overlay triggers a full-screen fallback. A one-second dock-only tick now updates the dock without marking the focused window or cursor dirty. ZDM records regions, repainted pixels, scanout bytes, elapsed milliseconds, and whether the frame used the full-screen fallback; the System Monitor displays these counters. These counters are instrumentation, not a benchmark claim.
 
-Host-side CI tests cover rectangle clipping, shadow expansion, touching-region coalescing, off-screen rejection, queue overflow, surface allocation, movement damage, fixed-slot bounds, and frame metric recording. The next ZDM work is to add deterministic occlusion and framebuffer-clip/flush tests, validate the renderer under actual BIOS/UEFI/GUI smoke tests after the final build window opens, and benchmark repaint-area/bytes/time under repeatable workloads.
+Host-side CI tests cover rectangle clipping, shadow expansion, touching-region coalescing, off-screen rejection, queue overflow, surface allocation, movement damage, fixed-slot bounds, frame metric recording, framebuffer clip isolation, surface blitting, and region-only scanout copies. Remaining ZDM validation is deterministic multi-window occlusion coverage and repeatable repaint-area/bytes/time benchmarks. BIOS/UEFI/GUI smoke tests stay deferred until the final build window opens after ZDM and ZDS are complete.
 
 Do not claim lower CPU use or scanout bandwidth until the integrated path is measured.
 
