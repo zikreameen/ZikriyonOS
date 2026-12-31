@@ -76,6 +76,7 @@ pub struct ZdmManager {
     damage: DirtyRects,
     screen_width: u32,
     screen_height: u32,
+    frame_stats: ZdmFrameStats,
 }
 
 impl ZdmManager {
@@ -85,6 +86,7 @@ impl ZdmManager {
             damage: DirtyRects::new(),
             screen_width: 0,
             screen_height: 0,
+            frame_stats: ZdmFrameStats::EMPTY,
         }
     }
 
