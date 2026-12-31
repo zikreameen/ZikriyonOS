@@ -1,7 +1,9 @@
 #![no_std]
 #![no_main]
+
 use core::arch::asm;
 use core::panic::PanicInfo;
+
 const SYS_READ: usize = 0;
 const SYS_WRITE: usize = 1;
 const SYS_CLOSE: usize = 3;
@@ -10,40 +12,166 @@ const SYS_CONNECT: usize = 42;
 const SYS_EXIT_GROUP: usize = 231;
 const AF_UNIX: usize = 1;
 const SOCK_STREAM: usize = 1;
+const HEADER_LEN: usize = 20;
+const MAX_FRAME_LEN: usize = 256;
+const MAX_PIXEL_CHUNK: usize = 228;
+const RESPONSE_OPCODE: u16 = 0x8000;
+const SURFACE_CREATE: u16 = 2;
+const SURFACE_DESTROY: u16 = 4;
+const FOCUS_REQUEST: u16 = 5;
+const EVENT_READ: u16 = 6;
+const SURFACE_PIXELS: u16 = 7;
+const WIDTH: usize = 64;
+const HEIGHT: usize = 40;
+const PIXEL_BYTES: usize = WIDTH * HEIGHT * 4;
+
 #[repr(C)]
-struct SockAddrUn { family: u16, path: [u8; 108] }
+struct SockAddrUn {
+    family: u16,
+    path: [u8; 108],
+}
+
 #[inline(always)]
 unsafe fn syscall3(number: usize, a1: usize, a2: usize, a3: usize) -> isize {
     let result: isize;
-    asm!("syscall", inlateout("rax") number as isize => result, in("rdi") a1,
-         in("rsi") a2, in("rdx") a3, lateout("rcx") _, lateout("r11") _,
-         options(nostack));
+    asm!(
+        "syscall",
+        inlateout("rax") number as isize => result,
+        in("rdi") a1,
+        in("rsi") a2,
+        in("rdx") a3,
+        lateout("rcx") _,
+        lateout("r11") _,
+        options(nostack)
+    );
     result
 }
+
 unsafe fn write_all(fd: isize, bytes: &[u8]) -> bool {
     let mut offset = 0usize;
     while offset < bytes.len() {
-        let written = syscall3(SYS_WRITE, fd as usize, bytes[offset..].as_ptr() as usize, bytes.len() - offset);
-        if written <= 0 { return false; }
+        let written = syscall3(
+            SYS_WRITE,
+            fd as usize,
+            bytes[offset..].as_ptr() as usize,
+            bytes.len() - offset,
+        );
+        if written <= 0 {
+            return false;
+        }
         offset += written as usize;
     }
     true
 }
+
 unsafe fn read_exact(fd: isize, bytes: &mut [u8]) -> bool {
     let mut offset = 0usize;
     while offset < bytes.len() {
-        let received = syscall3(SYS_READ, fd as usize, bytes[offset..].as_mut_ptr() as usize, bytes.len() - offset);
-        if received <= 0 { return false; }
+        let received = syscall3(
+            SYS_READ,
+            fd as usize,
+            bytes[offset..].as_mut_ptr() as usize,
+            bytes.len() - offset,
+        );
+        if received <= 0 {
+            return false;
+        }
         offset += received as usize;
     }
     true
 }
+
+fn put_u16(bytes: &mut [u8], offset: usize, value: u16) {
+    bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+}
+
+fn put_u32(bytes: &mut [u8], offset: usize, value: u32) {
+    bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+fn get_u16(bytes: &[u8], offset: usize) -> u16 {
+    u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
+}
+
+fn get_u32(bytes: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes([
+        bytes[offset],
+        bytes[offset + 1],
+        bytes[offset + 2],
+        bytes[offset + 3],
+    ])
+}
+
+fn make_header(frame: &mut [u8], opcode: u16, frame_len: usize, request_id: u32) {
+    frame[0..4].copy_from_slice(b"ZDS1");
+    put_u16(frame, 4, 1);
+    put_u16(frame, 6, opcode);
+    put_u32(frame, 8, frame_len as u32);
+    put_u32(frame, 12, request_id);
+    put_u32(frame, 16, 0);
+}
+
+unsafe fn send_request(
+    fd: isize,
+    opcode: u16,
+    request_id: u32,
+    payload: &[u8],
+) -> bool {
+    let frame_len = HEADER_LEN + payload.len();
+    if frame_len > MAX_FRAME_LEN {
+        return false;
+    }
+    let mut frame = [0u8; MAX_FRAME_LEN];
+    make_header(&mut frame, opcode, frame_len, request_id);
+    frame[HEADER_LEN..frame_len].copy_from_slice(payload);
+    write_all(fd, &frame[..frame_len])
+}
+
+unsafe fn read_response_frame(fd: isize, frame: &mut [u8; MAX_FRAME_LEN]) -> usize {
+    if !read_exact(fd, &mut frame[..HEADER_LEN]) {
+        return 0;
+    }
+    let frame_len = get_u32(frame, 8) as usize;
+    if frame_len < HEADER_LEN + 2 || frame_len > MAX_FRAME_LEN {
+        return 0;
+    }
+    if !read_exact(fd, &mut frame[HEADER_LEN..frame_len]) {
+        return 0;
+    }
+    frame_len
+}
+
+unsafe fn response_ok(
+    fd: isize,
+    request_id: u32,
+    expected_len: usize,
+    frame: &mut [u8; MAX_FRAME_LEN],
+) -> bool {
+    let frame_len = read_response_frame(fd, frame);
+    frame_len == expected_len
+        && &frame[0..4] == b"ZDS1"
+        && get_u16(frame, 4) == 1
+        && get_u16(frame, 6) == RESPONSE_OPCODE
+        && get_u32(frame, 8) as usize == expected_len
+        && get_u32(frame, 12) == request_id
+        && get_u32(frame, 16) == 0
+        && get_u16(frame, HEADER_LEN) == 0
+}
+
+unsafe fn close_and_exit(fd: isize, code: i32) -> ! {
+    let _ = syscall3(SYS_CLOSE, fd as usize, 0, 0);
+    exit(code)
+}
+
 fn exit(code: i32) -> ! {
     unsafe {
         syscall3(SYS_EXIT_GROUP, code as usize, 0, 0);
-        loop { asm!("ud2", options(noreturn)); }
+        loop {
+            asm!("ud2", options(noreturn));
+        }
     }
 }
+
 core::arch::global_asm!(
     ".section .text.start, \"ax\"",
     ".globl _start",
@@ -58,33 +186,140 @@ core::arch::global_asm!(
 pub extern "C" fn zds_probe_main() -> ! {
     unsafe {
         let fd = syscall3(SYS_SOCKET, AF_UNIX, SOCK_STREAM, 0);
-        if fd < 0 { exit(10); }
-        let mut address = SockAddrUn { family: AF_UNIX as u16, path: [0; 108] };
+        if fd < 0 {
+            exit(10);
+        }
+
+        let mut address = SockAddrUn {
+            family: AF_UNIX as u16,
+            path: [0; 108],
+        };
         let path = b"/tmp/zikriyon-zds.sock\0";
         address.path[..path.len()].copy_from_slice(path);
         let address_len = core::mem::size_of::<u16>() + path.len();
-        let connected = syscall3(SYS_CONNECT, fd as usize, &address as *const SockAddrUn as usize, address_len);
-        if connected < 0 { syscall3(SYS_CLOSE, fd as usize, 0, 0); exit(11); }
-        let mut request = [0u8; 20];
-        request[0..4].copy_from_slice(b"ZDS1");
-        request[4..6].copy_from_slice(&1u16.to_le_bytes());
-        request[6..8].copy_from_slice(&1u16.to_le_bytes());
-        request[8..12].copy_from_slice(&20u32.to_le_bytes());
-        request[12..16].copy_from_slice(&1u32.to_le_bytes());
-        request[16..20].copy_from_slice(&0u32.to_le_bytes());
-        if !write_all(fd, &request) { syscall3(SYS_CLOSE, fd as usize, 0, 0); exit(12); }
-        let mut response = [0u8; 22];
-        if !read_exact(fd, &mut response) { syscall3(SYS_CLOSE, fd as usize, 0, 0); exit(13); }
-        syscall3(SYS_CLOSE, fd as usize, 0, 0);
-        let ok = &response[0..4] == b"ZDS1"
-            && u16::from_le_bytes([response[4], response[5]]) == 1
-            && u16::from_le_bytes([response[6], response[7]]) == 0x8000
-            && u32::from_le_bytes([response[8], response[9], response[10], response[11]]) == 22
-            && u32::from_le_bytes([response[12], response[13], response[14], response[15]]) == 1
-            && u16::from_le_bytes([response[20], response[21]]) == 0;
-        if ok { let _ = write_all(1, b"ZDS probe: authenticated HELLO accepted\n"); exit(0); }
-        exit(14);
+        if syscall3(
+            SYS_CONNECT,
+            fd as usize,
+            &address as *const SockAddrUn as usize,
+            address_len,
+        ) < 0
+        {
+            close_and_exit(fd, 11);
+        }
+
+        let mut response = [0u8; MAX_FRAME_LEN];
+
+        // Authenticate the stream session before any surface operation.
+        if !send_request(fd, 1, 1, &[]) || !response_ok(fd, 1, 22, &mut response) {
+            close_and_exit(fd, 12);
+        }
+
+        // Ask ZDS for a server-owned surface and opaque handle.
+        let mut create = [0u8; 20];
+        put_u32(&mut create, 0, 40);
+        put_u32(&mut create, 4, 40);
+        put_u32(&mut create, 8, WIDTH as u32);
+        put_u32(&mut create, 12, HEIGHT as u32);
+        create[16] = 0; // BGRA32
+        create[17] = 1; // visible
+        if !send_request(fd, SURFACE_CREATE, 2, &create) {
+            close_and_exit(fd, 13);
+        }
+        let create_len = read_response_frame(fd, &mut response);
+        if create_len != 26
+            || &response[0..4] != b"ZDS1"
+            || get_u16(&response, 4) != 1
+            || get_u16(&response, 6) != RESPONSE_OPCODE
+            || get_u32(&response, 8) != 26
+            || get_u32(&response, 12) != 2
+            || get_u16(&response, HEADER_LEN) != 0
+        {
+            close_and_exit(fd, 14);
+        }
+        let handle = get_u32(&response, 22);
+        if handle == 0 {
+            close_and_exit(fd, 15);
+        }
+
+        // Paint a bounded blue/teal test surface through ZDS pixel-write IPC.
+        let mut pixel_payload = [0u8; 8 + MAX_PIXEL_CHUNK];
+        put_u32(&mut pixel_payload, 0, handle);
+        let mut offset = 0usize;
+        let mut request_id = 3u32;
+        while offset < PIXEL_BYTES {
+            let remaining = PIXEL_BYTES - offset;
+            let chunk = if remaining < MAX_PIXEL_CHUNK {
+                remaining
+            } else {
+                MAX_PIXEL_CHUNK
+            };
+            put_u32(&mut pixel_payload, 4, offset as u32);
+            let mut pixel = 0usize;
+            while pixel < chunk {
+                let global_pixel = (offset + pixel) / 4;
+                pixel_payload[8 + pixel] = 190u8.wrapping_add((global_pixel % 40) as u8); // B
+                pixel_payload[9 + pixel] = 120u8.wrapping_add((global_pixel % 60) as u8); // G
+                pixel_payload[10 + pixel] = 35; // R
+                pixel_payload[11 + pixel] = 255; // A
+                pixel += 4;
+            }
+            if !send_request(
+                fd,
+                SURFACE_PIXELS,
+                request_id,
+                &pixel_payload[..8 + chunk],
+            ) || !response_ok(fd, request_id, 22, &mut response)
+            {
+                close_and_exit(fd, 16);
+            }
+            offset += chunk;
+            request_id += 1;
+        }
+
+        // Exercise focus and event delivery through the same authenticated session.
+        let mut handle_payload = [0u8; 4];
+        put_u32(&mut handle_payload, 0, handle);
+        if !send_request(fd, FOCUS_REQUEST, request_id, &handle_payload)
+            || !response_ok(fd, request_id, 22, &mut response)
+        {
+            close_and_exit(fd, 17);
+        }
+        request_id += 1;
+
+        let event_limit = 8u16;
+        if !send_request(fd, EVENT_READ, request_id, &event_limit.to_le_bytes()) {
+            close_and_exit(fd, 18);
+        }
+        let event_len = read_response_frame(fd, &mut response);
+        if event_len < 24
+            || get_u16(&response, 6) != RESPONSE_OPCODE
+            || get_u32(&response, 12) != request_id
+            || get_u16(&response, HEADER_LEN) != 0
+        {
+            close_and_exit(fd, 19);
+        }
+        let event_count = get_u16(&response, 22) as usize;
+        if event_count > 8 || event_len != 24 + event_count * 24 {
+            close_and_exit(fd, 20);
+        }
+        request_id += 1;
+
+        // Destroy must retire the exact server-issued handle and release its ZDM lease.
+        if !send_request(fd, SURFACE_DESTROY, request_id, &handle_payload)
+            || !response_ok(fd, request_id, 22, &mut response)
+        {
+            close_and_exit(fd, 21);
+        }
+
+        let _ = write_all(
+            1,
+            b"ZDS probe: surface create, pixel upload, focus, event read and destroy passed\n",
+        );
+        close_and_exit(fd, 0);
     }
 }
+
 #[panic_handler]
-fn panic(_: &PanicInfo) -> ! { exit(127) }
+fn panic(_: &PanicInfo) -> ! {
+    exit(127)
+}
