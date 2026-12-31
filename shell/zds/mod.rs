@@ -11,7 +11,10 @@ pub mod ipc;
 use crate::compositor::Rect;
 
 pub const MAX_ZDS_DISPLAYS: usize = 2;
-pub const MAX_ZDS_SURFACES: usize = 7;
+/// Seven slots remain reserved for legacy WM surfaces; the remaining seven
+/// are the ZDS application surface range mirrored by ZDM.
+pub const MAX_ZDS_WM_SURFACES: usize = 7;
+pub const MAX_ZDS_SURFACES: usize = 14;
 pub const MAX_ZDS_EVENTS: usize = 32;
 pub const MAX_ZDS_INPUT_DEVICES: usize = 3;
 
