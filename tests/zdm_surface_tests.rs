@@ -235,6 +235,7 @@ fn zdm_pixel_span_writes_are_bounded_and_mark_surface_dirty() {
     assert!(unsafe { manager.sync_surface(0, "IPC probe", bounds, 0, true, true) });
     let length = manager.get(0).unwrap().buffer_len;
     let offset = length - 24;
+    manager.finish_legacy_full_redraw();
     manager.mark_rendered(0);
     manager.write_pixels(0, offset, &[0xA1, 0xB2, 0xC3, 0xD4]).unwrap();
     let surface = manager.get(0).unwrap();
