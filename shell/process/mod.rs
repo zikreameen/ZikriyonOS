@@ -7,6 +7,9 @@
 use crate::sys;
 
 pub const MAX_MANAGED_PROCESSES: usize = 16;
+/// Reserved PID 1 process identity for the future standalone physical input service.
+/// This identity must never be admitted as an ordinary ZDS application client.
+pub const PROCESS_APP_ID_INPUT_SERVICE: u16 = 0x0100;
 const WNOHANG: i32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
