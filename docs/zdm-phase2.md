@@ -42,3 +42,18 @@ Do not claim lower CPU use or scanout bandwidth until measured benchmarks suppor
 ## ZDS boundary
 
 ZDS owns display coordination, authenticated application surface lifecycle and client-event delivery. ZDM remains the sole owner of per-window pixel buffers, composition, z-order rendering and damage policy.
+
+## Dirty-region workload microbenchmarks
+
+The CI job `ZDM dirty-region workload microbenchmarks` runs a deterministic host-side
+microbenchmark over representative 1920x1080 movement, resize, focus, dock and overlay
+damage patterns. It reports elapsed nanoseconds per frame, average damage regions,
+average repainted pixels and full-redraw fallback count. The benchmark also asserts that
+these representative workloads remain within the fixed region bound and do not trigger
+the full-screen fallback.
+
+This isolates dirty-region geometry and coalescing cost. It is not an end-to-end
+framebuffer/compositor benchmark: it does not measure real pixel blending, fbdev scanout,
+GPU acceleration, physical display latency, or input-to-photon latency. Those require
+the live backend and physical hardware measurements. No CPU or bandwidth improvement
+claim should be inferred from this microbenchmark alone.
