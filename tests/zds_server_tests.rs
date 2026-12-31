@@ -1,5 +1,15 @@
 #[path = "../core/compositor/mod.rs"]
 mod compositor;
+mod sys {
+    static mut TEST_BUFFER: [u8; 65_536] = [0; 65_536];
+    pub unsafe fn mmap(_: usize, len: usize, _: usize, _: usize, _: isize, _: usize) -> isize {
+        if len > 65_536 { return -12; }
+        core::ptr::addr_of_mut!(TEST_BUFFER).cast::<u8>() as isize
+    }
+    pub unsafe fn munmap(_: *mut u8, _: usize) -> isize { 0 }
+}
+#[path = "../shell/zdm/mod.rs"]
+mod zdm;
 #[path = "../shell/zds/mod.rs"]
 mod zds;
 
