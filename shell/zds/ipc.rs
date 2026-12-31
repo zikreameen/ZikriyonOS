@@ -176,7 +176,7 @@ const EINTR: isize = -4;
 const RESPONSE_LEN: usize = 22;
 const RESPONSE_HANDLE_LEN: usize = 26;
 #[cfg(not(test))]
-const EVENT_RESPONSE_MAX: usize = 9;
+const EVENT_RESPONSE_MAX: usize = crate::zds::protocol::ZDS_MAX_EVENT_RESPONSE_BATCH;
 #[cfg(not(test))]
 const EVENT_WIRE_LEN: usize = 24;
 const STATUS_OK: u16 = 0;
