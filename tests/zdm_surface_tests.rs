@@ -107,3 +107,15 @@ fn zdm_rejects_slots_outside_fixed_capacity() {
         )
     });
 }
+
+#[test]
+fn zdm_records_frame_repaint_metrics() {
+    let mut manager = zdm::ZdmManager::new();
+    manager.record_frame(3, 640, 2_560, 4, false);
+    let stats = manager.frame_stats();
+    assert_eq!(stats.regions, 3);
+    assert_eq!(stats.repainted_pixels, 640);
+    assert_eq!(stats.scanout_bytes, 2_560);
+    assert_eq!(stats.elapsed_ms, 4);
+    assert!(!stats.full_redraw);
+}
