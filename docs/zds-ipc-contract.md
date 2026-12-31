@@ -6,7 +6,9 @@ This document defines the requirements for moving ZDS from its current in-proces
 client event queues to independent application processes. It is a design contract,
 not a claim that IPC is implemented. ZDS v1 has bounded header and request-payload encode/decode helpers with strict
 validation. A kernel SO_PEERCRED authentication helper now maps only root-owned,
-PID 1-managed child processes to server-derived client identities. There is still no
+PID 1-managed child processes to server-derived client identities. A fixed-capacity
+seven-session registry stores authenticated process generations, rejects duplicate
+PID/client identities, and validates generation-tagged client handles. There is still no
 listening endpoint, request dispatcher, or independent application executable.
 
 The x86_64 Linux kernel configuration enables AF_UNIX (`CONFIG_UNIX=y`). Userland
@@ -119,7 +121,8 @@ client-selected ownership in version 1.
 ## Current implementation boundary
 
 The v1 framing/payload codec, fixed-capacity process-manager foundation, inherited-
-FD closure before exec, and SO_PEERCRED authenticator are implemented and host-tested.
+FD closure before exec, SO_PEERCRED authenticator, and bounded authenticated client
+session registry are implemented and host-tested.
 Until actual app executables are launched and an AF_UNIX endpoint binds accepted peers
 to the managed-child registry, the existing in-process `drain_client_events` API
 remains a host-testable coordination API only.
