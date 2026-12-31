@@ -26,14 +26,11 @@ Each visible surface receives a lazily allocated anonymous mapping sized for its
 
 This phase adds the surface registry, off-screen storage allocation, geometry/state synchronization from the WM, and CI enforcement that `shell/zdm` exists. The WM now renders dirty windows into independent BGRA32 surface buffers and composites them bottom-to-top over the desktop back buffer. Window focus/content changes mark the relevant surface dirty; geometry, stacking, visibility, and screen-size changes are mirrored into ZDM.
 
-The composition and scanout path still performs a full-frame desktop redraw and full back-buffer flush. The damage queue is connected to geometry/state changes but is currently cleared only after that safe full-frame redraw. Region-clipped background restore and partial scanout are not yet active.
+The WM now consumes the damage queue as repaint regions. For each clipped region it restores the desktop, composites all visible window surfaces in z-order, redraws shell overlays and the cursor through the same clip, and flushes only the affected scanout rows from the back buffer. Previous and current cursor footprints are invalidated. Dock changes invalidate the 46px dock strip. Unknown overlay transitions, wallpaper/theme changes, initial frames, and queue overflow use a safe full-screen redraw.
 
-The next ZDM integration change must:
-1. make background, surface composition, overlays, and cursor painting respect a clipped damage region;
-2. invalidate both previous and new cursor footprints;
-3. keep dock/tray-only updates local while preserving a full-frame fallback for unknown damage and queue overflow;
-4. add deterministic tests for clipping, overlap/coalescing, overflow, movement, occlusion, and taskbar-only damage;
-5. measure repaint area, bytes copied, and elapsed time before claiming performance improvements.
+The current damage model is conservative: generic `draw_all()` invalidates the focused window, dock, and cursor; an active or recently closed overlay triggers a full-screen fallback. The renderer is now region-aware, but the clock/status path has not yet been separated into a dedicated dock-only update API. CPU time and bytes written have not yet been benchmarked.
+
+Host-side CI tests cover rectangle clipping, shadow expansion, touching-region coalescing, off-screen rejection, queue overflow, surface allocation, movement damage, and fixed-slot bounds. The next ZDM work is to add deterministic occlusion and framebuffer-clip/flush tests, add repaint-area/bytes/time instrumentation, and separate taskbar-only invalidation from generic redraws.
 
 Do not claim lower CPU use or scanout bandwidth until the integrated path is measured.
 
