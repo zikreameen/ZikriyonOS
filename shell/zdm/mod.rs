@@ -8,8 +8,104 @@
 use crate::compositor::{DirtyRects, Rect, SHADOW_PAD};
 use crate::sys::{mmap, munmap};
 
-pub const MAX_ZDM_SURFACES: usize = 7;
+/// The legacy window manager owns the first seven stable surface slots.
+pub const MAX_ZDM_WM_SURFACES: usize = 7;
+/// Authenticated ZDS clients receive slots only from this disjoint range.
+pub const MAX_ZDM_APP_SURFACES: usize = 7;
+pub const ZDM_APP_SURFACE_START: usize = MAX_ZDM_WM_SURFACES;
+pub const MAX_ZDM_SURFACES: usize = MAX_ZDM_WM_SURFACES + MAX_ZDM_APP_SURFACES;
 pub const SURFACE_BYTES_PER_PIXEL: usize = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ZdmAppSlotLease {
+    pub client_id: u32,
+    pub process_generation: u32,
+    pub slot: u8,
+    pub generation: u32,
+}
+
+impl ZdmAppSlotLease {
+    pub const EMPTY: Self = Self { client_id: 0, process_generation: 0, slot: 0, generation: 0 };
+    pub const fn is_valid(self) -> bool {
+        self.client_id != 0 && self.process_generation != 0 && self.generation != 0
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ZdmAppSlotRecord {
+    client_id: u32,
+    process_generation: u32,
+    generation: u32,
+}
+
+impl ZdmAppSlotRecord {
+    const EMPTY: Self = Self { client_id: 0, process_generation: 0, generation: 0 };
+    const fn is_valid(self) -> bool {
+        self.client_id != 0 && self.process_generation != 0 && self.generation != 0
+    }
+}
+
+/// Fixed-capacity server-side allocator. Applications never choose compositor slots.
+pub struct ZdmAppSlotAllocator {
+    records: [ZdmAppSlotRecord; MAX_ZDM_APP_SURFACES],
+    next_generation: u32,
+}
+
+impl ZdmAppSlotAllocator {
+    pub const fn new() -> Self {
+        Self { records: [ZdmAppSlotRecord::EMPTY; MAX_ZDM_APP_SURFACES], next_generation: 0 }
+    }
+
+    pub const fn len(&self) -> usize {
+        let mut count = 0usize;
+        let mut index = 0usize;
+        while index < MAX_ZDM_APP_SURFACES {
+            if self.records[index].is_valid() { count += 1; }
+            index += 1;
+        }
+        count
+    }
+
+    pub fn allocate(&mut self, client_id: u32, process_generation: u32) -> Option<ZdmAppSlotLease> {
+        if client_id == 0 || process_generation == 0 { return None; }
+        let index = self.records.iter().position(|record| !record.is_valid())?;
+        let mut generation = self.next_generation;
+        let mut attempts = 0usize;
+        loop {
+            generation = generation.wrapping_add(1);
+            if generation == 0 { generation = 1; }
+            if !self.records.iter().any(|record| record.is_valid() && record.generation == generation) {
+                break;
+            }
+            attempts += 1;
+            if attempts > MAX_ZDM_APP_SURFACES { return None; }
+        }
+        self.next_generation = generation;
+        self.records[index] = ZdmAppSlotRecord { client_id, process_generation, generation };
+        Some(ZdmAppSlotLease {
+            client_id, process_generation,
+            slot: (ZDM_APP_SURFACE_START + index) as u8,
+            generation,
+        })
+    }
+
+    pub fn owns(&self, lease: ZdmAppSlotLease) -> bool {
+        if !lease.is_valid() { return false; }
+        let slot = lease.slot as usize;
+        if !(ZDM_APP_SURFACE_START..MAX_ZDM_SURFACES).contains(&slot) { return false; }
+        let record = self.records[slot - ZDM_APP_SURFACE_START];
+        record.is_valid()
+            && record.client_id == lease.client_id
+            && record.process_generation == lease.process_generation
+            && record.generation == lease.generation
+    }
+
+    pub fn release(&mut self, lease: ZdmAppSlotLease) -> bool {
+        if !self.owns(lease) { return false; }
+        self.records[lease.slot as usize - ZDM_APP_SURFACE_START] = ZdmAppSlotRecord::EMPTY;
+        true
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ZdmPixelWriteError {
@@ -86,6 +182,7 @@ pub struct ZdmManager {
     screen_width: u32,
     screen_height: u32,
     frame_stats: ZdmFrameStats,
+    app_slots: ZdmAppSlotAllocator,
 }
 
 impl ZdmManager {
@@ -96,6 +193,7 @@ impl ZdmManager {
             screen_width: 0,
             screen_height: 0,
             frame_stats: ZdmFrameStats::EMPTY,
+            app_slots: ZdmAppSlotAllocator::new(),
         }
     }
 
@@ -215,6 +313,37 @@ impl ZdmManager {
 
     pub fn get(&self, slot: usize) -> Option<&ZdmSurface> {
         self.surfaces.get(slot)
+    }
+
+    /// Allocate one compositor slot from the app-only range (7..14).
+    /// The caller must retain this generation-tagged lease for every operation.
+    pub fn allocate_app_slot(&mut self, client_id: u32, process_generation: u32) -> Option<ZdmAppSlotLease> {
+        self.app_slots.allocate(client_id, process_generation)
+    }
+
+    pub fn owns_app_slot(&self, lease: ZdmAppSlotLease) -> bool {
+        self.app_slots.owns(lease)
+    }
+
+    /// Retire an app slot only when the exact process-generation lease matches.
+    /// Pixels are zeroed and the surface hidden before the slot can be reused.
+    pub fn release_app_slot(&mut self, lease: ZdmAppSlotLease) -> bool {
+        if !self.app_slots.owns(lease) { return false; }
+        let slot = lease.slot as usize;
+        if let Some(surface) = self.surfaces.get_mut(slot) {
+            if surface.is_allocated() {
+                unsafe { core::ptr::write_bytes(surface.buffer, 0, surface.buffer_len); }
+                self.damage.add(surface.bounds, self.screen_width, self.screen_height);
+            }
+            surface.visible = false;
+            surface.active = false;
+            surface.dirty = true;
+        }
+        self.app_slots.release(lease)
+    }
+
+    pub const fn allocated_app_slots(&self) -> usize {
+        self.app_slots.len()
     }
 
     pub fn record_frame(
