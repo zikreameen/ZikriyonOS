@@ -1,0 +1,94 @@
+#[path = "../core/compositor/mod.rs"]
+mod compositor;
+#[path = "../shell/zds/mod.rs"]
+mod zds;
+
+use compositor::Rect;
+use zds::{ZdsEventKind, ZdsEventQueue, ZdsPixelFormat, ZdsServer};
+
+#[test]
+fn display_registration_validates_stride_format_and_primary_output() {
+    let mut server = ZdsServer::new();
+    assert!(server.sync_display(0, 640, 480, 2_560, 32, ZdsPixelFormat::Bgra32, true));
+    assert!(server.display(0).unwrap().primary);
+    assert!(server.sync_display(1, 1280, 720, 3_840, 24, ZdsPixelFormat::Bgr24, true));
+    assert!(!server.display(0).unwrap().primary);
+    assert!(server.display(1).unwrap().primary);
+    assert!(!server.sync_display(1, 1280, 720, 1_000, 24, ZdsPixelFormat::Bgr24, true));
+    assert!(!server.sync_display(2, 100, 100, 400, 32, ZdsPixelFormat::Bgra32, false));
+}
+
+#[test]
+fn pointer_routing_targets_topmost_surface_and_keys_follow_focus() {
+    let mut server = ZdsServer::new();
+    assert!(server.sync_surface(
+        11, 101, 0, Rect::new(0, 0, 100, 100), 0,
+        ZdsPixelFormat::Bgra32, true, true,
+    ));
+    assert!(server.sync_surface(
+        22, 202, 1, Rect::new(50, 50, 100, 100), 1,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+    assert_eq!(server.focused_surface(), 101);
+
+    assert!(server.route_pointer(75, 75, 1, true));
+    assert_eq!(server.focused_surface(), 202);
+    assert!(server.route_key(30, true));
+
+    let mut saw_pointer = false;
+    let mut saw_key = false;
+    while let Some(event) = server.pop_event() {
+        if event.kind == ZdsEventKind::PointerButton {
+            saw_pointer = event.client_id == 22 && event.surface_id == 202;
+        }
+        if event.kind == ZdsEventKind::Key {
+            saw_key = event.client_id == 22 && event.surface_id == 202 && event.code == 30;
+        }
+    }
+    assert!(saw_pointer);
+    assert!(saw_key);
+}
+
+#[test]
+fn unregistering_focused_surface_clears_focus_and_slot() {
+    let mut server = ZdsServer::new();
+    assert!(server.sync_surface(
+        7, 77, 3, Rect::new(10, 10, 40, 40), 2,
+        ZdsPixelFormat::Bgra32, true, true,
+    ));
+    assert_eq!(server.focused_surface(), 77);
+    assert!(server.unregister_surface(77));
+    assert_eq!(server.focused_surface(), 0);
+    assert!(server.surface(3).is_none());
+    assert!(!server.unregister_surface(77));
+}
+
+#[test]
+fn duplicate_surface_ids_and_invalid_slots_are_rejected() {
+    let mut server = ZdsServer::new();
+    assert!(server.sync_surface(
+        1, 55, 0, Rect::new(0, 0, 20, 20), 0,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+    assert!(!server.sync_surface(
+        2, 55, 1, Rect::new(30, 30, 20, 20), 1,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+    assert!(!server.sync_surface(
+        2, 66, zds::MAX_ZDS_SURFACES, Rect::new(30, 30, 20, 20), 1,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+}
+
+#[test]
+fn event_queue_overflow_is_bounded_and_counted() {
+    let mut queue = ZdsEventQueue::new();
+    for _ in 0..zds::MAX_ZDS_EVENTS {
+        assert!(queue.push(zds::ZdsEvent::EMPTY));
+    }
+    assert!(!queue.push(zds::ZdsEvent::EMPTY));
+    assert_eq!(queue.len(), zds::MAX_ZDS_EVENTS);
+    assert_eq!(queue.dropped(), 1);
+    assert!(queue.pop().is_some());
+    assert_eq!(queue.len(), zds::MAX_ZDS_EVENTS - 1);
+}
