@@ -186,3 +186,30 @@ fn bridge_event_reads_require_client_capability_and_preserve_other_clients() {
     );
     assert_ne!(first.surface_id, second.surface_id);
 }
+
+
+#[test]
+fn focusing_an_app_raises_it_in_both_zds_routing_and_zdm_composition() {
+    let mut bridge = ZdsAppSurfaceBridge::new();
+    let mut manager = screen();
+    let mut server = ZdsServer::new();
+    let bounds = Rect::new(20, 20, 80, 60);
+    let first = bridge.create(&mut manager, &mut server, 61, 8, 21, bounds, true).unwrap();
+    let second = bridge.create(&mut manager, &mut server, 62, 9, 22, bounds, true).unwrap();
+
+    let mut before = [0usize; zdm::MAX_ZDM_APP_SURFACES];
+    let before_count = manager.app_surface_order(&mut before);
+    assert_eq!(before_count, 2);
+    assert_eq!(before[1], second.wm_slot as usize);
+
+    bridge.focus(&mut manager, &mut server, 61, 8, 21, first.surface_id).unwrap();
+
+    let mut after = [0usize; zdm::MAX_ZDM_APP_SURFACES];
+    let after_count = manager.app_surface_order(&mut after);
+    assert_eq!(after_count, 2);
+    assert_eq!(after[1], first.wm_slot as usize);
+    assert_eq!(
+        server.surface(first.wm_slot as usize).unwrap().z_index,
+        server.surface(second.wm_slot as usize).unwrap().z_index + 1,
+    );
+}
