@@ -366,14 +366,21 @@ impl ZdsAppSurfaceBridge {
         if !zdm.owns_app_slot(lease) {
             return Err(ZdsSurfaceBridgeError::NotOwner);
         }
-        let _ = zds.unregister_surface(surface_id);
+        // Do not retire the compositor lease while the logical ZDS surface
+        // is still registered. A failed unregister must leave ownership intact
+        // so the caller can retry cleanup instead of creating an orphan surface.
+        if !zds.unregister_surface(surface_id) {
+            return Err(ZdsSurfaceBridgeError::ZdsUnavailable);
+        }
         if !zdm.release_app_slot(lease) {
             return Err(ZdsSurfaceBridgeError::ZdmUnavailable);
         }
         self.capabilities
             .revoke_surface(client_id, process_generation, surface_id)
             .map_err(|_| ZdsSurfaceBridgeError::NotOwner)?;
-        let _ = self.sync_focus(zdm, zds);
+        if !self.sync_focus(zdm, zds) {
+            return Err(ZdsSurfaceBridgeError::ZdmUnavailable);
+        }
         Ok(())
     }
 
