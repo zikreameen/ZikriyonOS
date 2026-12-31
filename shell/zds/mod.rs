@@ -533,7 +533,12 @@ impl ZdsServer {
             for surface in self.surfaces.iter_mut() {
                 surface.active = false;
             }
-            let _ = self.emit(ZdsEventKind::FocusChanged, client_id, surface_id, 0, 0, 0, 0, 0);
+            if wm_slot as usize >= MAX_ZDS_WM_SURFACES {
+                let _ = self.emit(ZdsEventKind::FocusChanged, client_id, surface_id, 0, 0, 0, 0, 0);
+            }
+        }
+        if wm_slot as usize < MAX_ZDS_WM_SURFACES {
+            return true;
         }
         let kind = if !previous.is_valid() {
             ZdsEventKind::SurfaceRegistered
@@ -554,16 +559,21 @@ impl ZdsServer {
                 self.surfaces[slot] = ZdsSurface::EMPTY;
                 if self.focused_surface == surface_id {
                     self.focused_surface = 0;
-                    let _ = self.emit(
-                        ZdsEventKind::FocusChanged,
-                        surface.client_id,
-                        surface_id,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                    );
+                    if surface.wm_slot as usize >= MAX_ZDS_WM_SURFACES {
+                        let _ = self.emit(
+                            ZdsEventKind::FocusChanged,
+                            surface.client_id,
+                            surface_id,
+                            0,
+                            0,
+                            0,
+                            0,
+                            0,
+                        );
+                    }
+                }
+                if surface.wm_slot as usize < MAX_ZDS_WM_SURFACES {
+                    return true;
                 }
                 return self.emit(
                     ZdsEventKind::SurfaceUnregistered,
@@ -643,7 +653,16 @@ impl ZdsServer {
             return true;
         }
         self.focused_surface = surface_id;
-        self.emit(ZdsEventKind::FocusChanged, client_id, surface_id, 0, 0, 1, 0, 0)
+        let target_is_app = self.surfaces.iter().any(|surface| {
+            surface.is_valid()
+                && surface.surface_id == surface_id
+                && surface.wm_slot as usize >= MAX_ZDS_WM_SURFACES
+        });
+        if target_is_app {
+            self.emit(ZdsEventKind::FocusChanged, client_id, surface_id, 0, 0, 1, 0, 0)
+        } else {
+            true
+        }
     }
 
     pub fn route_key(&mut self, code: u16, pressed: bool) -> bool {
@@ -712,6 +731,17 @@ impl ZdsServer {
             self.pointer_capture_button = button;
             let _ = self.set_focus(surface.surface_id);
             let _ = self.raise_surface(surface.surface_id);
+        }
+        if surface.wm_slot as usize < MAX_ZDS_WM_SURFACES {
+            let release_capture = !pressed
+                && button != 0
+                && self.pointer_capture_surface == surface.surface_id
+                && self.pointer_capture_button == button;
+            if release_capture {
+                self.pointer_capture_surface = 0;
+                self.pointer_capture_button = 0;
+            }
+            return true;
         }
         let release_capture = !pressed
             && button != 0
