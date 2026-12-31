@@ -420,3 +420,27 @@ fn focus_sync_ignores_unallocated_hidden_legacy_surfaces() {
     ));
     assert!(bridge.sync_focus(&mut manager, &server));
 }
+
+#[test]
+fn bridge_create_rolls_back_grants_and_slots_when_compositor_sync_fails() {
+    let mut bridge = ZdsAppSurfaceBridge::new();
+    let mut manager = screen();
+    let mut server = ZdsServer::new();
+    // A visible legacy WM surface must already have a corresponding ZDM
+    // surface before the bridge can commit a new application surface.
+    assert!(server.sync_surface(
+        1, 1, 0, Rect::new(0, 0, 80, 60), 0,
+        zds::ZdsPixelFormat::Bgra32, true, true,
+    ));
+
+    assert_eq!(
+        bridge.create(
+            &mut manager, &mut server, 141, 19, 91,
+            Rect::new(10, 10, 40, 30), true,
+        ),
+        Err(ZdsSurfaceBridgeError::ZdmUnavailable),
+    );
+    assert_eq!(bridge.active_surfaces(), 0);
+    assert_eq!(manager.allocated_app_slots(), 0);
+    assert!(server.surface(zdm::ZDM_APP_SURFACE_START).is_none());
+}
