@@ -15,8 +15,9 @@ fn registry() -> ZdsCapabilityRegistry {
 #[test]
 fn grant_binds_surface_to_authenticated_process_generation() {
     let mut caps = registry();
-    let grant = caps.grant(10, 7, 44, 1001, 9, CAP_SURFACE_UPDATE | CAP_EVENT_READ).unwrap();
+    let grant = caps.grant(10, 7, 44, 1001, 9, 1, CAP_SURFACE_UPDATE | CAP_EVENT_READ).unwrap();
     assert_eq!(grant.wm_slot, 9);
+    assert_eq!(grant.slot_generation, 1);
     assert!(caps.authorize(10, 7, 44, 1001, grant.generation, ZdsOperation::Update).is_ok());
     assert!(caps.authorize(10, 7, 44, 1001, grant.generation, ZdsOperation::ReadEvents).is_ok());
 }
@@ -24,7 +25,7 @@ fn grant_binds_surface_to_authenticated_process_generation() {
 #[test]
 fn another_client_cannot_update_or_destroy_a_surface() {
     let mut caps = registry();
-    let grant = caps.grant(10, 7, 44, 1001, 16, CAP_SURFACE_UPDATE | CAP_SURFACE_DESTROY).unwrap();
+    let grant = caps.grant(10, 7, 44, 1001, 16, 1, CAP_SURFACE_UPDATE | CAP_SURFACE_DESTROY).unwrap();
     assert_eq!(
         caps.authorize(11, 7, 44, 1001, grant.generation, ZdsOperation::Update),
         Err(ZdsCapabilityError::NotOwner)
@@ -38,7 +39,7 @@ fn another_client_cannot_update_or_destroy_a_surface() {
 #[test]
 fn stale_process_or_surface_generation_is_rejected() {
     let mut caps = registry();
-    let grant = caps.grant(10, 7, 44, 1001, 9, CAP_SURFACE_UPDATE).unwrap();
+    let grant = caps.grant(10, 7, 44, 1001, 9, 1, CAP_SURFACE_UPDATE).unwrap();
     assert_eq!(
         caps.authorize(10, 7, 45, 1001, grant.generation, ZdsOperation::Update),
         Err(ZdsCapabilityError::NotOwner)
@@ -52,13 +53,13 @@ fn stale_process_or_surface_generation_is_rejected() {
 #[test]
 fn capabilities_are_least_privilege_and_unknown_bits_are_rejected() {
     let mut caps = registry();
-    let grant = caps.grant(10, 7, 44, 1001, 9, CAP_SURFACE_UPDATE).unwrap();
+    let grant = caps.grant(10, 7, 44, 1001, 9, 1, CAP_SURFACE_UPDATE).unwrap();
     assert_eq!(
         caps.authorize(10, 7, 44, 1001, grant.generation, ZdsOperation::Create),
         Err(ZdsCapabilityError::PermissionDenied)
     );
     assert_eq!(
-        caps.grant(10, 7, 44, 1002, 10, CAP_SURFACE_CREATE | (1 << 15)),
+        caps.grant(10, 7, 44, 1002, 10, 1, CAP_SURFACE_CREATE | (1 << 15)),
         Err(ZdsCapabilityError::InvalidCapabilities)
     );
 }
@@ -66,13 +67,13 @@ fn capabilities_are_least_privilege_and_unknown_bits_are_rejected() {
 #[test]
 fn duplicate_surface_and_wm_slot_are_rejected() {
     let mut caps = registry();
-    caps.grant(10, 7, 44, 1001, 9, CAP_SURFACE_CREATE).unwrap();
+    caps.grant(10, 7, 44, 1001, 9, 1, CAP_SURFACE_CREATE).unwrap();
     assert_eq!(
-        caps.grant(11, 8, 55, 1001, 10, CAP_SURFACE_CREATE),
+        caps.grant(11, 8, 55, 1001, 10, 1, CAP_SURFACE_CREATE),
         Err(ZdsCapabilityError::DuplicateSurface)
     );
     assert_eq!(
-        caps.grant(11, 8, 55, 1002, 9, CAP_SURFACE_CREATE),
+        caps.grant(11, 8, 55, 1002, 9, 1, CAP_SURFACE_CREATE),
         Err(ZdsCapabilityError::DuplicateSlot)
     );
 }
@@ -80,9 +81,9 @@ fn duplicate_surface_and_wm_slot_are_rejected() {
 #[test]
 fn process_exit_revokes_only_matching_client_generation() {
     let mut caps = registry();
-    caps.grant(10, 7, 44, 1001, 8, CAP_SURFACE_UPDATE).unwrap();
-    caps.grant(10, 7, 44, 1002, 9, CAP_SURFACE_UPDATE).unwrap();
-    caps.grant(10, 7, 45, 1003, 10, CAP_SURFACE_UPDATE).unwrap();
+    caps.grant(10, 7, 44, 1001, 8, 1, CAP_SURFACE_UPDATE).unwrap();
+    caps.grant(10, 7, 44, 1002, 9, 1, CAP_SURFACE_UPDATE).unwrap();
+    caps.grant(10, 7, 45, 1003, 10, 1, CAP_SURFACE_UPDATE).unwrap();
     assert_eq!(caps.revoke_client(10, 44), 2);
     assert_eq!(caps.len(), 1);
     assert!(caps.lookup(1001).is_none());
@@ -93,7 +94,7 @@ fn process_exit_revokes_only_matching_client_generation() {
 #[test]
 fn revoked_surface_handle_cannot_be_reused_by_old_client() {
     let mut caps = registry();
-    let grant = caps.grant(10, 7, 44, 1001, 9, CAP_SURFACE_DESTROY).unwrap();
+    let grant = caps.grant(10, 7, 44, 1001, 9, 1, CAP_SURFACE_DESTROY).unwrap();
     assert!(caps.revoke_surface(10, 44, 1001).is_ok());
     assert_eq!(
         caps.authorize(10, 7, 44, 1001, grant.generation, ZdsOperation::Destroy),
@@ -104,9 +105,9 @@ fn revoked_surface_handle_cannot_be_reused_by_old_client() {
 #[test]
 fn disconnect_take_returns_only_matching_generation_for_runtime_cleanup() {
     let mut caps = registry();
-    caps.grant(10, 7, 44, 1001, 8, CAP_SURFACE_DESTROY).unwrap();
-    caps.grant(10, 7, 44, 1002, 9, CAP_SURFACE_DESTROY).unwrap();
-    caps.grant(10, 7, 45, 1003, 10, CAP_SURFACE_DESTROY).unwrap();
+    caps.grant(10, 7, 44, 1001, 8, 1, CAP_SURFACE_DESTROY).unwrap();
+    caps.grant(10, 7, 44, 1002, 9, 1, CAP_SURFACE_DESTROY).unwrap();
+    caps.grant(10, 7, 45, 1003, 10, 1, CAP_SURFACE_DESTROY).unwrap();
 
     let mut retired = [zds::capability::ZdsSurfaceGrant::EMPTY; zds::MAX_ZDS_SURFACES];
     let count = caps.take_client_grants(10, 44, &mut retired);
@@ -123,9 +124,9 @@ fn disconnect_take_returns_only_matching_generation_for_runtime_cleanup() {
 #[test]
 fn generation_wrap_skips_values_still_held_by_live_grants() {
     let mut caps = registry();
-    let first = caps.grant(10, 7, 44, 1001, 8, CAP_SURFACE_UPDATE).unwrap();
+    let first = caps.grant(10, 7, 44, 1001, 8, 1, CAP_SURFACE_UPDATE).unwrap();
     caps.next_generation = u32::MAX;
-    let second = caps.grant(11, 8, 55, 1002, 9, CAP_SURFACE_UPDATE).unwrap();
+    let second = caps.grant(11, 8, 55, 1002, 9, 1, CAP_SURFACE_UPDATE).unwrap();
     assert_ne!(first.generation, second.generation);
     assert_ne!(second.generation, 0);
 }
@@ -135,12 +136,22 @@ fn generation_wrap_skips_values_still_held_by_live_grants() {
 fn capability_registry_accepts_only_app_surface_slots() {
     let mut caps = registry();
     assert_eq!(
-        caps.grant(10, 7, 44, 2001, 0, CAP_SURFACE_CREATE),
+        caps.grant(10, 7, 44, 2001, 0, 1, CAP_SURFACE_CREATE),
         Err(ZdsCapabilityError::InvalidSlot)
     );
     for index in 0..zds::MAX_ZDS_SURFACES - zds::MAX_ZDS_WM_SURFACES {
         let slot = zds::MAX_ZDS_WM_SURFACES + index;
-        assert!(caps.grant(10 + index as u32, 7, 44, 3000 + index as u32, slot, CAP_SURFACE_CREATE).is_ok());
+        assert!(caps.grant(10 + index as u32, 7, 44, 3000 + index as u32, slot, index as u32 + 1, CAP_SURFACE_CREATE).is_ok());
     }
     assert!(caps.is_full());
+}
+
+
+#[test]
+fn zero_slot_generation_is_rejected() {
+    let mut caps = registry();
+    assert_eq!(
+        caps.grant(10, 7, 44, 4001, zds::MAX_ZDS_WM_SURFACES, 0, CAP_SURFACE_CREATE),
+        Err(ZdsCapabilityError::InvalidSlot)
+    );
 }
