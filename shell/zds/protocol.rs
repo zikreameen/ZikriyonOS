@@ -542,11 +542,12 @@ mod tests {
             decode_request(ZdsOpcode::SurfacePixels, &payload[..12]),
             Err(ZdsProtocolError::InvalidPayload),
         );
+        write_u32(&mut payload, 4, 0);
         assert_eq!(
             decode_request(ZdsOpcode::SurfacePixels, &payload),
             Ok(ZdsRequest::SurfacePixels(ZdsSurfacePixelsRequest {
                 handle: 77,
-                offset: u32::MAX - 1,
+                offset: 0,
                 data_len: ZDS_MAX_PIXEL_WRITE_LEN as u16,
                 data: {
                     let mut bytes = [0u8; ZDS_MAX_PIXEL_WRITE_LEN];
