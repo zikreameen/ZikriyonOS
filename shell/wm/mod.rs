@@ -10,6 +10,9 @@ use crate::fb::*;
 use crate::shell::PathBuf;
 use crate::sys::*;
 
+static ZDS_PROBE_ARGV: [&[u8]; 1] = [b"zds-probe\\0"];
+static ZDS_PROBE_ENVP: [&[u8]; 0] = [];
+
 type Rgb = (u8, u8, u8);
 
 #[derive(Clone, Copy)]
@@ -2771,6 +2774,17 @@ pub fn gui_run() {
         }
         // boot splash (logo) — right before the desktop draws, so it is always visible
         splash();
+        // Start authenticated ZDS transport before launching the separate probe ELF.
+        if crate::zds::ipc::SERVER.start().is_ok() && !crate::ZDS_PROBE_LAUNCHED {
+            if crate::PROCESS_MANAGER.spawn(
+                1,
+                b"/usr/bin/zds-probe\\0",
+                &ZDS_PROBE_ARGV,
+                &ZDS_PROBE_ENVP,
+            ).is_ok() {
+                crate::ZDS_PROBE_LAUNCHED = true;
+            }
+        }
         // /etc/zikrc selects paper-glass by default or keeps the noor-dark option.
         {
             let mut zb = [0u8; 1024];
@@ -2816,6 +2830,11 @@ pub fn gui_run() {
         draw_all();
         let mut ev = [0u8; 24];
         loop {
+            crate::zds::ipc::SERVER.poll(crate::PROCESS_MANAGER.registry());
+            let mut exited = [crate::process::ProcessExit {
+                pid: 0, app_id: 0, generation: 0, status: 0,
+            }; crate::process::MAX_MANAGED_PROCESSES];
+            let _ = crate::PROCESS_MANAGER.reap_exited(&mut exited);
             let dock_tick = mono_ms();
             if dock_tick.saturating_sub(LAST_DOCK_TICK_MS) >= 1000 {
                 LAST_DOCK_TICK_MS = dock_tick;
