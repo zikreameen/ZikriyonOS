@@ -124,7 +124,9 @@ ownership, stale-lease reuse, slot exhaustion, focus, pixel writes, and per-clie
 teardown; transport tests verify handle-bearing responses. EVENT_READ is now supported with a bounded per-client response batch; the client
 receives at most eight fixed-size event records per request. Legacy WM input and
 surface synchronization stay on the internal WM path and do not consume app event
-queue capacity. The fixed event queue
+queue capacity. The first surface granted to a client receives a bounded snapshot
+of currently connected displays and input devices; subsequent changes are
+broadcast once per authenticated app client. The fixed event queue
 coalesces stale pointer motion for the same surface, caps each client at eight
 queued events, and evicts motion before rejecting critical key/button/lifecycle
 events; drop and coalescing counters are exposed for diagnostics.
