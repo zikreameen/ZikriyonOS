@@ -319,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn full_queue_drops_without_blocking() {
+    fn full_queue_coalesces_duplicate_cues_without_growth() {
         let mut player = AudioCuePlayer::new();
         let cues = [AudioCue::OpenOs, AudioCue::WindowOpen, AudioCue::PopupOpen,
                     AudioCue::Notify, AudioCue::Alert, AudioCue::Sleep,
@@ -331,5 +331,14 @@ mod tests {
         assert!(!player.trigger(AudioCue::OpenOs, 3000));
         assert_eq!(player.dropped(), 0);
         assert_eq!(player.coalesced(), 1);
+    }
+
+    #[test]
+    fn absent_audio_backend_is_a_silent_noop() {
+        let mut player = AudioCuePlayer::new();
+        assert!(player.trigger(AudioCue::Notify, 1000));
+        unsafe { player.pump(); }
+        assert!(!player.backend_available());
+        assert_eq!(player.pending(), 0);
     }
 }
