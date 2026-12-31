@@ -2874,6 +2874,9 @@ pub fn gui_run() {
             while exited_index < exited_count {
                 let process = exited[exited_index];
                 if process.app_id == 1 {
+                    // Allow a later GUI session to rerun the probe after this
+                    // process has exited (including a failed first boot attempt).
+                    crate::ZDS_PROBE_LAUNCHED = false;
                     if process.status & 0x7f == 0 {
                         crate::diag_code("ZDS probe exit code: ", ((process.status >> 8) & 0xff) as isize);
                     } else {
