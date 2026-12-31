@@ -1724,6 +1724,7 @@ unsafe fn launch_choose() {
             QUIT = true;
         }
     }
+    crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::WindowOpen, mono_ms());
     LAUNCHER = false;
 }
 
@@ -2776,8 +2777,10 @@ pub fn gui_run() {
         // take the console out of text mode so fbcon does not draw over our canvas
         ioctl(0, 0x4B3A, 1);
         draw_all();
+        crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::OpenOs, mono_ms());
         let mut ev = [0u8; 24];
         loop {
+            crate::zdm::audio::pump();
             let dock_tick = mono_ms();
             if dock_tick.saturating_sub(LAST_DOCK_TICK_MS) >= 1000 {
                 LAST_DOCK_TICK_MS = dock_tick;
@@ -2883,6 +2886,7 @@ pub fn gui_run() {
                     if code == 64 {
                         // F6: Zikriyon Store
                         STORE = !STORE;
+                        if STORE { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
                         STORE_SEL = 0;
                         draw_all();
                         continue;
@@ -2932,6 +2936,7 @@ pub fn gui_run() {
                     if code == 61 {
                         // F3: workspace overview
                         OV = !OV;
+                        if OV { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
                         OV_SEL = FOCUS;
                         draw_all();
                         continue;
@@ -2948,6 +2953,7 @@ pub fn gui_run() {
                     if code == 66 {
                         // F8: installer wizard
                         INST = !INST;
+                        if INST { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
                         INST_N = 0;
                         draw_all();
                         continue;
@@ -3078,6 +3084,7 @@ pub fn gui_run() {
                     }
                     if code == 59 {
                         // F1: toggle the launcher
+                        crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms());
                         LAUNCHER = true;
                         LAUNCH_SEL = 0;
                         draw_all();
@@ -3086,6 +3093,7 @@ pub fn gui_run() {
                     if code == 88 {
                         // F12: shortcut keys overlay
                         KEYS = !KEYS;
+                        if KEYS { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
                         draw_all();
                         continue;
                     }
@@ -3419,6 +3427,7 @@ pub fn gui_run() {
                         if value == 1 && CUR_Y >= FB_H.saturating_sub(theme().dock_height) {
                             if CUR_X >= 16 && CUR_X < 56 {
                                 LAUNCHER = !LAUNCHER;
+                                if LAUNCHER { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
                                 LAUNCH_SEL = 0;
                             } else if CUR_X >= 72 && CUR_X < 72 + 5 * 44 {
                                 let slot = ((CUR_X - 72) / 44) as usize;
@@ -3432,11 +3441,14 @@ pub fn gui_run() {
                             } else if CUR_X >= FB_W.saturating_sub(380) {
                                 if CUR_X >= FB_W.saturating_sub(152) {
                                     CAL = !CAL;
+                                    if CAL { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
                                 } else if CUR_X < FB_W.saturating_sub(316) {
                                     NOTIF = !NOTIF;
+                                    if NOTIF { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::Notify, mono_ms()); }
                                     QS = false;
                                 } else {
                                     QS = !QS;
+                                    if QS { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
                                     NOTIF = false;
                                 }
                             }
@@ -3500,6 +3512,7 @@ pub fn gui_run() {
                         }
                         if value == 1 && CUR_Y >= FB_H.saturating_sub(theme().dock_height) && CUR_X >= FB_W.saturating_sub(152) {
                             CAL = !CAL;
+                            if CAL { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
                             draw_all();
                             continue;
                         }
