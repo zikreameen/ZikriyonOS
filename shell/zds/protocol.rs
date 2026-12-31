@@ -615,7 +615,8 @@ mod tests {
     #[test]
     fn response_handle_and_event_batch_decoders_validate_payload_shapes() {
         let mut handle_frame = [0u8; ZDS_HEADER_LEN + 6];
-        encode_header(&mut handle_frame, ZdsOpcode::Response, handle_frame.len(), 90).unwrap();
+        let handle_len = handle_frame.len();
+        encode_header(&mut handle_frame, ZdsOpcode::Response, handle_len, 90).unwrap();
         write_u16(&mut handle_frame, ZDS_HEADER_LEN, 0);
         write_u32(&mut handle_frame, ZDS_HEADER_LEN + 2, 0x1234_5678);
         assert_eq!(
@@ -624,7 +625,8 @@ mod tests {
         );
 
         let mut event_frame = [0u8; ZDS_HEADER_LEN + 4 + ZDS_EVENT_WIRE_LEN];
-        encode_header(&mut event_frame, ZdsOpcode::Response, event_frame.len(), 91).unwrap();
+        let event_len = event_frame.len();
+        encode_header(&mut event_frame, ZdsOpcode::Response, event_len, 91).unwrap();
         write_u16(&mut event_frame, ZDS_HEADER_LEN, 0);
         write_u16(&mut event_frame, ZDS_HEADER_LEN + 2, 1);
         let event = ZDS_HEADER_LEN + 4;
