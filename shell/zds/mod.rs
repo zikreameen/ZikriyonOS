@@ -4,6 +4,8 @@
 //! pixels; those responsibilities stay with ZDM and the compositor backend.
 
 pub mod protocol;
+#[cfg(not(test))]
+pub mod ipc;
 
 use crate::compositor::Rect;
 
