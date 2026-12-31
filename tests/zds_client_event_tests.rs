@@ -45,7 +45,7 @@ fn client_event_drain_respects_output_capacity_without_dropping_events() {
     assert!(server.route_key(30, false));
 
     let mut one = [zds::ZdsEvent::EMPTY; 1];
-    let mut total = 1usize;
+    let mut total = 0usize;
     assert!(server.pending_events() >= 2);
     while server.pending_events() != 0 {
         let drained = server.drain_client_events(33, &mut one);
