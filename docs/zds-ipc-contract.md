@@ -162,9 +162,9 @@ write before copying into ZDM-owned storage.
 
 ## Static userland lifecycle probe
 
-The `zds-probe` executable is a freestanding x86_64 static ELF with no libc dependency. After PID 1 starts the protected ZDS socket, it authenticates with HELLO, creates a 64×40 BGRA32 surface, uploads pixels in bounded protocol frames, requests focus, drains one bounded event batch, and destroys the server-issued surface handle. It validates response framing, request correlation, status, reserved fields, and event-batch size before continuing. Its success line is printed only after the destroy response is accepted.
+The `zds-probe` executable is a freestanding x86_64 static ELF with no libc dependency. After PID 1 starts the protected ZDS socket, it authenticates with HELLO, creates a 64×40 BGRA32 surface, uploads pixels in bounded protocol frames, requests focus, waits for a real keyboard-press event targeted at its own surface, and destroys the server-issued surface handle. It validates response framing, request correlation, status, reserved fields, and event-batch size before continuing. Its success line is printed only after the destroy response is accepted.
 
-This is a protocol/runtime integration probe, not a production desktop application. CI runs the static ELF against a strict local AF_UNIX fixture that verifies every request, handle, pixel offset, payload byte, event response, and destroy operation. BIOS and UEFI GUI smoke scripts also require PID 1 to report a zero probe exit code; those boot checks remain pending while ISO builds are paused.
+This is a protocol/runtime integration probe, not a production desktop application. CI runs the static ELF against a strict local AF_UNIX fixture that verifies every request, handle, pixel offset, payload byte, event response, and destroy operation. BIOS and UEFI GUI smoke scripts inject a key through the QEMU monitor and require PID 1 to report a zero probe exit code; those boot checks remain pending while ISO builds are paused.
 
 
 Process-generation allocation skips any nonzero generation still held by a live process record, including across counter wraparound. PID 1 reaps child exits before polling new ZDS requests in each WM loop iteration, then force-retires the exact PID/generation session so inherited socket descriptors cannot outlive the registered process identity.
