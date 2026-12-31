@@ -56,7 +56,6 @@ struct Theme {
     close_glyph: Rgb,
     progress_track: Rgb,
     ribbon_tints: [Rgb; 3],
-    arc_line: Rgb,
     icon_rim: Rgb,
     icon_shadow: Rgb,
     title_top: Rgb,
@@ -92,7 +91,7 @@ const PAPER_GLASS: Theme = Theme {
     folder_highlight: (143, 192, 226),
     dock: (246, 249, 253),
     dock_border: (203, 213, 225),
-    chip: (248, 250, 252),
+    chip: (15, 23, 42),
     launcher_tile: (248, 250, 252),
     launcher_tile_selected: (226, 237, 250),
     cursor_shadow: (203, 213, 225),
@@ -106,7 +105,6 @@ const PAPER_GLASS: Theme = Theme {
     close_glyph: (153, 27, 27),
     progress_track: (226, 232, 240),
     ribbon_tints: [(255, 255, 255), (199, 220, 242), (255, 255, 255)],
-    arc_line: (190, 207, 225),
     icon_rim: (148, 163, 184),
     icon_shadow: (203, 213, 225),
     title_top: (249, 252, 255),
@@ -114,13 +112,13 @@ const PAPER_GLASS: Theme = Theme {
     shadow: [(236, 241, 247), (224, 232, 241), (211, 222, 235), (196, 210, 226)],
     icon_colors: [(111, 177, 224), (194, 210, 174), (53, 69, 84), (166, 175, 198)],
     wallpapers: [
-        Wallpaper { top: (246, 248, 252), middle: (230, 238, 248), bottom: (220, 232, 248) },
-        Wallpaper { top: (248, 249, 250), middle: (234, 241, 248), bottom: (224, 235, 248) },
-        Wallpaper { top: (244, 248, 250), middle: (228, 239, 246), bottom: (218, 232, 244) },
+        Wallpaper { top: (218, 237, 255), middle: (235, 245, 253), bottom: (250, 249, 245) },
+        Wallpaper { top: (224, 239, 255), middle: (239, 246, 252), bottom: (249, 248, 243) },
+        Wallpaper { top: (216, 234, 250), middle: (232, 244, 251), bottom: (248, 249, 246) },
     ],
     title_height: 32,
     dock_height: 46,
-    icon_size: 60,
+    icon_size: 68,
     shadow_pad: 8,
 };
 
@@ -160,7 +158,6 @@ const NOOR_DARK: Theme = Theme {
     close_glyph: (255, 150, 170),
     progress_track: (30, 28, 58),
     ribbon_tints: [(255, 255, 255), (199, 220, 242), (255, 255, 255)],
-    arc_line: (190, 207, 225),
     icon_rim: (100, 92, 132),
     icon_shadow: (12, 10, 28),
     title_top: (42, 34, 84),
@@ -604,13 +601,21 @@ unsafe fn draw_dock() {
     draw_status_chip(tray_x + 228, chip_y, 136, clock_label);
 }
 
+unsafe fn draw_compact_text(x: u32, y: u32, label: &str, scale: u32, color: Rgb) {
+    // The 8x8 bitmap cells include side-bearing pixels; a 7px advance at 1x
+    // removes the artificial tracking without changing the shared font table.
+    let mut cx = x;
+    for &ch in label.as_bytes() {
+        fb_char(cx, y, ch, scale, color.0, color.1, color.2);
+        cx += 7 * scale;
+    }
+}
+
 unsafe fn draw_status_chip(x: u32, y: u32, w: u32, label: &str) {
-    let t = theme();
-    fb_rect(x, y, w, 30, t.chip.0, t.chip.1, t.chip.2);
-    fb_rect(x + 2, y + 1, w.saturating_sub(4), 1, t.highlight.0, t.highlight.1, t.highlight.2);
-    draw_outline(x, y, w, 30, t.dock_border);
-    let text_w = label.len() as u32 * 8;
-    fb_text(x + (w.saturating_sub(text_w)) / 2, y + 11, label, 1, t.text.0, t.text.1, t.text.2);
+    fb_rect(x, y, w, 30, 15, 23, 42);
+    draw_outline(x, y, w, 30, (51, 65, 85));
+    let text_w = label.len() as u32 * 7;
+    draw_compact_text(x + (w.saturating_sub(text_w)) / 2, y + 11, label, 1, (255, 255, 255));
 }
 
 /// Zinkyte browser (GUI panel, F7): address/search input + result text.
@@ -1809,40 +1814,26 @@ fn paper_wallpaper_pixel(x: u32, y: u32, width: u32, height: u32, wallpaper: Wal
     }
 
     let mut color = base;
-    let width64 = width as u64;
-    let x64 = x as u64;
-    let arch = |base_y: u32, amplitude: u32| -> u32 {
-        let curve = 4 * x64 * (width64.saturating_sub(x64)) * amplitude as u64
-            / width64.saturating_mul(width64).max(1);
-        base_y.saturating_add(curve.min(u32::MAX as u64) as u32)
-    };
-    let ribbons = [
-        (arch(height * 57 / 100, height * 13 / 100), t.ribbon_tints[0]),
-        (arch(height * 69 / 100, height * 10 / 100), t.ribbon_tints[1]),
-        (arch(height * 81 / 100, height * 7 / 100), t.ribbon_tints[2]),
-    ];
-    for (curve_y, tint) in ribbons {
-        let distance = y.abs_diff(curve_y);
-        if distance <= 8 {
-            color = blend_color(color, tint, 88u32.saturating_sub(distance * 9));
-        }
-    }
-
-    let center_x = (width * 88 / 100) as i64;
-    let center_y = (height * 16 / 100) as i64;
+    // Broad, low-contrast sky glow: a smooth falloff avoids the old concentric
+    // ring outlines and horizontal ribbon bands that looked harsh on VMs.
+    let center_x = (width * 76 / 100) as i64;
+    let center_y = (height * 24 / 100) as i64;
     let dx = x as i64 - center_x;
     let dy = y as i64 - center_y;
     let radius_sq = dx * dx + dy * dy;
-    let radii = [7u32, 12, 18, 24, 30];
-    for percent in radii {
-        let radius = (width * percent / 100) as i64;
-        let delta = (radius_sq - radius * radius).abs();
-        if delta <= radius * 5 {
-            color = blend_color(color, t.arc_line, 54);
-        }
+    let radius = (width.max(height) as i64 * 62 / 100).max(1);
+    let radius_sq_limit = radius * radius;
+    if radius_sq < radius_sq_limit {
+        let falloff = ((radius_sq_limit - radius_sq) * 34 / radius_sq_limit) as u32;
+        color = blend_color(color, t.ribbon_tints[1], falloff.min(34));
     }
-    if (x as i64 - center_x).abs() <= 1 || (y as i64 - center_y).abs() <= 1 {
-        color = blend_color(color, t.arc_line, 42);
+    let lower_dx = x as i64 - (width as i64 * 18 / 100);
+    let lower_dy = y as i64 - (height as i64 * 88 / 100);
+    let lower_radius_sq = lower_dx * lower_dx + lower_dy * lower_dy;
+    let lower_limit = (width as i64 * 48 / 100).pow(2);
+    if lower_radius_sq < lower_limit {
+        let falloff = ((lower_limit - lower_radius_sq) * 12 / lower_limit) as u32;
+        color = blend_color(color, t.ribbon_tints[0], falloff.min(12));
     }
     color
 }
@@ -1902,13 +1893,13 @@ unsafe fn draw_desktop() {
     {
         let names = ["Files", "Zinkyte", "Terminal", "Settings"];
         let glyphs = ["folder", "Z", ">_", "gear"];
-        let positions = [(80u32, 72u32), (192, 72), (80, 190), (192, 190)];
+        let positions = [(64u32, 64u32), (224, 64), (64, 184), (224, 184)];
         let mut k = 0usize;
         while k < names.len() {
             let (ix, iy) = positions[k];
             draw_icon_tile(ix, iy, t.icon_colors[k], glyphs[k]);
-            let label_w = names[k].len() as u32 * 8;
-            fb_text(ix + (t.icon_size.saturating_sub(label_w)) / 2, iy + t.icon_size + 7, names[k], 1, t.text.0, t.text.1, t.text.2);
+            let label_w = names[k].len() as u32 * 14;
+            draw_compact_text(ix + t.icon_size / 2 - label_w / 2, iy + t.icon_size + 9, names[k], 2, (15, 23, 42));
             k += 1;
         }
     }
@@ -1924,6 +1915,7 @@ unsafe fn draw_outline(x: u32, y: u32, w: u32, h: u32, color: (u8, u8, u8)) {
 unsafe fn draw_icon_tile(x: u32, y: u32, base: (u8, u8, u8), glyph: &str) {
     let t = theme();
     let size = t.icon_size;
+    let glyph_offset = size.saturating_sub(60) / 2;
     let insets = [8u32, 5, 3, 2, 1, 1, 0];
     let inset_for = |row: u32| {
         let edge = row.min(size.saturating_sub(1).saturating_sub(row));
@@ -1953,21 +1945,21 @@ unsafe fn draw_icon_tile(x: u32, y: u32, base: (u8, u8, u8), glyph: &str) {
     }
     fb_rect(x + 9, y + 5, size - 18, 1, t.highlight.0, t.highlight.1, t.highlight.2);
     if glyph == "folder" {
-        fb_rect(x + 16, y + 22, 28, 19, t.folder.0, t.folder.1, t.folder.2);
-        fb_rect(x + 16, y + 19, 14, 6, t.folder_tab.0, t.folder_tab.1, t.folder_tab.2);
-        fb_rect(x + 18, y + 25, 24, 2, t.folder_highlight.0, t.folder_highlight.1, t.folder_highlight.2);
-        fb_text(x + 25, y + 28, "F", 1, t.icon_glyph.0, t.icon_glyph.1, t.icon_glyph.2);
+        fb_rect(x + glyph_offset + 16, y + glyph_offset + 22, 28, 19, t.folder.0, t.folder.1, t.folder.2);
+        fb_rect(x + glyph_offset + 16, y + glyph_offset + 19, 14, 6, t.folder_tab.0, t.folder_tab.1, t.folder_tab.2);
+        fb_rect(x + glyph_offset + 18, y + glyph_offset + 25, 24, 2, t.folder_highlight.0, t.folder_highlight.1, t.folder_highlight.2);
+        fb_text(x + glyph_offset + 25, y + glyph_offset + 28, "F", 1, t.icon_glyph.0, t.icon_glyph.1, t.icon_glyph.2);
     } else if glyph == "gear" {
         let c = t.gear_body;
-        fb_rect(x + 27, y + 16, 6, 28, c.0, c.1, c.2);
-        fb_rect(x + 16, y + 27, 28, 6, c.0, c.1, c.2);
-        fb_rect(x + 19, y + 19, 22, 22, c.0, c.1, c.2);
-        fb_rect(x + 24, y + 24, 12, 12, t.gear_inner.0, t.gear_inner.1, t.gear_inner.2);
-        fb_rect(x + 27, y + 27, 6, 6, t.gear_hole.0, t.gear_hole.1, t.gear_hole.2);
+        fb_rect(x + glyph_offset + 27, y + glyph_offset + 16, 6, 28, c.0, c.1, c.2);
+        fb_rect(x + glyph_offset + 16, y + glyph_offset + 27, 28, 6, c.0, c.1, c.2);
+        fb_rect(x + glyph_offset + 19, y + glyph_offset + 19, 22, 22, c.0, c.1, c.2);
+        fb_rect(x + glyph_offset + 24, y + glyph_offset + 24, 12, 12, t.gear_inner.0, t.gear_inner.1, t.gear_inner.2);
+        fb_rect(x + glyph_offset + 27, y + glyph_offset + 27, 6, 6, t.gear_hole.0, t.gear_hole.1, t.gear_hole.2);
     } else {
         let color = if glyph == "Z" { t.text } else { t.icon_glyph };
         let text_w = glyph.len() as u32 * 16;
-        fb_text(x + (size.saturating_sub(text_w)) / 2, y + 22, glyph, 2, color.0, color.1, color.2);
+        fb_text(x + glyph_offset + (60u32.saturating_sub(text_w)) / 2, y + glyph_offset + 22, glyph, 2, color.0, color.1, color.2);
     }
 }
 
@@ -3366,7 +3358,7 @@ pub fn gui_run() {
                             continue;
                         }
                         if value == 1 {
-                            let positions = [(80u32, 72u32), (192, 72), (80, 190), (192, 190)];
+                            let positions = [(64u32, 64u32), (224, 64), (64, 184), (224, 184)];
                             let mut icon = 0usize;
                             while icon < positions.len() {
                                 let (ix, iy) = positions[icon];
