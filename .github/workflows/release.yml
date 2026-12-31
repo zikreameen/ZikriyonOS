@@ -1,122 +1,102 @@
 name: ZikriyonOS Release
 
 on:
-  workflow_dispatch:
-    inputs:
-      bump:
-        description: Semantic version bump
-        required: true
-        type: choice
-        options: [patch, minor, major]
-      prerelease:
-        description: Mark this release as a prerelease
-        required: true
-        type: boolean
-        default: false
   push:
+    branches:
+      - main
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
-  pull-requests: write
 
 concurrency:
   group: zikriyonos-release
   cancel-in-progress: false
 
 jobs:
-  tag:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.bump.outputs.tag }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Calculate and push the next annotated version tag
-        id: bump
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          git fetch --tags --force
-          CURRENT=$(git tag --list 'v[0-9]*' --sort=-version:refname | head -1 | sed 's/^v//')
-          if [ -z "$CURRENT" ]; then CURRENT=$(awk -F '"' '/^version =/ {print $2; exit}' userland/Cargo.toml); fi
-          IFS=. read -r MAJOR MINOR PATCH <<< "$CURRENT"
-          case "${{ inputs.bump }}" in
-            patch) PATCH=$((PATCH + 1));;
-            minor) MINOR=$((MINOR + 1)); PATCH=0;;
-            major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0;;
-            *) echo "Invalid version bump"; exit 1;;
-          esac
-          VERSION="$MAJOR.$MINOR.$PATCH"
-          NEXT="v$VERSION"
-          BRANCH="release/$NEXT"
-          git switch -c "$BRANCH"
-          sed -i -E "0,/^version = \"[0-9]+\\.[0-9]+\\.[0-9]+\"/s//version = \"$VERSION\"/" userland/Cargo.toml
-          printf '%s\\n' "$VERSION" > VERSION
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add userland/Cargo.toml VERSION
-          git commit -m "chore(release): $NEXT"
-          git push origin "$BRANCH"
-          git tag -a "$NEXT" HEAD -m "ZikriyonOS $NEXT"
-          git push origin "$NEXT"
-          gh pr create --base main --head "$BRANCH" --title "Release $NEXT" --body "Automated version bump for ZikriyonOS $NEXT." || true
-          echo "tag=$NEXT" >> "$GITHUB_OUTPUT"
-
   release:
-    needs: [tag]
-    if: always() && (github.event_name == 'push' || needs.tag.result == 'success')
+    name: Build and publish downloadable GitHub Release
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out the triggering commit
+        uses: actions/checkout@v4
         with:
-          ref: ${{ needs.tag.outputs.tag || github.ref }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
+
       - uses: dtolnay/rust-toolchain@stable
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev \
             dwarves cpio gzip xorriso grub-pc-bin grub-efi-amd64-bin grub-common mtools
-      - name: Resolve release version
-        id: version
+
+      - name: Resolve release tag and OS version
+        id: release
         shell: bash
         run: |
-          TAG="${{ needs.tag.outputs.tag || github.ref_name }}"
-          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+            VERSION="${RELEASE_TAG#v}"
+          else
+            VERSION="$(sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)"/\1/p' userland/Cargo.toml | head -1)"
+            test -n "$VERSION"
+            if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+              RELEASE_TAG="manual-${GITHUB_RUN_ID}"
+            else
+              RELEASE_TAG="main-${GITHUB_SHA:0:12}"
+            fi
+          fi
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building ZikriyonOS v$VERSION as release $RELEASE_TAG"
+
       - name: Build userland, kernel, initramfs and ISO
         env:
-          ZIKOS_VERSION: ${{ steps.version.outputs.version }}
-          ZIKOS_GIT_SHA: ${{ steps.version.outputs.sha }}
+          ZIKOS_VERSION: ${{ steps.release.outputs.version }}
+          ZIKOS_GIT_SHA: ${{ github.sha }}
           ZIKOS_TARGET: x86_64-unknown-linux-gnu
         run: |
+          set -euo pipefail
           bash scripts/build-userland.sh
           bash scripts/build-kernel.sh
           bash initramfs/build-initramfs.sh
           bash scripts/pack-iso.sh "$ZIKOS_VERSION"
-      - name: Package ISO, initramfs, source archive and checksums
+
+      - name: Prepare and verify release assets
         shell: bash
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p release-assets
-          cp "build/ZikriyonOS-v${{ steps.version.outputs.version }}.iso" release-assets/
+          ISO="build/ZikriyonOS-v${VERSION}.iso"
+          test -s "$ISO"
+          test -s initramfs/initramfs.cpio.gz
+          cp "$ISO" release-assets/
           cp initramfs/initramfs.cpio.gz release-assets/
-          git archive --format=tar.gz --prefix=ZikriyonOS-${GITHUB_REF_NAME}/ HEAD > "release-assets/ZikriyonOS-${GITHUB_REF_NAME}-source.tar.gz"
-          (cd release-assets && sha256sum *.iso initramfs.cpio.gz > SHA256SUMS && sha256sum -c SHA256SUMS)
-      - name: Publish GitHub Release
+          (cd release-assets && sha256sum "ZikriyonOS-v${VERSION}.iso" initramfs.cpio.gz > SHA256SUMS && sha256sum -c SHA256SUMS)
+          test -s release-assets/SHA256SUMS
+
+      - name: Publish assets on GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
         shell: bash
         run: |
-          ARGS=()
-          if [ "${{ inputs.prerelease }}" = "true" ]; then ARGS+=(--prerelease); fi
-          gh release create "${GITHUB_REF_NAME}" release-assets/* \
-            --title "ZikriyonOS ${GITHUB_REF_NAME}" \
-            --notes "Automated ZikriyonOS release. Verify SHA256SUMS before installation." \
-            "${ARGS[@]}"
+          set -euo pipefail
+          TITLE="ZikriyonOS ${RELEASE_TAG}"
+          NOTES="Automated ZikriyonOS build. Verify SHA256SUMS before installation."
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-assets/* --clobber
+          else
+            gh release create "$RELEASE_TAG" release-assets/* \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --notes "$NOTES"
+          fi
+          gh release view "$RELEASE_TAG" --json url,assets
