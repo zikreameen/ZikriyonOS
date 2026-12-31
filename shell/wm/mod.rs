@@ -2920,7 +2920,11 @@ pub fn gui_run() {
                     let etype = u16::from_le_bytes([ev[16], ev[17]]);
                     let code = u16::from_le_bytes([ev[18], ev[19]]);
                     let value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
-                    if etype == 1 {
+                    let overlay_focused = ZK || STORE || OV || INST || CAL || NOTIF
+                        || QS || ABOUT || POWER || KEYS || VIEW || CTX || LAUNCHER;
+                    let system_shortcut = code == 59 || code == 61 || code == 64
+                        || code == 65 || code == 88 || (ALT_DOWN && code == 15);
+                    if etype == 1 && !overlay_focused && !system_shortcut {
                         let _ = crate::zds::ZDS.route_key(code, value != 0);
                     }
                     let app_focused = crate::zds::ZDS.focused_surface_slot()
