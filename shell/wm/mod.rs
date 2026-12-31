@@ -3363,6 +3363,7 @@ pub fn gui_run() {
                         } else if code == 1 {
                             let y = (value - T_MINY) as i64 * (FB_H as i64 - 1) / (T_MAXY - T_MINY) as i64;
                             CUR_Y = if y < 0 { 0 } else if y as u32 >= FB_H { FB_H - 1 } else { y as u32 };
+                            let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, 0, false);
                         }
                         draw_all();
                         continue;
