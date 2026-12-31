@@ -35,10 +35,11 @@ The endpoint currently accepts HELLO only. Surface create/update/destroy, focus,
 - SO_PEERCRED is read immediately after accept4, before any request is decoded.
 - The session registry has seven fixed slots. Duplicate PID/client identities and stale generations are rejected.
 - The current server dispatches only HELLO. It does not yet expose surface/event APIs.
+- A fixed-capacity ZDS capability registry now binds logical surface IDs and compositor slots to authenticated client/app/process generations. Grants support least-privilege create/update/destroy/focus/event-read operations and generation-scoped revocation. This registry is not yet wired into the live IPC dispatcher.
 
 Do not enable surface/event dispatch until the following are implemented and tested:
 - A ZDM-owned surface buffer bridge with bounded pixel updates. No raw pointer or framebuffer descriptor is passed to an app.
-- Per-app capabilities and a permission model for create/update/destroy/focus.
+- Wire the generation-bound capability registry into create/update/destroy/focus/event-read dispatch, with server-derived surface IDs and slot assignment.
 - Request/response dispatch for all enabled opcodes, including event serialization and per-client delivery.
 - Deterministic disconnect/process-exit cleanup of surfaces, focus, and queued events.
 - Multi-client adversarial tests for cross-client handle access, spoofing, stale generations, malformed frames, queue pressure, and disconnect races.
