@@ -64,6 +64,45 @@ pub static mut FB_H: u32 = 0;
 pub static mut FB_BPP: u32 = 0;
 pub static mut FB_STRIDE: u32 = 0;
 pub static mut FB_LEN: usize = 0;
+/// Active off-screen target geometry. A null FB_TARGET means direct scanout.
+pub static mut FB_TARGET_WIDTH: u32 = 0;
+pub static mut FB_TARGET_HEIGHT: u32 = 0;
+pub static mut FB_TARGET_STRIDE: u32 = 0;
+pub static mut FB_TARGET_BPP: u32 = 0;
+pub static mut FB_TARGET_LEN: usize = 0;
+pub static mut FB_TARGET_ORIGIN_X: u32 = 0;
+pub static mut FB_TARGET_ORIGIN_Y: u32 = 0;
+
+pub unsafe fn fb_target_set(
+    buffer: *mut u8,
+    width: u32,
+    height: u32,
+    stride: u32,
+    bpp: u32,
+    len: usize,
+    origin_x: u32,
+    origin_y: u32,
+) {
+    FB_TARGET = buffer;
+    FB_TARGET_WIDTH = width;
+    FB_TARGET_HEIGHT = height;
+    FB_TARGET_STRIDE = stride;
+    FB_TARGET_BPP = bpp;
+    FB_TARGET_LEN = len;
+    FB_TARGET_ORIGIN_X = origin_x;
+    FB_TARGET_ORIGIN_Y = origin_y;
+}
+
+pub unsafe fn fb_target_reset() {
+    FB_TARGET = core::ptr::null_mut();
+    FB_TARGET_WIDTH = 0;
+    FB_TARGET_HEIGHT = 0;
+    FB_TARGET_STRIDE = 0;
+    FB_TARGET_BPP = 0;
+    FB_TARGET_LEN = 0;
+    FB_TARGET_ORIGIN_X = 0;
+    FB_TARGET_ORIGIN_Y = 0;
+}
 
 pub unsafe fn fb_open() -> bool {
     if !FB.is_null() {
@@ -107,29 +146,62 @@ pub unsafe fn fb_open() -> bool {
 }
 
 pub unsafe fn fb_put(x: u32, y: u32, r: u8, g: u8, b: u8) {
-    if x >= FB_W || y >= FB_H {
+    if !FB_TARGET.is_null() {
+        if x < FB_TARGET_ORIGIN_X || y < FB_TARGET_ORIGIN_Y {
+            return;
+        }
+        let tx = x - FB_TARGET_ORIGIN_X;
+        let ty = y - FB_TARGET_ORIGIN_Y;
+        if tx >= FB_TARGET_WIDTH || ty >= FB_TARGET_HEIGHT {
+            return;
+        }
+        let bytes = FB_TARGET_BPP / 8;
+        let off = (ty as usize)
+            .saturating_mul(FB_TARGET_STRIDE as usize)
+            .saturating_add((tx as usize).saturating_mul(bytes as usize));
+        if bytes == 0 || off.saturating_add(bytes as usize) > FB_TARGET_LEN {
+            return;
+        }
+        let p = FB_TARGET.add(off);
+        if bytes == 4 {
+            *p = b;
+            *p.add(1) = g;
+            *p.add(2) = r;
+            *p.add(3) = 255;
+        } else if bytes == 3 {
+            *p = b;
+            *p.add(1) = g;
+            *p.add(2) = r;
+        } else if bytes == 2 {
+            let v = (((r as u16 >> 3) << 11) | ((g as u16 >> 2) << 5) | (b as u16 >> 3)) as u16;
+            *(p as *mut u16) = v;
+        }
         return;
     }
-    let bpp = FB_BPP / 8;
-    let off = (y * FB_STRIDE + x * bpp) as usize;
-    if off + bpp as usize > FB_LEN {
+
+    if x >= FB_W || y >= FB_H || FB.is_null() {
         return;
     }
-    let base = if FB_TARGET.is_null() { FB } else { FB_TARGET };
-    let p = base.add(off);
-    if bpp == 4 {
+    let bytes = FB_BPP / 8;
+    let off = (y as usize)
+        .saturating_mul(FB_STRIDE as usize)
+        .saturating_add((x as usize).saturating_mul(bytes as usize));
+    if bytes == 0 || off.saturating_add(bytes as usize) > FB_LEN {
+        return;
+    }
+    let p = FB.add(off);
+    if bytes == 4 {
         *p = b;
         *p.add(1) = g;
         *p.add(2) = r;
         *p.add(3) = 0;
-    } else if bpp == 3 {
+    } else if bytes == 3 {
         *p = b;
         *p.add(1) = g;
         *p.add(2) = r;
-    } else if bpp == 2 {
+    } else if bytes == 2 {
         let v = (((r as u16 >> 3) << 11) | ((g as u16 >> 2) << 5) | (b as u16 >> 3)) as u16;
-        let q = p as *mut u16;
-        *q = v;
+        *(p as *mut u16) = v;
     }
 }
 
@@ -183,6 +255,44 @@ pub unsafe fn fb_blit_bgrx(src: *const u8, width: u32, height: u32) -> bool {
         while x < width {
             let pixel = src.add(y as usize * src_stride + x as usize * 4);
             fb_put(x, y, *pixel.add(2), *pixel.add(1), *pixel);
+            x += 1;
+        }
+        y += 1;
+    }
+    true
+}
+
+/// Composite a transparent BGRA32 window surface into the currently selected target.
+pub unsafe fn fb_blit_surface(
+    src: *const u8,
+    src_stride: u32,
+    width: u32,
+    height: u32,
+    dst_x: u32,
+    dst_y: u32,
+) -> bool {
+    if src.is_null() || FB_TARGET.is_null() || width == 0 || height == 0
+        || (src_stride as usize) < (width as usize).saturating_mul(4)
+    {
+        return false;
+    }
+    let mut y = 0u32;
+    while y < height {
+        let mut x = 0u32;
+        while x < width {
+            let off = (y as usize)
+                .saturating_mul(src_stride as usize)
+                .saturating_add((x as usize).saturating_mul(4));
+            let pixel = src.add(off);
+            if *pixel.add(3) != 0 {
+                fb_put(
+                    dst_x.saturating_add(x),
+                    dst_y.saturating_add(y),
+                    *pixel.add(2),
+                    *pixel.add(1),
+                    *pixel,
+                );
+            }
             x += 1;
         }
         y += 1;
