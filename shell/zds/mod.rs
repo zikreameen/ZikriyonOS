@@ -94,7 +94,7 @@ impl ZdsSurface {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ZdsEventKind {
     DisplayConnected = 0,
