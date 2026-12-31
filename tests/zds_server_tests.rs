@@ -316,3 +316,18 @@ fn pointer_capture_keeps_drag_and_release_with_original_app_surface() {
     assert!(saw_move);
     assert!(saw_release);
 }
+
+
+#[test]
+fn unregistering_a_surface_releases_its_pointer_capture() {
+    let mut server = ZdsServer::new();
+    assert!(server.sync_surface(
+        22, 202, zds::MAX_ZDS_WM_SURFACES,
+        Rect::new(10, 10, 40, 40), 7,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+    assert!(server.route_pointer(20, 20, 1, true));
+    assert_eq!(server.pointer_capture_slot(), Some(zds::MAX_ZDS_WM_SURFACES));
+    assert!(server.unregister_surface(202));
+    assert_eq!(server.pointer_capture_slot(), None);
+}
