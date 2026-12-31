@@ -239,13 +239,16 @@ impl ZdsAppSurfaceBridge {
                         Self::lease(owner),
                         APP_SURFACE_TITLE,
                         surface.bounds,
-                        slot,
+                        surface.z_index as usize,
                         surface.active,
                         surface.visible,
                     );
                 }
             }
             slot += 1;
+        }
+        if !zdm.raise_app_surface(Self::lease(_grant)) {
+            return Err(ZdsSurfaceBridgeError::ZdmUnavailable);
         }
         Ok(())
     }
