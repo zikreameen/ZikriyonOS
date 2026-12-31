@@ -114,7 +114,7 @@ def main() -> int:
 
         stdout, stderr = process.communicate(timeout=10)
         assert process.returncode == 0, f"probe exit={process.returncode}; stdout={stdout!r}; stderr={stderr!r}"
-        assert "surface create, pixel upload, focus, event read and destroy passed" in stdout
+        assert "surface create, pixel upload, focus, keyboard event and destroy passed" in stdout
         assert uploaded == PIXEL_BYTES
         assert chunks == (PIXEL_BYTES + MAX_PIXEL_CHUNK - 1) // MAX_PIXEL_CHUNK
         print(f"ZDS static client lifecycle passed: {chunks} pixel frames, {uploaded} BGRA32 bytes")
