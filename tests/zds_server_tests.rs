@@ -271,6 +271,7 @@ fn pointer_routing_can_target_app_surfaces_in_expanded_registry() {
         Rect::new(40, 40, 100, 100), 13,
         ZdsPixelFormat::Bgra32, true, false,
     ));
+    assert_eq!(server.hit_test(60, 60).unwrap().surface_id, 2020);
     assert!(server.route_pointer(60, 60, 1, true));
     assert_eq!(server.focused_surface(), 2020);
     let mut target = None;
