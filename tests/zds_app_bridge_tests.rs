@@ -213,3 +213,33 @@ fn focusing_an_app_raises_it_in_both_zds_routing_and_zdm_composition() {
         server.surface(second.wm_slot as usize).unwrap().z_index + 1,
     );
 }
+
+
+#[test]
+fn stale_process_disconnect_cannot_revoke_replacement_generation() {
+    let mut bridge = ZdsAppSurfaceBridge::new();
+    let mut manager = screen();
+    let mut server = ZdsServer::new();
+    let bounds = Rect::new(5, 5, 40, 40);
+    let old = bridge.create(&mut manager, &mut server, 71, 10, 100, bounds, true).unwrap();
+
+    let mut retired = [ZdsSurfaceGrant::EMPTY; zds::MAX_ZDS_SURFACES - zds::MAX_ZDS_WM_SURFACES];
+    assert_eq!(bridge.disconnect(&mut manager, &mut server, 71, 100, &mut retired), 1);
+
+    let replacement = bridge.create(&mut manager, &mut server, 71, 10, 101, bounds, true).unwrap();
+    assert_eq!(replacement.wm_slot, old.wm_slot);
+    assert_ne!(replacement.slot_generation, old.slot_generation);
+
+    assert_eq!(bridge.disconnect(&mut manager, &mut server, 71, 100, &mut retired), 0);
+    assert!(bridge.lookup(replacement.surface_id).is_some());
+    assert!(manager.owns_app_slot(zdm::ZdmAppSlotLease {
+        client_id: replacement.client_id,
+        process_generation: replacement.process_generation,
+        slot: replacement.wm_slot,
+        generation: replacement.slot_generation,
+    }));
+    assert_eq!(
+        bridge.destroy(&mut manager, &mut server, 71, 10, 100, old.surface_id),
+        Err(ZdsSurfaceBridgeError::NotOwner),
+    );
+}
