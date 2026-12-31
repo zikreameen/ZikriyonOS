@@ -286,6 +286,7 @@ fn legacy_wm_and_app_windows_share_one_global_z_order() {
         1, 1, 0, bounds, 0, zds::ZdsPixelFormat::Bgra32, true, true,
     ));
     let app = bridge.create(&mut manager, &mut server, 91, 13, 41, bounds, true).unwrap();
+    assert!(app.surface_id >= 0x8000_0000);
 
     let mut order = [0usize; zdm::MAX_ZDM_SURFACES];
     let count = manager.compositor_order(&mut order);
