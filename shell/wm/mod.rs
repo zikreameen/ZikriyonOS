@@ -2406,7 +2406,9 @@ unsafe fn draw_now() {
             region_index += 1;
         }
         if flush_failed {
-            core::ptr::copy_nonoverlapping(BACK, crate::fb::FB, FB_LEN);
+            if !crate::fb::FB.is_null() {
+                core::ptr::copy_nonoverlapping(BACK, crate::fb::FB, FB_LEN);
+            }
             // A failed regional copy is recovered with one complete scanout copy.
             full_redraw = true;
             regions = 1;
