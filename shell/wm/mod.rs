@@ -220,6 +220,7 @@ static mut TFD: isize = -1;
 static mut KGEN: u32 = 0;
 static mut MGEN: u32 = 0;
 static mut TGEN: u32 = 0;
+static mut LAST_INPUT_RESCAN_MS: u64 = 0;
 static mut T_MINX: i32 = 0;
 static mut T_MAXX: i32 = 1;
 static mut T_MINY: i32 = 0;
@@ -2694,6 +2695,50 @@ fn evdev_read_is_terminal(n: isize) -> bool {
     n == 0 || n == -5 || n == -9 || n == -19
 }
 
+/// Retry discovery for sources that were absent at startup or later unplugged.
+/// A successful reopen is a new ZDS generation, so queued events from the
+/// previous descriptor cannot be mistaken for events from the replacement.
+unsafe fn rescan_evdev_sources(now_ms: u64) {
+    if now_ms.saturating_sub(LAST_INPUT_RESCAN_MS) < 2000 {
+        return;
+    }
+    LAST_INPUT_RESCAN_MS = now_ms;
+
+    if KFD < 0 {
+        let fd = evdev_open();
+        if fd >= 0 {
+            KFD = fd;
+            let _ = crate::zds::ZDS.sync_input_device(
+                0, crate::zds::ZdsInputDeviceKind::Keyboard, true,
+            );
+            KGEN = crate::zds::ZDS.input_device(0)
+                .map(|device| device.generation).unwrap_or(0);
+        }
+    }
+    if MFD < 0 {
+        let fd = mouse_open();
+        if fd >= 0 {
+            MFD = fd;
+            let _ = crate::zds::ZDS.sync_input_device(
+                1, crate::zds::ZdsInputDeviceKind::Pointer, true,
+            );
+            MGEN = crate::zds::ZDS.input_device(1)
+                .map(|device| device.generation).unwrap_or(0);
+        }
+    }
+    if TFD < 0 {
+        let fd = touch_open();
+        if fd >= 0 {
+            TFD = fd;
+            let _ = crate::zds::ZDS.sync_input_device(
+                2, crate::zds::ZdsInputDeviceKind::Touch, true,
+            );
+            TGEN = crate::zds::ZDS.input_device(2)
+                .map(|device| device.generation).unwrap_or(0);
+        }
+    }
+}
+
 // ---------- v5.4.0: ZikDM — the ZikriyonOS login screen ----------
 
 /// ZikDM login screen: user name + password, checked against /etc/passwd.
@@ -2910,6 +2955,7 @@ pub fn gui_run() {
         let mut ev = [0u8; 24];
         loop {
             crate::zdm::audio::pump();
+            rescan_evdev_sources(mono_ms());
             let mut exited = [crate::process::ProcessExit {
                 pid: 0, app_id: 0, generation: 0, status: 0,
             }; crate::process::MAX_MANAGED_PROCESSES];
