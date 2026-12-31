@@ -306,10 +306,13 @@ fn zdm_app_surface_requires_lease_allocates_buffer_and_tracks_damage() {
     assert!(manager.sync_app_surface(lease, "Zikriyon App", bounds, 7, false, true));
     let surface = manager.get(lease.slot as usize).unwrap();
     assert!(surface.is_allocated());
+    assert_eq!(surface.buffer_width, bounds.width);
+    assert_eq!(surface.buffer_height, bounds.height);
+    assert_eq!(surface.stride, bounds.width * 4);
     assert!(surface.visible);
     assert_eq!(surface.bounds, bounds);
-    assert_eq!(surface.origin_x, bounds.x.saturating_sub(SHADOW_PAD));
-    assert_eq!(surface.origin_y, bounds.y.saturating_sub(SHADOW_PAD));
+    assert_eq!(surface.origin_x, bounds.x);
+    assert_eq!(surface.origin_y, bounds.y);
     assert!(manager.damage_len() > 0);
 
     manager.finish_legacy_full_redraw();
