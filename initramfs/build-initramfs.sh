@@ -16,6 +16,8 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE"/{dev,proc,sys,tmp,etc,root,bin,mnt,var/log,usr/bin,var/lib/zos,zos,usr/share/zikos}
 cp "$ROOT/initramfs/init" "$STAGE/init"
 chmod 755 "$STAGE/init"
+cp "$ROOT/initramfs/usr/bin/zds-probe" "$STAGE/usr/bin/zds-probe"
+chmod 755 "$STAGE/usr/bin/zds-probe"
 # zik-sh is compiled into the same static binary as zik-init; ship it as /bin/zik-sh too.
 cp "$ROOT/initramfs/init" "$STAGE/bin/zik-sh"
 chmod 755 "$STAGE/bin/zik-sh"
