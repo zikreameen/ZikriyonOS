@@ -2877,6 +2877,12 @@ pub fn gui_run() {
                     // Allow a later GUI session to rerun the probe after this
                     // process has exited (including a failed first boot attempt).
                     crate::ZDS_PROBE_LAUNCHED = false;
+                    let frame = crate::zdm::ZDM.frame_stats();
+                    crate::diag_code("ZDM app frame regions: ", frame.regions as isize);
+                    crate::diag_code("ZDM app repainted pixels: ", frame.repainted_pixels as isize);
+                    crate::diag_code("ZDM app scanout bytes: ", frame.scanout_bytes as isize);
+                    crate::diag_code("ZDM app frame elapsed ms: ", frame.elapsed_ms as isize);
+                    crate::diag_code("ZDM app full redraw: ", frame.full_redraw as isize);
                     if process.status & 0x7f == 0 {
                         crate::diag_code("ZDS probe exit code: ", ((process.status >> 8) & 0xff) as isize);
                     } else {
