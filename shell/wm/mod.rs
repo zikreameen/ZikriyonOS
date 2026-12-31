@@ -3523,10 +3523,14 @@ pub fn gui_run() {
                         }
                     } else if etype == 1 && code == 272 {
                         let pointer_captured = wm_pointer_captures(CUR_X, CUR_Y);
-                        let app_hit = !pointer_captured
-                            && crate::zds::ZDS.hit_test(CUR_X, CUR_Y)
-                                .map(|surface| surface.wm_slot as usize >= crate::zds::MAX_ZDS_WM_SURFACES)
-                                .unwrap_or(false);
+                        let capture_slot = crate::zds::ZDS.pointer_capture_slot();
+                        let app_hit = match capture_slot {
+                            Some(slot) => slot >= crate::zds::MAX_ZDS_WM_SURFACES,
+                            None => !pointer_captured
+                                && crate::zds::ZDS.hit_test(CUR_X, CUR_Y)
+                                    .map(|surface| surface.wm_slot as usize >= crate::zds::MAX_ZDS_WM_SURFACES)
+                                    .unwrap_or(false),
+                        };
                         if !pointer_captured {
                             let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, code, value != 0);
                             if value != 0 {
