@@ -112,6 +112,7 @@ impl ZdsAppSurfaceBridge {
         if client_id == 0 || app_id == 0 || process_generation == 0 {
             return Err(ZdsSurfaceBridgeError::InvalidIdentity);
         }
+        let new_client = !self.capabilities.has_client_grant(client_id, app_id, process_generation);
         if bounds.is_empty()
             || bounds.x.checked_add(bounds.width).is_none()
             || bounds.y.checked_add(bounds.height).is_none()
@@ -148,12 +149,6 @@ impl ZdsAppSurfaceBridge {
             return Err(ZdsSurfaceBridgeError::ZdsUnavailable);
         }
 
-        let new_client = !self.capabilities.client_authorized(
-            client_id,
-            app_id,
-            process_generation,
-            ZdsOperation::ReadEvents,
-        );
         let grant = self.capabilities.grant(
             client_id,
             app_id,
