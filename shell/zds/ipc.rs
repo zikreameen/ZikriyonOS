@@ -839,7 +839,8 @@ mod transport_tests {
         assert_eq!(server.active_clients(), 1);
         assert_eq!(server.sessions.lookup_client(41), None);
         assert!(server.sessions.lookup_client(42).is_some());
-        assert_eq!(unsafe { crate::sys::read(first[1], &mut [0u8; 1], 1) }, 0);
+        let mut eof_probe = [0u8; 1];
+        assert_eq!(unsafe { crate::sys::read(first[1], eof_probe.as_mut_ptr(), eof_probe.len()) }, 0);
 
         // PID reuse with a new generation must not be affected by an old exit.
         let replacement = socket_pair();
