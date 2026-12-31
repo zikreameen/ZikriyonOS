@@ -196,7 +196,20 @@ fn framebuffer_clip_and_flush_touch_only_the_requested_region() {
         assert_eq!(*back.add(expected + 2), 255);
         assert_eq!(*back.add(expected + 3), 255);
         assert_eq!(*back.add(expected), 255);
+
+        // Opaque upper surfaces cover lower surfaces; transparent pixels reveal them.
         fb::fb_clip_clear();
+        let bottom = [0u8, 0, 255, 255];
+        let transparent = [0u8, 0, 0, 0];
+        let top = [255u8, 0, 0, 255];
+        assert!(fb::fb_blit_surface(bottom.as_ptr(), 4, 1, 1, 4, 4));
+        assert!(fb::fb_blit_surface(transparent.as_ptr(), 4, 1, 1, 4, 4));
+        let overlap = (4 * 10 + 4) * 4;
+        assert_eq!(*back.add(overlap + 2), 255);
+        assert_eq!(*back.add(overlap + 3), 255);
+        assert!(fb::fb_blit_surface(top.as_ptr(), 4, 1, 1, 4, 4));
+        assert_eq!(*back.add(overlap), 255);
+        assert_eq!(*back.add(overlap + 2), 0);
         fb::fb_target_reset();
     }
 }
