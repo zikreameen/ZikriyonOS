@@ -485,6 +485,30 @@ impl ZdsServer {
         self.events.pop()
     }
 
+    /// Drain only events addressed to one logical client. Events for other
+    /// clients remain queued in their original relative order. The caller
+    /// supplies fixed storage, keeping this API allocation-free in no_std.
+    pub fn drain_client_events(&mut self, client_id: u32, out: &mut [ZdsEvent]) -> usize {
+        if client_id == 0 || out.is_empty() {
+            return 0;
+        }
+        let pending = self.events.len();
+        let mut written = 0usize;
+        let mut scanned = 0usize;
+        while scanned < pending {
+            if let Some(event) = self.events.pop() {
+                if event.client_id == client_id && written < out.len() {
+                    out[written] = event;
+                    written += 1;
+                } else {
+                    let _ = self.events.push(event);
+                }
+            }
+            scanned += 1;
+        }
+        written
+    }
+
     pub const fn pending_events(&self) -> usize {
         self.events.len()
     }
