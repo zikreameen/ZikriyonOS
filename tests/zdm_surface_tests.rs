@@ -52,6 +52,24 @@ mod zdm;
 use compositor::{DirtyRects, Rect, SHADOW_PAD};
 
 #[test]
+fn framebuffer_mode_validation_accepts_supported_formats_and_stride_padding() {
+    assert_eq!(fb::validated_fb_stride(800, 600, 16, 0, 800 * 600 * 2), Some(1600));
+    assert_eq!(fb::validated_fb_stride(1024, 768, 24, 3200, 3200 * 768), Some(3200));
+    assert_eq!(fb::validated_fb_stride(1280, 720, 32, 5200, 5200 * 720), Some(5200));
+}
+
+#[test]
+fn framebuffer_mode_validation_rejects_unsupported_or_unsafe_modes() {
+    assert_eq!(fb::validated_fb_stride(0, 600, 32, 0, 1_000_000), None);
+    assert_eq!(fb::validated_fb_stride(800, 0, 32, 0, 1_000_000), None);
+    assert_eq!(fb::validated_fb_stride(800, 600, 8, 800, 1_000_000), None);
+    assert_eq!(fb::validated_fb_stride(800, 600, 32, 1000, 1_000_000), None);
+    assert_eq!(fb::validated_fb_stride(800, 600, 32, 0, 100), None);
+    assert_eq!(fb::validated_fb_stride(u32::MAX, 600, 32, 0, usize::MAX), None);
+    assert_eq!(fb::validated_fb_stride(800, u32::MAX, 32, u32::MAX, usize::MAX), None);
+}
+
+#[test]
 fn rect_clipping_handles_edges_and_saturating_bounds() {
     assert_eq!(
         Rect::new(90, 90, 30, 30).clipped(100, 100),
