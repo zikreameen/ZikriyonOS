@@ -10,7 +10,7 @@ pub const ZDS_PROTOCOL_VERSION: u16 = 1;
 pub const ZDS_HEADER_LEN: usize = 20;
 pub const ZDS_MAX_MESSAGE_LEN: usize = 256;
 pub const ZDS_MAX_EVENT_BATCH: u16 = 32;
-pub const ZDS_MAX_EVENT_RESPONSE_BATCH: usize = 9;
+pub const ZDS_MAX_EVENT_RESPONSE_BATCH: usize = 8;
 pub const ZDS_EVENT_WIRE_LEN: usize = 24;
 pub const ZDS_MAX_PIXEL_WRITE_LEN: usize = ZDS_MAX_MESSAGE_LEN - ZDS_HEADER_LEN - 8;
 
