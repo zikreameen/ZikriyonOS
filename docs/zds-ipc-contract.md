@@ -8,17 +8,17 @@ Implemented:
 - Strict, bounded ZDS v1 framing, request codecs, response codecs, and malformed-input checks.
 - Fixed-capacity process registry with fork/execve/wait4 launch and reap primitives.
 - Child launch closes inherited descriptors 3+ before execve, preserving standard streams.
-- A separate static zds-probe ELF is built, staged in the initramfs, and launched by PID 1 when the desktop starts.
+- A separate static zds-probe ELF is built, staged in the initramfs, and launched by PID 1; it exercises HELLO, server-issued surface creation, bounded BGRA32 pixel upload, focus, event-read, and surface destruction.
 - A root-only AF_UNIX stream endpoint at /tmp/zikriyon-zds.sock, mode 0600.
 - Non-blocking listen/accept4, kernel SO_PEERCRED validation against PID 1's managed-child registry, and bounded seven-client sessions.
 - Authenticated SURFACE_CREATE, SURFACE_UPDATE, SURFACE_DESTROY, FOCUS_REQUEST, SURFACE_PIXELS, and capability-checked EVENT_READ dispatch after HELLO.
 - Generation-bound app-only ZDM slot leases, server-generated opaque handles, bounded pixel copies into ZDM-owned buffers, and disconnect cleanup.
-- Host tests cover peer authentication, ownership, stale generations, slot exhaustion, event routing, compositor ordering, and bridge lifecycle.
+- Host tests cover peer authentication, ownership, stale generations, slot exhaustion, event routing, compositor ordering, bridge lifecycle, fragmented stream frames, independent clients, malformed-frame isolation, and per-client disconnect cleanup.
 
 Still incomplete:
-- The only automatically launched standalone ELF is the ZDS probe; it currently validates the handshake, not a full GUI app lifecycle.
-- Multi-client adversarial, malformed-frame, queue-pressure, and disconnect-race testing needs broader coverage.
-- Boot-time app surface creation, interactive app rendering/input, process exit/reaping under real runtime load, and performance have not been verified.
+- The automatically launched static ZDS probe now exercises the complete protocol-level surface lifecycle, but its execution during a real boot has not yet been verified.
+- Host tests cover concurrent clients and malformed-frame isolation; broader adversarial fuzzing and disconnect/process-exit race coverage remain necessary.
+- Interactive app rendering/input, process exit/reaping under real runtime load, and compositor performance have not yet been verified.
 - Kernel/ISO and BIOS/UEFI/GUI smoke builds remain paused until ZDM + ZDS development is complete.
 
 ## Security rules
@@ -44,7 +44,7 @@ Still incomplete:
 - The fixed-capacity capability registry binds logical surface IDs and compositor slots to authenticated client/app/process generations. Grants carry both capability and allocator generations.
 - Live AF_UNIX dispatch now handles create/update/destroy/focus/pixel writes and capability-checked event reads. No raw pointer or framebuffer descriptor crosses IPC.
 - Disconnect/process-exit cleanup retires exact leases, unregisters surfaces, and discards only the disconnected client's queued events.
-- The remaining validation work is multi-client adversarial testing for handle spoofing, stale generations, malformed frames, queue pressure, and disconnect races, followed by boot/runtime verification of app creation, event delivery, exit, and reaping.
+- Host validation now includes multi-client socket framing, malformed-frame isolation, bounded event queues, generation-bound handles, and disconnect cleanup. Remaining work is broader adversarial/fuzz testing plus boot/runtime verification of the standalone app surface probe, interactive input, process exit/reaping, and compositor performance.
 
 ## Version 1 wire model
 
@@ -80,8 +80,8 @@ The live endpoint dispatches HELLO, surface create/update/destroy, focus request
 6. [x] Add root-only non-blocking AF_UNIX HELLO server with bounded clients and disconnect cleanup.
 7. [x] Add ZDM-owned app-surface buffers, generation-bound leases, bounded pixel writes, and per-app capabilities.
 8. [x] Implement authenticated surface create/update/destroy, focus, pixel-write, and event-read dispatch.
-9. [ ] Add multi-client adversarial, malformed-frame, queue-pressure, and disconnect-race tests.
-10. [ ] Re-enable final kernel/ISO builds only after ZDM and ZDS development is complete; validate BIOS/UEFI/GUI and runtime process lifecycle.
+9. [x] Add socket-level fragmented-frame, independent multi-client, malformed-frame isolation, and disconnect cleanup tests; existing host suites cover queue pressure and generation-bound teardown.
+10. [ ] Run the static app surface lifecycle probe during BIOS/UEFI/GUI boot smoke, verify app pixels/input/events and process reaping, then measure compositor performance.
 
 ## Boundary
 
@@ -158,3 +158,10 @@ For a create/update geometry of width `w` and height `h`, the app buffer is
 `w * h * 4` bytes and the row stride is `w * 4` bytes. SURFACE_PIXELS offsets
 are byte offsets from the start of that buffer; the server bounds-checks every
 write before copying into ZDM-owned storage.
+
+
+## Static userland lifecycle probe
+
+The `zds-probe` executable is a freestanding x86_64 static ELF with no libc dependency. After PID 1 starts the protected ZDS socket, it authenticates with HELLO, creates a 64×40 BGRA32 surface, uploads pixels in bounded protocol frames, requests focus, drains one bounded event batch, and destroys the server-issued surface handle. It validates response framing, request correlation, status, reserved fields, and event-batch size before continuing. Its success line is printed only after the destroy response is accepted.
+
+This is a protocol/runtime integration probe, not a production desktop application. Boot-time execution and actual visible scanout/input still require the final QEMU BIOS/UEFI/GUI smoke run.
