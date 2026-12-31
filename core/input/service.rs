@@ -36,8 +36,8 @@ pub enum InputServiceError { InvalidSource, SourceAlreadyConnected, SourceNotCon
 pub struct EvdevRecord {
     pub seconds: i64, pub microseconds: i64, pub event_type: u16, pub code: u16, pub value: i32,
 }
-impl From<EvdevEvent64> for EvdevRecord {
-    fn from(e: EvdevEvent64) -> Self {
+impl From<super::EvdevEvent64> for EvdevRecord {
+    fn from(e: super::EvdevEvent64) -> Self {
         Self { seconds: e.seconds, microseconds: e.microseconds, event_type: e.event_type, code: e.code, value: e.value }
     }
 }
