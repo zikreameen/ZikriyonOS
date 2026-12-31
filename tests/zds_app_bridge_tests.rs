@@ -185,6 +185,7 @@ fn bridge_event_reads_require_client_capability_and_preserve_other_clients() {
     ).unwrap();
     assert!(server.route_pointer(10, 10, 1, true));
     assert!(server.route_pointer(70, 70, 1, true));
+    assert!(server.sync_display(0, 320, 240, 1280, 32, zds::ZdsPixelFormat::Bgra32, true));
 
     let mut first_events = [zds::ZdsEvent::EMPTY; 8];
     let first_count = bridge.read_events(&mut server, 51, 6, 12, &mut first_events).unwrap();
@@ -192,6 +193,7 @@ fn bridge_event_reads_require_client_capability_and_preserve_other_clients() {
     for event in first_events.iter().take(first_count) {
         assert_eq!(event.client_id, 51);
     }
+    assert!(first_events.iter().take(first_count).any(|event| event.kind == zds::ZdsEventKind::DisplayConnected));
 
     let mut second_events = [zds::ZdsEvent::EMPTY; 8];
     let second_count = bridge.read_events(&mut server, 52, 7, 13, &mut second_events).unwrap();
@@ -199,6 +201,7 @@ fn bridge_event_reads_require_client_capability_and_preserve_other_clients() {
     for event in second_events.iter().take(second_count) {
         assert_eq!(event.client_id, 52);
     }
+    assert!(second_events.iter().take(second_count).any(|event| event.kind == zds::ZdsEventKind::DisplayConnected));
 
     let mut denied = [zds::ZdsEvent::EMPTY; 8];
     assert_eq!(
