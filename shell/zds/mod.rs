@@ -722,6 +722,16 @@ impl ZdsServer {
         self.focused_surface
     }
 
+    pub fn focused_surface_slot(&self) -> Option<usize> {
+        if self.focused_surface == 0 {
+            return None;
+        }
+        self.surfaces.iter().find(|surface| {
+            surface.is_valid() && surface.surface_id == self.focused_surface && surface.visible
+        }).map(|surface| surface.wm_slot as usize)
+    }
+
+
     pub fn display(&self, id: usize) -> Option<&ZdsDisplay> {
         self.displays.get(id).filter(|display| display.connected)
     }
