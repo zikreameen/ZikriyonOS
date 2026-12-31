@@ -381,6 +381,16 @@ impl ZdsServer {
                 self.surfaces[slot] = ZdsSurface::EMPTY;
                 if self.focused_surface == surface_id {
                     self.focused_surface = 0;
+                    let _ = self.emit(
+                        ZdsEventKind::FocusChanged,
+                        surface.client_id,
+                        surface_id,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                    );
                 }
                 return self.emit(
                     ZdsEventKind::SurfaceUnregistered,
