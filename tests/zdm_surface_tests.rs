@@ -2,6 +2,7 @@
 mod compositor;
 
 mod sys {
+    pub const O_RDWR: usize = 2;
     static mut TEST_BUFFER: [u8; 65_536] = [0; 65_536];
 
     pub unsafe fn mmap(
@@ -21,7 +22,19 @@ mod sys {
     pub unsafe fn munmap(_addr: *mut u8, _len: usize) -> isize {
         0
     }
+
+    pub unsafe fn openat(_path: *const u8, _flags: usize, _mode: usize) -> isize { -1 }
+    pub unsafe fn ioctl(_fd: isize, _request: usize, _arg: usize) -> isize { -1 }
+    pub unsafe fn close(_fd: isize) -> isize { 0 }
+    pub unsafe fn read(_fd: isize, _buf: *mut u8, _len: usize) -> isize { -1 }
 }
+
+mod shell {
+    pub fn read_file(_path: &str, _buf: &mut [u8]) -> isize { -1 }
+}
+
+#[path = "../core/fb/mod.rs"]
+mod fb;
 
 #[path = "../shell/zdm/mod.rs"]
 mod zdm;
@@ -118,4 +131,61 @@ fn zdm_records_frame_repaint_metrics() {
     assert_eq!(stats.scanout_bytes, 2_560);
     assert_eq!(stats.elapsed_ms, 4);
     assert!(!stats.full_redraw);
+}
+
+static mut TEST_SCANOUT: [u8; 400] = [0; 400];
+static mut TEST_BACK: [u8; 400] = [0; 400];
+
+#[test]
+fn framebuffer_clip_and_flush_touch_only_the_requested_region() {
+    unsafe {
+        let scanout = core::ptr::addr_of_mut!(TEST_SCANOUT).cast::<u8>();
+        let back = core::ptr::addr_of_mut!(TEST_BACK).cast::<u8>();
+        core::ptr::write_bytes(scanout, 0, 400);
+        core::ptr::write_bytes(back, 0, 400);
+        fb::FB = scanout;
+        fb::FB_W = 10;
+        fb::FB_H = 10;
+        fb::FB_BPP = 32;
+        fb::FB_STRIDE = 40;
+        fb::FB_LEN = 400;
+        fb::fb_target_set(back, 10, 10, 40, 32, 400, 0, 0);
+        fb::fb_clip_set(2, 3, 4, 2);
+        fb::fb_rect(0, 0, 10, 10, 255, 0, 0);
+
+        let mut y = 0usize;
+        while y < 10 {
+            let mut x = 0usize;
+            while x < 10 {
+                let off = (y * 10 + x) * 4;
+                let inside = (2..6).contains(&x) && (3..5).contains(&y);
+                assert_eq!(*back.add(off + 2) == 255, inside);
+                assert_eq!(*back.add(off + 3) == 255, inside);
+                x += 1;
+            }
+            y += 1;
+        }
+
+        assert!(fb::fb_flush_rect(2, 3, 4, 2));
+        let mut i = 0usize;
+        while i < 400 {
+            let x = (i / 4) % 10;
+            let y = (i / 4) / 10;
+            let inside = (2..6).contains(&x) && (3..5).contains(&y);
+            assert_eq!(*scanout.add(i) != 0, inside);
+            i += 1;
+        }
+
+        core::ptr::write_bytes(back, 0, 400);
+        fb::fb_clip_set(3, 3, 1, 1);
+        let source = [0u8, 0, 255, 255, 0, 255, 0, 255,
+                      255, 0, 0, 255, 255, 255, 255, 255];
+        assert!(fb::fb_blit_surface(source.as_ptr(), 8, 2, 2, 2, 2));
+        let expected = (3 * 10 + 3) * 4;
+        assert_eq!(*back.add(expected + 2), 255);
+        assert_eq!(*back.add(expected + 3), 255);
+        assert_eq!(*back.add(expected), 255);
+        fb::fb_clip_clear();
+        fb::fb_target_reset();
+    }
 }
