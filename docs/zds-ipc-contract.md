@@ -104,8 +104,9 @@ The compositor now also replays visible, allocated app slots after the seven
 legacy WM windows and before desktop overlays/dock. App slots are ordered by
 their server-assigned z-index with stable slot-order tie breaking. This is an
 initial separate app layer, not yet a unified z-order interleaved with WM
-windows. App surfaces can be configured only through a generation-bound lease;
-pixel writes remain bounded and ZDM-owned.
+windows. App surfaces can be configured and updated only through a generation-bound
+lease; `write_app_pixels` verifies exact lease ownership before bounded copies
+into ZDM-owned storage.
 
 The ZDS fixed-capacity registry now covers all 14 compositor slots, matching the
 seven legacy WM slots plus seven app slots. Capability grants are restricted to
