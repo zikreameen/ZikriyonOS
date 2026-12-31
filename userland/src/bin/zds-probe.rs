@@ -45,7 +45,7 @@ fn exit(code: i32) -> ! {
     }
 }
 core::arch::global_asm!(
-    ".section .text.start, \\\"ax\\\"",
+    ".section .text.start, \"ax\"",
     ".globl _start",
     "_start:",
     "xor ebp, ebp",
