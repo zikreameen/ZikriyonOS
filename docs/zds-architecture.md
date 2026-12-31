@@ -15,9 +15,9 @@ ZDM owns per-window pixel buffers, composition, global z-order rendering, damage
 ## Current implementation
 
 - Fixed capacity: two display records, 14 logical surfaces (seven legacy WM slots plus seven app slots), and a bounded event queue.
-- Display registration validates dimensions, pixel format, bits-per-pixel and minimum stride. The live WM currently registers one display; the second slot is reserved.
+- Display registration validates dimensions, pixel format, bits-per-pixel and minimum stride. Both fixed-capacity display records are usable; clients receive connect/change/disconnect notifications. Primary-output migration is explicit, emits demotion/promotion events, and disconnecting the primary promotes the lowest-ID remaining connected output.
 - Surface registration validates unique IDs and stable slots. Geometry, z-order, focus, visibility and lifecycle changes update the registry.
-- The WM registers keyboard, pointer and touch-device availability and forwards keyboard press/release, pointer movement/buttons and touchscreen movement into ZDS routing.
+- The WM registers keyboard, pointer and touch-device availability and forwards keyboard press/release, pointer movement/buttons and touchscreen movement into ZDS routing. Each ingress call carries the device's registration generation; ZDS rejects events from a stale generation after disconnect/reconnect.
 - Pointer routing selects the highest z-index visible surface under the pointer; button presses update focus. Key events route to the focused surface.
 - Queue pressure coalesces stale pointer motion without crossing intervening critical events, enforces a per-client quota, and evicts motion before rejecting critical key/button/lifecycle events.
 - Per-client event draining is allocation-free and preserves other clients' relative event order.
@@ -28,8 +28,8 @@ ZDM owns per-window pixel buffers, composition, global z-order rendering, damage
 
 ## Deliberate limitations
 
-- Only one display is currently registered. Multi-monitor enumeration, hotplug and display migration are not implemented.
-- The WM remains the physical input-device reader and event producer. ZDS is the routing and app-delivery boundary, not yet a fully independent hardware input service.
+- The live WM still registers only its active framebuffer as display 0. ZDS now supports a second display record and primary migration/failover at the topology-service layer, but physical multi-monitor enumeration, hotplug detection, independent scanout and window migration between real outputs are not implemented.
+- The WM remains the physical evdev reader and event producer. ZDS validates source generations and routes input, but a standalone hardware input service and driver-owned hotplug discovery are not yet implemented.
 - The probe is an integration client, not a complete interactive desktop application. Full application runtime integration, adversarial fuzzing and broader process-exit/disconnect race coverage remain.
 - QEMU boot and framebuffer checks pass, but physical hardware and broad GPU/display-driver coverage remain unverified.
 
