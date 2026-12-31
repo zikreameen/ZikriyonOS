@@ -9,7 +9,7 @@ use super::capability::{
     ZdsCapabilityError, ZdsCapabilityRegistry, ZdsOperation, ZdsSurfaceGrant,
     CAP_SURFACE_UPDATE, CAP_SURFACE_DESTROY, CAP_FOCUS_REQUEST, CAP_EVENT_READ,
 };
-use super::{ZdsPixelFormat, ZdsServer, MAX_ZDS_SURFACES};
+use super::{ZdsPixelFormat, ZdsServer};
 
 const APP_SURFACE_TITLE: &str = "Zikriyon App";
 
@@ -112,16 +112,10 @@ impl ZdsAppSurfaceBridge {
             return Err(ZdsSurfaceBridgeError::InvalidIdentity);
         }
         if bounds.is_empty()
-            || bounds.width > zdm.get(ZDM_APP_SURFACE_START).map(|_| u32::MAX).unwrap_or(0)
             || bounds.x.checked_add(bounds.width).is_none()
             || bounds.y.checked_add(bounds.height).is_none()
         {
-            // ZDM performs the authoritative screen-relative geometry check below.
-            if bounds.is_empty() || bounds.x.checked_add(bounds.width).is_none()
-                || bounds.y.checked_add(bounds.height).is_none()
-            {
-                return Err(ZdsSurfaceBridgeError::InvalidGeometry);
-            }
+            return Err(ZdsSurfaceBridgeError::InvalidGeometry);
         }
 
         let lease = zdm
@@ -231,7 +225,7 @@ impl ZdsAppSurfaceBridge {
         process_generation: u32,
         surface_id: u32,
     ) -> Result<(), ZdsSurfaceBridgeError> {
-        let grant = self.authorize(
+        let _grant = self.authorize(
             client_id, app_id, process_generation, surface_id, ZdsOperation::Focus,
         )?;
         if !zds.set_focus(surface_id) {
@@ -253,7 +247,6 @@ impl ZdsAppSurfaceBridge {
             }
             slot += 1;
         }
-        let _ = grant;
         Ok(())
     }
 
