@@ -79,6 +79,7 @@ pub const SYS_STATFS: usize = 137;
 pub const SYS_NEWFSTATAT: usize = 262;
 pub const SYS_IOCTL: usize = 16;
 pub const SYS_MMAP: usize = 9;
+pub const SYS_MUNMAP: usize = 11;
 pub const SYS_SOCKET: usize = 41;
 pub const SYS_CONNECT: usize = 42;
 pub const SYS_SENDTO: usize = 44;
@@ -284,6 +285,10 @@ pub unsafe fn ioctl(fd: isize, req: usize, arg: usize) -> isize {
 
 pub unsafe fn mmap(addr: usize, len: usize, prot: usize, flags: usize, fd: isize, off: usize) -> isize {
     syscall6(SYS_MMAP, addr, len, prot, flags, fd as usize, off)
+}
+
+pub unsafe fn munmap(addr: *mut u8, len: usize) -> isize {
+    syscall2(SYS_MUNMAP, addr as usize, len)
 }
 
 pub unsafe fn statfs(path: *const u8, buf: *mut u8) -> isize {
