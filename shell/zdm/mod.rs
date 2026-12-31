@@ -96,26 +96,28 @@ impl ZdmManager {
             return false;
         }
 
-        let surface = &mut self.surfaces[slot];
-        let changed = surface.bounds != bounds
-            || surface.z_index != z_index
-            || surface.active != active
-            || surface.visible != visible
-            || surface.title != title;
+        {
+            let surface = &mut self.surfaces[slot];
+            let changed = surface.bounds != bounds
+                || surface.z_index != z_index
+                || surface.active != active
+                || surface.visible != visible
+                || surface.title != title;
 
-        if changed {
-            if surface.visible {
-                self.damage.add(surface.bounds, self.screen_width, self.screen_height);
+            if changed {
+                if surface.visible {
+                    self.damage.add(surface.bounds, self.screen_width, self.screen_height);
+                }
+                if visible {
+                    self.damage.add(bounds, self.screen_width, self.screen_height);
+                }
+                surface.bounds = bounds;
+                surface.z_index = z_index;
+                surface.active = active;
+                surface.visible = visible;
+                surface.title = title;
+                surface.dirty = true;
             }
-            if visible {
-                self.damage.add(bounds, self.screen_width, self.screen_height);
-            }
-            surface.bounds = bounds;
-            surface.z_index = z_index;
-            surface.active = active;
-            surface.visible = visible;
-            surface.title = title;
-            surface.dirty = true;
         }
 
         if visible {
@@ -123,6 +125,7 @@ impl ZdmManager {
                 self.damage.full_screen();
                 return false;
             }
+            let surface = &mut self.surfaces[slot];
             surface.origin_x = surface.bounds.x.saturating_sub(SHADOW_PAD);
             surface.origin_y = surface.bounds.y.saturating_sub(SHADOW_PAD);
         }
