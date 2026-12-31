@@ -842,7 +842,8 @@ mod transport_tests {
         assert_eq!(unsafe { crate::sys::read(first[1], &mut [0u8; 1], 1) }, 0);
 
         // PID reuse with a new generation must not be affected by an old exit.
-        register_test_client(&mut server, 0, first[1], 61, 43);
+        let replacement = socket_pair();
+        register_test_client(&mut server, 0, replacement[0], 61, 43);
         server.process_exited(61, 41);
         assert_eq!(server.active_clients(), 2);
         assert!(server.sessions.lookup_client(43).is_some());
@@ -850,6 +851,7 @@ mod transport_tests {
         unsafe {
             let _ = crate::sys::close(first[1]);
             let _ = crate::sys::close(second[1]);
+            let _ = crate::sys::close(replacement[1]);
             server.disconnect(0);
             server.disconnect(1);
         }
