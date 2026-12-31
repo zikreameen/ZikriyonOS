@@ -7,6 +7,7 @@ usage: python3 tests/gui_smoke.py ZikriyonOS.iso
 """
 import os
 import pty
+import re
 import select
 import socket
 import subprocess
@@ -191,6 +192,20 @@ def main() -> int:
     ok = w >= 640 and h >= 480 and lit > 0.02
     print("%s  desktop drawn (%dx%d, %.1f%% lit, mean %.1f)" % ("PASS" if ok else "FAIL", w, h, lit * 100, mean))
     if not ok:
+        failed += 1
+
+    # The app-surface frame must be a bounded partial redraw, not a full scanout.
+    repainted_match = re.search(rb"ZDM app repainted pixels: (\\d+)", buf)
+    regions_match = re.search(rb"ZDM app frame regions: (\\d+)", buf)
+    full_match = re.search(rb"ZDM app full redraw: (\\d+)", buf)
+    repainted = int(repainted_match.group(1)) if repainted_match else 0
+    regions = int(regions_match.group(1)) if regions_match else 0
+    full_redraw = int(full_match.group(1)) if full_match else 1
+    perf_ok = 0 < regions <= 14 and 0 < repainted < w * h and full_redraw == 0
+    print("%s  ZDM partial redraw (%d regions, %d/%d pixels, full=%d)" % (
+        "PASS" if perf_ok else "FAIL", regions, repainted, w * h, full_redraw
+    ))
+    if not perf_ok:
         failed += 1
 
     # F1 opens the launcher -> the screen must change
