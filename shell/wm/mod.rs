@@ -2373,7 +2373,7 @@ unsafe fn draw_now() {
     let mut regions = 0u32;
     let mut repainted_pixels = 0u64;
     let mut scanout_bytes = 0u64;
-    let mut full_redraw = false;
+    let full_redraw: bool;
     let bytes_per_pixel = (FB_BPP / 8) as u64;
 
     if !BACK.is_null() {
@@ -2407,6 +2407,7 @@ unsafe fn draw_now() {
         }
         if flush_failed {
             core::ptr::copy_nonoverlapping(BACK, crate::fb::FB, FB_LEN);
+            // A failed regional copy is recovered with one complete scanout copy.
             full_redraw = true;
             regions = 1;
             repainted_pixels = (FB_W as u64).saturating_mul(FB_H as u64);
