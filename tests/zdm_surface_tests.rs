@@ -243,6 +243,13 @@ fn zdm_pixel_span_writes_are_bounded_and_mark_surface_dirty() {
     let copied = unsafe { core::slice::from_raw_parts(surface.buffer.add(offset), 4) };
     assert_eq!(copied, &[0xA1, 0xB2, 0xC3, 0xD4]);
     assert!(manager.damage_len() > 0);
+    assert!(manager.clear_surface(0));
+    let cleared = manager.get(0).unwrap();
+    let cleared_bytes = unsafe {
+        core::slice::from_raw_parts(cleared.buffer.add(offset), 4)
+    };
+    assert_eq!(cleared_bytes, &[0, 0, 0, 0]);
+    assert!(cleared.dirty);
     assert_eq!(
         manager.write_pixels(0, length - 1, &[1, 2]),
         Err(zdm::ZdmPixelWriteError::OutOfBounds)
