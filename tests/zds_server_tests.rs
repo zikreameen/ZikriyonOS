@@ -208,3 +208,27 @@ fn input_device_registry_tracks_keyboard_pointer_and_touch_lifecycle() {
     assert_eq!(connected, 3);
     assert_eq!(disconnected, 1);
 }
+
+
+#[test]
+fn zds_registry_covers_disjoint_wm_and_app_surface_slot_ranges() {
+    let mut server = ZdsServer::new();
+    for slot in 0..zds::MAX_ZDS_SURFACES {
+        assert!(server.sync_surface(
+            100 + slot as u32,
+            1000 + slot as u32,
+            slot,
+            Rect::new((slot as u32) * 4, 0, 20, 20),
+            slot,
+            ZdsPixelFormat::Bgra32,
+            true,
+            false,
+        ));
+    }
+    assert_eq!(server.surface(zds::MAX_ZDS_WM_SURFACES).unwrap().wm_slot as usize, zds::MAX_ZDS_WM_SURFACES);
+    assert_eq!(server.surface(zds::MAX_ZDS_SURFACES - 1).unwrap().wm_slot as usize, zds::MAX_ZDS_SURFACES - 1);
+    assert!(!server.sync_surface(
+        999, 9999, zds::MAX_ZDS_SURFACES,
+        Rect::new(0, 0, 10, 10), 0, ZdsPixelFormat::Bgra32, true, false,
+    ));
+}
