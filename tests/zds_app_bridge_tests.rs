@@ -252,3 +252,24 @@ fn stale_process_disconnect_cannot_revoke_replacement_generation() {
         Err(ZdsSurfaceBridgeError::NotOwner),
     );
 }
+
+
+#[test]
+fn pointer_focus_is_mirrored_into_zdm_app_composition_order() {
+    let mut bridge = ZdsAppSurfaceBridge::new();
+    let mut manager = screen();
+    let mut server = ZdsServer::new();
+    let bounds = Rect::new(30, 30, 80, 60);
+    let first = bridge.create(&mut manager, &mut server, 81, 11, 31, bounds, true).unwrap();
+    let second = bridge.create(&mut manager, &mut server, 82, 12, 32, bounds, true).unwrap();
+
+    assert!(server.route_pointer(40, 40, 1, true));
+    assert_eq!(server.focused_surface(), second.surface_id);
+    assert!(bridge.sync_focus(&mut manager, &server));
+
+    let mut order = [0usize; zdm::MAX_ZDM_APP_SURFACES];
+    let count = manager.app_surface_order(&mut order);
+    assert_eq!(count, 2);
+    assert_eq!(order[count - 1], second.wm_slot as usize);
+    assert_ne!(first.surface_id, second.surface_id);
+}
