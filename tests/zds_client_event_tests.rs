@@ -54,3 +54,29 @@ fn client_event_drain_respects_output_capacity_without_dropping_events() {
     }
     assert_eq!(total, 4);
 }
+
+
+#[test]
+fn disconnect_cleanup_discards_only_retired_clients_pending_events() {
+    let mut server = ZdsServer::new();
+    assert!(server.sync_surface(
+        11, 101, 0, Rect::new(0, 0, 40, 40), 0,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+    assert!(server.sync_surface(
+        22, 202, 1, Rect::new(50, 50, 40, 40), 1,
+        ZdsPixelFormat::Bgra32, true, false,
+    ));
+    assert!(server.route_pointer(10, 10, 1, true));
+    assert!(server.route_pointer(60, 60, 1, true));
+
+    let removed = server.discard_client_events(11);
+    assert!(removed >= 1);
+    let mut remaining = 0usize;
+    while let Some(event) = server.pop_event() {
+        assert_eq!(event.client_id, 22);
+        remaining += 1;
+    }
+    assert!(remaining >= 1);
+    assert_eq!(server.discard_client_events(0), 0);
+}
