@@ -195,12 +195,12 @@ def main() -> int:
         failed += 1
 
     # The app-surface frame must be a bounded partial redraw, not a full scanout.
-    repainted_match = re.search(rb"ZDM app repainted pixels: (\d+)", buf)
-    regions_match = re.search(rb"ZDM app frame regions: (\d+)", buf)
-    full_match = re.search(rb"ZDM app full redraw: (\d+)", buf)
-    repainted = int(repainted_match.group(1)) if repainted_match else 0
-    regions = int(regions_match.group(1)) if regions_match else 0
-    full_redraw = int(full_match.group(1)) if full_match else 1
+    repainted_matches = re.findall(rb"ZDM app repainted pixels: (\d+)", buf)
+    regions_matches = re.findall(rb"ZDM app frame regions: (\d+)", buf)
+    full_matches = re.findall(rb"ZDM app full redraw: (\d+)", buf)
+    repainted = int(repainted_matches[-1]) if repainted_matches else 0
+    regions = int(regions_matches[-1]) if regions_matches else 0
+    full_redraw = int(full_matches[-1]) if full_matches else 1
     perf_ok = 0 < regions <= 14 and 0 < repainted < w * h and full_redraw == 0
     print("%s  ZDM partial redraw (%d regions, %d/%d pixels, full=%d)" % (
         "PASS" if perf_ok else "FAIL", regions, repainted, w * h, full_redraw
