@@ -35,15 +35,10 @@ The endpoint currently accepts HELLO only. Surface create/update/destroy, focus,
 - SO_PEERCRED is read immediately after accept4, before any request is decoded.
 - The session registry has seven fixed slots. Duplicate PID/client identities and stale generations are rejected.
 - The live server dispatches HELLO, surface create/update/destroy, focus, bounded pixel writes, and capability-checked per-client EVENT_READ.
-- A fixed-capacity ZDS capability registry now binds logical surface IDs and compositor slots to authenticated client/app/process generations. Grants support least-privilege create/update/destroy/focus/event-read operations and generation-scoped revocation. Disconnect cleanup extracts only grants for the retired client/process generation, unregisters their logical ZDS surfaces, releases the exact generation-tagged ZDM app-slot lease, zeroing and hiding its buffer before that slot can be reused. Capability grants now retain the allocator generation as well as their own grant generation. The registry is still not wired into live surface IPC dispatch.
-
-Do not enable surface/event dispatch until the following are implemented and tested:
-- A ZDM-owned surface buffer bridge with bounded pixel updates. No raw pointer or framebuffer descriptor is passed to an app.
-- Wire the generation-bound capability registry into create/update/destroy/focus/event-read dispatch, with server-derived surface IDs and slot assignment.
-- Request/response dispatch for all enabled opcodes, including event serialization and per-client delivery.
-- Deterministic disconnect/process-exit cleanup of surfaces, focus, and queued events.
-- Multi-client adversarial tests for cross-client handle access, spoofing, stale generations, malformed frames, queue pressure, and disconnect races.
-- Runtime verification of independent app creation, HELLO, event delivery, exit, and reaping.
+- The fixed-capacity capability registry binds logical surface IDs and compositor slots to authenticated client/app/process generations. Grants carry both capability and allocator generations.
+- Live AF_UNIX dispatch now handles create/update/destroy/focus/pixel writes and capability-checked event reads. No raw pointer or framebuffer descriptor crosses IPC.
+- Disconnect/process-exit cleanup retires exact leases, unregisters surfaces, and discards only the disconnected client's queued events.
+- The remaining validation work is multi-client adversarial testing for handle spoofing, stale generations, malformed frames, queue pressure, and disconnect races, followed by boot/runtime verification of app creation, event delivery, exit, and reaping.
 
 ## Version 1 wire model
 
@@ -77,14 +72,14 @@ The live endpoint dispatches HELLO, surface create/update/destroy, focus request
 4. [x] Add strict ZDS v1 framing/payload codecs and malformed-input tests.
 5. [x] Add SO_PEERCRED extraction, managed-child authentication, generation-tagged session registry, and host tests.
 6. [x] Add root-only non-blocking AF_UNIX HELLO server with bounded clients and disconnect cleanup.
-7. [ ] Add ZDM-owned shared-surface/pixel update bridge and per-app capabilities.
-8. [ ] Implement surface create/update/destroy, focus, and event-read dispatch.
-9. [ ] Add multi-client adversarial and disconnect-race tests.
+7. [x] Add ZDM-owned app-surface buffers, generation-bound leases, bounded pixel writes, and per-app capabilities.
+8. [x] Implement authenticated surface create/update/destroy, focus, pixel-write, and event-read dispatch.
+9. [ ] Add multi-client adversarial, malformed-frame, queue-pressure, and disconnect-race tests.
 10. [ ] Re-enable final kernel/ISO builds only after ZDM and ZDS development is complete; validate BIOS/UEFI/GUI and runtime process lifecycle.
 
 ## Boundary
 
-The current in-process drain_client_events API remains a host-testable coordination API. It is not yet an independent app event channel. ZDS is not complete until surface/event dispatch, ZDM integration, app lifecycle cleanup, and runtime validation are finished.
+The in-process drain_client_events API remains host-testable, and the AF_UNIX EVENT_READ operation now exposes bounded per-client event batches to authenticated apps. ZDS still needs adversarial multi-client testing and runtime boot/process-lifecycle validation.
 
 
 ## ZDM app-slot allocation milestone
@@ -100,13 +95,13 @@ Release requires the exact lease; stale or cross-client leases cannot retire a
 new owner's slot. Retiring a lease zeroes any existing ZDM pixel buffer and
 hides the surface before the slot becomes reusable.
 
-The compositor now also replays visible, allocated app slots after the seven
-legacy WM windows and before desktop overlays/dock. App slots are ordered by
-their server-assigned z-index with stable slot-order tie breaking. This is an
-initial separate app layer, not yet a unified z-order interleaved with WM
-windows. App surfaces can be configured and updated only through a generation-bound
+The compositor now replays all visible WM and app surfaces in one global
+z-order, with stable slot-order tie breaking. The WM and app slot ranges remain
+disjoint for ownership, but their windows can be raised and interleaved in the
+same stack. Desktop overlays and the dock are composed above the window stack.
+App surfaces can be configured and updated only through a generation-bound
 lease; `write_app_pixels` verifies exact lease ownership before bounded copies
-into ZDM-owned storage.
+into tightly packed BGRA32 ZDM-owned storage.
 
 The ZDS fixed-capacity registry now covers all 14 compositor slots, matching the
 seven legacy WM slots plus seven app slots. Capability grants are restricted to
