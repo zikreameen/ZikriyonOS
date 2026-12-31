@@ -314,3 +314,28 @@ fn legacy_wm_and_app_windows_share_one_global_z_order() {
     assert_eq!(order[count - 1], 0);
     assert_eq!(server.hit_test(30, 30).unwrap().surface_id, 1);
 }
+
+
+#[test]
+fn first_app_surface_receives_initial_display_and_input_device_state() {
+    let mut bridge = ZdsAppSurfaceBridge::new();
+    let mut manager = screen();
+    let mut server = ZdsServer::new();
+    assert!(server.sync_display(0, 320, 240, 1280, 32, zds::ZdsPixelFormat::Bgra32, true));
+    assert!(server.sync_input_device(0, zds::ZdsInputDeviceKind::Keyboard, true));
+    assert!(server.sync_input_device(1, zds::ZdsInputDeviceKind::Pointer, true));
+    assert_eq!(server.pending_events(), 0);
+
+    let _grant = bridge.create(
+        &mut manager, &mut server, 101, 14, 51, Rect::new(10, 10, 40, 30), false,
+    ).unwrap();
+    let mut events = [zds::ZdsEvent::EMPTY; 8];
+    let count = bridge.read_events(&mut server, 101, 14, 51, &mut events).unwrap();
+    assert_eq!(count, 3);
+    assert!(events[..count].iter().all(|event| event.client_id == 101));
+    assert!(events[..count].iter().any(|event| event.kind == zds::ZdsEventKind::DisplayConnected));
+    assert_eq!(
+        events[..count].iter().filter(|event| event.kind == zds::ZdsEventKind::InputDeviceConnected).count(),
+        2,
+    );
+}
