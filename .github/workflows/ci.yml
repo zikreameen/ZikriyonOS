@@ -219,6 +219,17 @@ jobs:
           rustc --edition=2021 --test tests/zds_peer_auth_tests.rs -o /tmp/zikriyon-zds-peer-auth-tests
           /tmp/zikriyon-zds-peer-auth-tests
 
+  zds-capability-tests:
+    name: ZDS surface ownership and capability tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run generation-bound capability and ownership tests
+        run: |
+          rustc --edition=2021 --test tests/zds_capability_tests.rs -o /tmp/zikriyon-zds-capability-tests
+          /tmp/zikriyon-zds-capability-tests
+
   zds-protocol-tests:
     name: ZDS v1 wire protocol tests
     runs-on: ubuntu-latest
