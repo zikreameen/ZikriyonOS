@@ -2146,7 +2146,6 @@ unsafe fn toggle_max(idx: usize) {
 }
 
 /// Mirror the live WM state into ZDM's bounded surface registry.
-/// The legacy renderer remains active until the next step consumes these buffers.
 unsafe fn sync_zdm_surfaces() {
     let manager = &mut crate::zdm::ZDM;
     manager.set_screen_size(FB_W, FB_H);
@@ -2179,15 +2178,52 @@ unsafe fn draw_now() {
         }
     }
     if !BACK.is_null() {
-        crate::fb::FB_TARGET = BACK;
+        crate::fb::fb_target_set(BACK, FB_W, FB_H, FB_STRIDE, FB_BPP, FB_LEN, 0, 0);
+    } else {
+        crate::fb::fb_target_reset();
     }
     draw_desktop();
-    // windows in z-order (bottom -> top); the focused one last
+    // Render dirty windows into independent BGRA32 surfaces, then composite bottom-to-top.
     let mut i = 0usize;
     while i < 7 {
         let idx = ORDER[i];
         if !CLOSED[idx] {
-            draw_window(idx, idx == FOCUS);
+            let mut surface = crate::zdm::ZDM.get(idx).copied();
+            if let Some(current) = surface {
+                if !BACK.is_null() && current.is_allocated() {
+                    if current.dirty {
+                        core::ptr::write_bytes(current.buffer, 0, current.buffer_len);
+                        crate::fb::fb_target_set(
+                            current.buffer,
+                            current.buffer_width,
+                            current.buffer_height,
+                            current.stride,
+                            32,
+                            current.buffer_len,
+                            current.origin_x,
+                            current.origin_y,
+                        );
+                        draw_window(idx, idx == FOCUS);
+                        crate::fb::fb_target_set(BACK, FB_W, FB_H, FB_STRIDE, FB_BPP, FB_LEN, 0, 0);
+                        crate::zdm::ZDM.mark_rendered(idx);
+                        surface = crate::zdm::ZDM.get(idx).copied();
+                    }
+                    if let Some(rendered) = surface {
+                        let _ = crate::fb::fb_blit_surface(
+                            rendered.buffer,
+                            rendered.stride,
+                            rendered.buffer_width,
+                            rendered.buffer_height,
+                            rendered.origin_x,
+                            rendered.origin_y,
+                        );
+                    }
+                } else {
+                    draw_window(idx, idx == FOCUS);
+                }
+            } else {
+                draw_window(idx, idx == FOCUS);
+            }
         }
         i += 1;
     }
@@ -2286,7 +2322,7 @@ unsafe fn draw_now() {
     // blit the back buffer to the framebuffer
     if !BACK.is_null() {
         core::ptr::copy_nonoverlapping(BACK, crate::fb::FB, FB_LEN);
-        crate::fb::FB_TARGET = core::ptr::null_mut();
+        crate::fb::fb_target_reset();
     }
     crate::zdm::ZDM.finish_legacy_full_redraw();
 
@@ -2294,6 +2330,7 @@ unsafe fn draw_now() {
 
 /// Request a redraw (the loop flushes it once per poll cycle — no per-event full redraws).
 unsafe fn draw_all() {
+    crate::zdm::ZDM.mark_dirty(FOCUS);
     DRAW_PENDING = true;
 }
 
