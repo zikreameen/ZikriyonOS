@@ -42,6 +42,11 @@ def read_ppm(path):
     return w, h, data[i:i + w * h * 3]
 
 
+def pixel_at(px, width, x, y):
+    offset = (y * width + x) * 3
+    return tuple(px[offset:offset + 3])
+
+
 def brightness_stats(px):
     """Return (non-black ratio, mean brightness) of an RGB byte string."""
     n = len(px) // 3
@@ -136,8 +141,25 @@ def main() -> int:
         except OSError:
             pass
 
+    failed = 0
     os.write(master, b"gui\r")
     drain(2.5)
+
+    # Inspect a pixel inside the probe's 64x40 app surface before sending the key.
+    app_shot = os.path.join(tmp, "app-surface.ppm")
+    mcmd("screendump " + app_shot, 1.0)
+    try:
+        app_w, app_h, app_px = read_ppm(app_shot)
+        sample = pixel_at(app_px, app_w, 50, 50)
+        expected = (35, 170, 200)
+        app_ok = app_w > 50 and app_h > 50 and all(abs(a - b) <= 8 for a, b in zip(sample, expected))
+    except Exception:  # noqa: BLE001
+        sample = None
+        app_ok = False
+    print("%s  ZDM app pixels visible at (50,50): %s" % ("PASS" if app_ok else "FAIL", sample))
+    if not app_ok:
+        failed += 1
+
     # The probe keeps its surface focused until it receives this real key event.
     mcmd("sendkey a", 0.4)
     probe_marker = b"ZDS probe exit code: 0"
@@ -152,7 +174,6 @@ def main() -> int:
     shot1 = os.path.join(tmp, "s1.ppm")
     mcmd("screendump " + shot1, 1.0)
 
-    failed = 0
     try:
         w, h, px = read_ppm(shot1)
     except Exception as e:  # noqa: BLE001
