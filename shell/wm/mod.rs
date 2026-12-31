@@ -2440,9 +2440,9 @@ unsafe fn draw_now() {
 unsafe fn draw_dock_only() {
     crate::zdm::ZDM.damage(crate::compositor::Rect::new(
         0,
-        FB_H.saturating_sub(theme().dock_height),
+        FB_H.saturating_sub(theme().dock_height.saturating_add(theme().shadow_pad)),
         FB_W,
-        theme().dock_height,
+        theme().dock_height.saturating_add(theme().shadow_pad),
     ));
     DRAW_PENDING = true;
 }
