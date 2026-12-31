@@ -104,7 +104,7 @@ def main() -> int:
 
             opcode, payload = recv_request(connection, request_id)
             assert opcode == 6 and payload == struct.pack("<H", 8), "expected bounded EVENT_READ"
-            event = struct.pack("<BBHiiiII", 6, 0, 0, 1, 0, 0, 1, SURFACE_HANDLE)
+            event = struct.pack("<BBHiiiII", 7, 0, 30, 1, 0, 0, 1, SURFACE_HANDLE)  # KEY press: code 30 (A)
             send_response(connection, request_id, struct.pack("<H", 1) + event)
             request_id += 1
 
