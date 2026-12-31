@@ -113,7 +113,7 @@ def main() -> int:
         pass
 
     def mcmd(command, wait=0.5):
-        monitor.sendall(command.encode() + b"\\n")
+        monitor.sendall(command.encode() + b"\n")
         time.sleep(wait)
         try:
             monitor.recv(65536)
