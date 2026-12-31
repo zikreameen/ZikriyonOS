@@ -134,14 +134,19 @@ def main() -> int:
     # Exercise the ZDS-to-ZDM app surface lifecycle on the UEFI boot path too.
     os.write(master, b"gui\r")
     drain(4.0)
-    mcmd("sendkey a", 0.4)
     probe_marker = b"ZDS probe exit code: 0"
     probe_deadline = time.time() + 20
+    next_key = 0.0
     while time.time() < probe_deadline and probe_marker not in buf:
+        now = time.time()
+        if now >= next_key:
+            mcmd("sendkey a", 0.2)
+            next_key = time.time() + 1.0
         drain(0.2)
     probe_ok = probe_marker in buf
     print("%s  ZDS app surface lifecycle" % ("PASS" if probe_ok else "FAIL"))
     if not probe_ok:
+        print("UEFI diagnostic tail:", buf[-5000:].decode("utf-8", "replace").replace("\\r", ""))
         failed += 1
         proc.kill()
         monitor.close()
