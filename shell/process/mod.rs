@@ -56,6 +56,10 @@ impl ProcessRegistry {
     pub const fn len(&self) -> usize { self.len }
     pub const fn is_full(&self) -> bool { self.len == MAX_MANAGED_PROCESSES }
 
+    pub fn record_at(&self, index: usize) -> Option<ProcessRecord> {
+        self.entries.get(index).copied().filter(|entry| entry.is_valid())
+    }
+
     pub fn register(&mut self, pid: i32, app_id: u16) -> Result<ProcessRecord, ProcessError> {
         if pid <= 1 || app_id == 0 { return Err(ProcessError::InvalidExecutable); }
         if self.entries.iter().any(|entry| entry.is_valid() && entry.pid == pid) {
@@ -108,13 +112,19 @@ impl ProcessManager {
         argv: &'static [*const u8],
         envp: &'static [*const u8],
     ) -> Result<i32, ProcessError> {
-        if path.is_empty() || *path.last().unwrap_or(&1) != 0 {
+        if app_id == 0 || path.is_empty() || path.len() > 256
+            || *path.last().unwrap_or(&1) != 0 || path[..path.len() - 1].contains(&0)
+        {
             return Err(ProcessError::InvalidExecutable);
         }
-        if argv.is_empty() || !argv.last().unwrap_or(&core::ptr::null()).is_null() {
+        if argv.is_empty() || !argv.last().unwrap_or(&core::ptr::null()).is_null()
+            || argv[..argv.len().saturating_sub(1)].iter().any(|arg| arg.is_null())
+        {
             return Err(ProcessError::InvalidArgumentVector);
         }
-        if envp.is_empty() || !envp.last().unwrap_or(&core::ptr::null()).is_null() {
+        if envp.is_empty() || !envp.last().unwrap_or(&core::ptr::null()).is_null()
+            || envp[..envp.len().saturating_sub(1)].iter().any(|entry| entry.is_null())
+        {
             return Err(ProcessError::InvalidEnvironmentVector);
         }
         if self.registry.is_full() { return Err(ProcessError::Capacity); }
@@ -132,6 +142,8 @@ impl ProcessManager {
                 // Capacity was checked before fork and PIDs are unique. Defensive
                 // failure must not leave a child untracked.
                 let _ = sys::kill(child_pid as isize, 9);
+                let mut ignored_status = 0i32;
+                let _ = sys::wait4(child_pid as isize, &mut ignored_status, 0);
                 Err(error)
             }
         }
@@ -140,16 +152,24 @@ impl ProcessManager {
     /// Reap exited managed children without blocking. Stops when out is full.
     pub unsafe fn reap_exited(&mut self, out: &mut [ProcessExit]) -> usize {
         let mut count = 0usize;
-        while count < out.len() {
+        let mut index = 0usize;
+        while count < out.len() && index < MAX_MANAGED_PROCESSES {
+            let Some(record) = self.registry.record_at(index) else {
+                index += 1;
+                continue;
+            };
             let mut status = 0i32;
-            let pid = sys::wait4(-1, &mut status, WNOHANG);
-            if pid <= 0 { break; }
-            if let Some(record) = self.registry.remove(pid as i32) {
-                out[count] = ProcessExit {
-                    pid: record.pid, app_id: record.app_id,
-                    generation: record.generation, status,
-                };
-                count += 1;
+            let pid = sys::wait4(record.pid as isize, &mut status, WNOHANG);
+            if pid == record.pid as isize {
+                if let Some(removed) = self.registry.remove(record.pid) {
+                    out[count] = ProcessExit {
+                        pid: removed.pid, app_id: removed.app_id,
+                        generation: removed.generation, status,
+                    };
+                    count += 1;
+                }
+            } else {
+                index += 1;
             }
         }
         count
