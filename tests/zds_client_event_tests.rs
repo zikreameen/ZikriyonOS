@@ -189,3 +189,54 @@ fn event_queue_limits_noisy_clients_without_blocking_other_clients() {
         assert_ne!(event.kind, zds::ZdsEventKind::PointerMove);
     }
 }
+
+#[test]
+fn pointer_motion_coalescing_never_reorders_input_transitions() {
+    let mut queue = zds::ZdsEventQueue::new();
+    let motion = |x: i32, surface_id: u32| zds::ZdsEvent {
+        kind: zds::ZdsEventKind::PointerMove,
+        client_id: 7,
+        surface_id,
+        display_id: 0,
+        code: 0,
+        value: 0,
+        x,
+        y: x,
+        sequence: x as u32,
+    };
+    let button = zds::ZdsEvent {
+        kind: zds::ZdsEventKind::PointerButton,
+        client_id: 7,
+        surface_id: 10,
+        display_id: 0,
+        code: 1,
+        value: 1,
+        x: 2,
+        y: 2,
+        sequence: 2,
+    };
+    let other_client = zds::ZdsEvent {
+        client_id: 8,
+        surface_id: 20,
+        ..button
+    };
+
+    assert!(queue.push(motion(1, 10)));
+    assert!(queue.push(other_client));
+    assert!(queue.push(button));
+    assert!(queue.push(motion(3, 10)));
+    assert_eq!(queue.len(), 4);
+    assert_eq!(queue.coalesced(), 0);
+    assert_eq!(queue.pop().unwrap().x, 1);
+    assert_eq!(queue.pop().unwrap().client_id, 8);
+    assert_eq!(queue.pop().unwrap().kind, zds::ZdsEventKind::PointerButton);
+    assert_eq!(queue.pop().unwrap().x, 3);
+
+    assert!(queue.push(motion(4, 10)));
+    assert!(queue.push(other_client));
+    assert!(queue.push(motion(5, 10)));
+    assert_eq!(queue.len(), 2);
+    assert_eq!(queue.coalesced(), 1);
+    assert_eq!(queue.pop().unwrap().x, 5);
+    assert_eq!(queue.pop().unwrap().client_id, 8);
+}
