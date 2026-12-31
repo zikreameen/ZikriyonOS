@@ -169,13 +169,19 @@ def main() -> int:
         failed += 1
 
     # The probe keeps its surface focused until it receives this real key event.
-    mcmd("sendkey a", 0.4)
+    # Repeat injection while it starts: UEFI and BIOS framebuffer startup times differ.
     probe_marker = b"ZDS probe exit code: 0"
-    probe_deadline = time.time() + 15
+    probe_deadline = time.time() + 20
+    next_key = 0.0
     while time.time() < probe_deadline and probe_marker not in buf:
+        now = time.time()
+        if now >= next_key:
+            mcmd("sendkey a", 0.2)
+            next_key = time.time() + 1.0
         drain(0.2)
     if probe_marker not in buf:
         print("gui_smoke: FAIL — ZDS app surface lifecycle probe did not exit successfully")
+        print("GUI diagnostic tail:", buf[-5000:].decode("utf-8", "replace").replace("\\r", ""))
         proc.kill()
         return 1
     print("PASS  ZDS app surface create/pixels/focus/events/destroy lifecycle")
