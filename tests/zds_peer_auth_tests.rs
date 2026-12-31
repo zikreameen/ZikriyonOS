@@ -10,12 +10,14 @@ mod zds {
     pub const MAX_ZDS_SURFACES: usize = crate::MAX_ZDS_SURFACES;
 }
 mod sys {
-    use core::ffi::c_int;
+    use core::ffi::{c_int, c_void};
     extern "C" {
         #[link_name = "read"]
-        fn host_read(fd: c_int, buffer: *mut u8, count: usize) -> isize;
+        fn host_read(fd: c_int, buffer: *mut c_void, count: usize) -> isize;
         #[link_name = "write"]
-        fn host_write(fd: c_int, buffer: *const u8, count: usize) -> isize;
+        fn host_write(fd: c_int, buffer: *const c_void, count: usize) -> isize;
+        #[link_name = "__errno_location"]
+        fn host_errno_location() -> *mut c_int;
         #[link_name = "close"]
         fn host_close(fd: c_int) -> c_int;
         #[link_name = "socketpair"]
@@ -39,10 +41,12 @@ mod sys {
     pub unsafe fn close(fd: isize) -> isize { host_close(fd as c_int) as isize }
     pub unsafe fn accept4(_: isize, _: *mut u8, _: *mut u32, _: i32) -> isize { -11 }
     pub unsafe fn write(fd: isize, buffer: *const u8, count: usize) -> isize {
-        host_write(fd as c_int, buffer, count)
+        let result = host_write(fd as c_int, buffer.cast::<c_void>(), count);
+        if result == -1 { -(*host_errno_location() as isize) } else { result }
     }
     pub unsafe fn read(fd: isize, buffer: *mut u8, count: usize) -> isize {
-        host_read(fd as c_int, buffer, count)
+        let result = host_read(fd as c_int, buffer.cast::<c_void>(), count);
+        if result == -1 { -(*host_errno_location() as isize) } else { result }
     }
 }
 #[path = "../shell/process/mod.rs"]
