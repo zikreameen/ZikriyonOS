@@ -354,7 +354,13 @@ impl ZdsServer {
             generation,
         };
         if active && visible {
-            self.set_focus(surface_id);
+            let _ = self.set_focus(surface_id);
+        } else if self.focused_surface == surface_id {
+            self.focused_surface = 0;
+            for surface in self.surfaces.iter_mut() {
+                surface.active = false;
+            }
+            let _ = self.emit(ZdsEventKind::FocusChanged, client_id, surface_id, 0, 0, 0, 0, 0);
         }
         let kind = if !previous.is_valid() {
             ZdsEventKind::SurfaceRegistered
