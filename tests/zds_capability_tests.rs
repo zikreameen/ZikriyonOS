@@ -25,7 +25,7 @@ fn grant_binds_surface_to_authenticated_process_generation() {
 #[test]
 fn another_client_cannot_update_or_destroy_a_surface() {
     let mut caps = registry();
-    let grant = caps.grant(10, 7, 44, 1001, 16, 1, CAP_SURFACE_UPDATE | CAP_SURFACE_DESTROY).unwrap();
+    let grant = caps.grant(10, 7, 44, 1001, 9, 1, CAP_SURFACE_UPDATE | CAP_SURFACE_DESTROY).unwrap();
     assert_eq!(
         caps.authorize(11, 7, 44, 1001, grant.generation, ZdsOperation::Update),
         Err(ZdsCapabilityError::NotOwner)
@@ -114,6 +114,7 @@ fn disconnect_take_returns_only_matching_generation_for_runtime_cleanup() {
 
     assert_eq!(count, 2);
     assert_eq!(retired[0].surface_id, 1001);
+    assert_eq!(retired[0].slot_generation, 1);
     assert_eq!(retired[1].surface_id, 1002);
     assert!(caps.lookup(1001).is_none());
     assert!(caps.lookup(1002).is_none());
