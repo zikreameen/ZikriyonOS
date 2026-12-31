@@ -177,6 +177,21 @@ impl ZdmManager {
         self.surfaces.get(slot)
     }
 
+    pub fn mark_dirty(&mut self, slot: usize) {
+        if let Some(surface) = self.surfaces.get_mut(slot) {
+            if surface.visible {
+                surface.dirty = true;
+                self.damage.add(surface.bounds, self.screen_width, self.screen_height);
+            }
+        }
+    }
+
+    pub fn mark_rendered(&mut self, slot: usize) {
+        if let Some(surface) = self.surfaces.get_mut(slot) {
+            surface.dirty = false;
+        }
+    }
+
     pub fn damage(&mut self, rect: Rect) {
         self.damage.add(rect, self.screen_width, self.screen_height);
     }
