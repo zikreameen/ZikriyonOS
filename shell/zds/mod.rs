@@ -543,15 +543,34 @@ impl ZdsServer {
     /// of all other visible surfaces. Fixed-capacity sorting avoids allocation.
     pub fn raise_surface(&mut self, surface_id: u32) -> bool {
         let mut target = MAX_ZDS_SURFACES;
-        let mut count = 0usize;
-        let mut order = [0usize; MAX_ZDS_SURFACES];
+        let mut start = 0usize;
+        let mut end = MAX_ZDS_WM_SURFACES;
         let mut slot = 0usize;
         while slot < MAX_ZDS_SURFACES {
             let surface = self.surfaces[slot];
-            if surface.is_valid() && surface.visible {
-                if surface.surface_id == surface_id {
-                    target = slot;
+            if surface.is_valid() && surface.surface_id == surface_id && surface.visible {
+                target = slot;
+                if slot >= MAX_ZDS_WM_SURFACES {
+                    start = MAX_ZDS_WM_SURFACES;
+                    end = MAX_ZDS_SURFACES;
                 }
+                break;
+            }
+            slot += 1;
+        }
+        if target == MAX_ZDS_SURFACES {
+            return false;
+        }
+
+        // WM and app surfaces intentionally remain separate compositor layers.
+        // Raising within one layer must never let an app-selected z-index cover
+        // the dock/overlays or make legacy WM hit-testing disagree with painting.
+        let mut order = [0usize; MAX_ZDS_SURFACES];
+        let mut count = 0usize;
+        slot = start;
+        while slot < end {
+            let surface = self.surfaces[slot];
+            if surface.is_valid() && surface.visible {
                 let mut insert_at = count;
                 while insert_at > 0 {
                     let previous_slot = order[insert_at - 1];
@@ -569,15 +588,12 @@ impl ZdsServer {
             }
             slot += 1;
         }
-        if target == MAX_ZDS_SURFACES {
-            return false;
-        }
         let mut index = 0usize;
         while index < count {
-            self.surfaces[order[index]].z_index = index as u8;
+            self.surfaces[order[index]].z_index = (start + index) as u8;
             index += 1;
         }
-        self.surfaces[target].z_index = count as u8;
+        self.surfaces[target].z_index = (start + count) as u8;
         true
     }
 
