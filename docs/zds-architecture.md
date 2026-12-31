@@ -26,7 +26,7 @@ ZDM remains the owner of per-window pixel buffers, window composition, z-order r
 
 ## Deliberate limitations
 
-The event queue, input routing, and per-client drain API are implemented. The current WM remains the input-device reader and event producer. Independent application processes still do not have a syscall/IPC endpoint to invoke the drain API; this is the remaining process-isolation gap. A later IPC transport must preserve the fixed-capacity protocol and must not move composition or framebuffer access into ZDS.
+The event queue, input routing, and per-client drain API are implemented. The current WM remains the input-device reader and event producer. Independent application processes still do not have a syscall/IPC endpoint to invoke the drain API; this is the remaining process-isolation gap. The authenticated process IPC prerequisites, wire contract, ownership rules, and implementation gates are specified in [zds-ipc-contract.md](zds-ipc-contract.md). A later IPC transport must preserve the fixed-capacity protocol and must not move composition or framebuffer access into ZDS.
 
 Only one display is currently registered by the WM. The second display slot is reserved for future multi-display work; no hotplug or multi-monitor behavior is claimed.
 
