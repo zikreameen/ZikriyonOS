@@ -1,0 +1,493 @@
+//! Zikriyon Display Server (ZDS).
+//!
+//! ZDS coordinates display topology, logical client/surface registration, focus,
+//! and delivery of display/input events. It does not own pixel buffers or paint
+//! pixels; those responsibilities stay with ZDM and the compositor backend.
+
+use crate::compositor::Rect;
+
+pub const MAX_ZDS_DISPLAYS: usize = 2;
+pub const MAX_ZDS_SURFACES: usize = 7;
+pub const MAX_ZDS_EVENTS: usize = 32;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ZdsPixelFormat {
+    Bgra32 = 0,
+    Bgr24 = 1,
+    Rgb565 = 2,
+}
+
+impl ZdsPixelFormat {
+    pub const fn bits_per_pixel(self) -> u32 {
+        match self {
+            Self::Bgra32 => 32,
+            Self::Bgr24 => 24,
+            Self::Rgb565 => 16,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ZdsDisplay {
+    pub id: u8,
+    pub width: u32,
+    pub height: u32,
+    pub stride: u32,
+    pub bits_per_pixel: u32,
+    pub format: ZdsPixelFormat,
+    pub connected: bool,
+    pub primary: bool,
+    pub generation: u32,
+}
+
+impl ZdsDisplay {
+    pub const EMPTY: Self = Self {
+        id: 0,
+        width: 0,
+        height: 0,
+        stride: 0,
+        bits_per_pixel: 0,
+        format: ZdsPixelFormat::Bgra32,
+        connected: false,
+        primary: false,
+        generation: 0,
+    };
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ZdsSurface {
+    pub client_id: u32,
+    pub surface_id: u32,
+    pub wm_slot: u8,
+    pub bounds: Rect,
+    pub z_index: u8,
+    pub format: ZdsPixelFormat,
+    pub visible: bool,
+    pub active: bool,
+    pub generation: u32,
+}
+
+impl ZdsSurface {
+    pub const EMPTY: Self = Self {
+        client_id: 0,
+        surface_id: 0,
+        wm_slot: 0,
+        bounds: Rect::EMPTY,
+        z_index: 0,
+        format: ZdsPixelFormat::Bgra32,
+        visible: false,
+        active: false,
+        generation: 0,
+    };
+
+    pub const fn is_valid(&self) -> bool {
+        self.surface_id != 0 && self.client_id != 0
+    }
+
+    pub fn contains(&self, x: u32, y: u32) -> bool {
+        self.visible
+            && x >= self.bounds.x
+            && y >= self.bounds.y
+            && x < self.bounds.x.saturating_add(self.bounds.width)
+            && y < self.bounds.y.saturating_add(self.bounds.height)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ZdsEventKind {
+    DisplayConnected = 0,
+    DisplayDisconnected = 1,
+    DisplayChanged = 2,
+    SurfaceRegistered = 3,
+    SurfaceUnregistered = 4,
+    SurfaceChanged = 5,
+    FocusChanged = 6,
+    Key = 7,
+    PointerMove = 8,
+    PointerButton = 9,
+}
+
+#[derive(Clone, Copy)]
+pub struct ZdsEvent {
+    pub kind: ZdsEventKind,
+    pub client_id: u32,
+    pub surface_id: u32,
+    pub display_id: u8,
+    pub code: u16,
+    pub value: i32,
+    pub x: i32,
+    pub y: i32,
+    pub sequence: u32,
+}
+
+impl ZdsEvent {
+    pub const EMPTY: Self = Self {
+        kind: ZdsEventKind::DisplayChanged,
+        client_id: 0,
+        surface_id: 0,
+        display_id: 0,
+        code: 0,
+        value: 0,
+        x: 0,
+        y: 0,
+        sequence: 0,
+    };
+}
+
+pub struct ZdsEventQueue {
+    entries: [ZdsEvent; MAX_ZDS_EVENTS],
+    head: usize,
+    len: usize,
+    dropped: u32,
+}
+
+impl ZdsEventQueue {
+    pub const fn new() -> Self {
+        Self {
+            entries: [ZdsEvent::EMPTY; MAX_ZDS_EVENTS],
+            head: 0,
+            len: 0,
+            dropped: 0,
+        }
+    }
+
+    pub fn push(&mut self, event: ZdsEvent) -> bool {
+        if self.len == MAX_ZDS_EVENTS {
+            self.dropped = self.dropped.saturating_add(1);
+            return false;
+        }
+        let tail = (self.head + self.len) % MAX_ZDS_EVENTS;
+        self.entries[tail] = event;
+        self.len += 1;
+        true
+    }
+
+    pub fn pop(&mut self) -> Option<ZdsEvent> {
+        if self.len == 0 {
+            return None;
+        }
+        let event = self.entries[self.head];
+        self.head = (self.head + 1) % MAX_ZDS_EVENTS;
+        self.len -= 1;
+        Some(event)
+    }
+
+    pub const fn len(&self) -> usize {
+        self.len
+    }
+
+    pub const fn dropped(&self) -> u32 {
+        self.dropped
+    }
+}
+
+pub struct ZdsServer {
+    displays: [ZdsDisplay; MAX_ZDS_DISPLAYS],
+    surfaces: [ZdsSurface; MAX_ZDS_SURFACES],
+    events: ZdsEventQueue,
+    focused_surface: u32,
+    generation: u32,
+    sequence: u32,
+}
+
+impl ZdsServer {
+    pub const fn new() -> Self {
+        Self {
+            displays: [ZdsDisplay::EMPTY; MAX_ZDS_DISPLAYS],
+            surfaces: [ZdsSurface::EMPTY; MAX_ZDS_SURFACES],
+            events: ZdsEventQueue::new(),
+            focused_surface: 0,
+            generation: 1,
+            sequence: 0,
+        }
+    }
+
+    fn next_generation(&mut self) -> u32 {
+        self.generation = self.generation.wrapping_add(1).max(1);
+        self.generation
+    }
+
+    fn emit(
+        &mut self,
+        kind: ZdsEventKind,
+        client_id: u32,
+        surface_id: u32,
+        display_id: u8,
+        code: u16,
+        value: i32,
+        x: i32,
+        y: i32,
+    ) -> bool {
+        self.sequence = self.sequence.wrapping_add(1);
+        self.events.push(ZdsEvent {
+            kind,
+            client_id,
+            surface_id,
+            display_id,
+            code,
+            value,
+            x,
+            y,
+            sequence: self.sequence,
+        })
+    }
+
+    pub fn sync_display(
+        &mut self,
+        id: u8,
+        width: u32,
+        height: u32,
+        stride: u32,
+        bits_per_pixel: u32,
+        format: ZdsPixelFormat,
+        primary: bool,
+    ) -> bool {
+        if id as usize >= MAX_ZDS_DISPLAYS
+            || width == 0
+            || height == 0
+            || bits_per_pixel != format.bits_per_pixel()
+            || stride < width.saturating_mul(bits_per_pixel / 8)
+        {
+            return false;
+        }
+        let slot = id as usize;
+        let previous = self.displays[slot];
+        let changed = !previous.connected
+            || previous.width != width
+            || previous.height != height
+            || previous.stride != stride
+            || previous.bits_per_pixel != bits_per_pixel
+            || previous.format != format
+            || previous.primary != primary;
+        if !changed {
+            return true;
+        }
+
+        if primary {
+            for display in self.displays.iter_mut() {
+                if display.connected {
+                    display.primary = false;
+                }
+            }
+        }
+        let generation = self.next_generation();
+        self.displays[slot] = ZdsDisplay {
+            id,
+            width,
+            height,
+            stride,
+            bits_per_pixel,
+            format,
+            connected: true,
+            primary,
+            generation,
+        };
+        let kind = if previous.connected {
+            ZdsEventKind::DisplayChanged
+        } else {
+            ZdsEventKind::DisplayConnected
+        };
+        self.emit(kind, 0, 0, id, 0, 0, width as i32, height as i32)
+    }
+
+    pub fn disconnect_display(&mut self, id: u8) -> bool {
+        if id as usize >= MAX_ZDS_DISPLAYS || !self.displays[id as usize].connected {
+            return false;
+        }
+        self.displays[id as usize] = ZdsDisplay::EMPTY;
+        self.emit(ZdsEventKind::DisplayDisconnected, 0, 0, id, 0, 0, 0, 0)
+    }
+
+    pub fn sync_surface(
+        &mut self,
+        client_id: u32,
+        surface_id: u32,
+        wm_slot: usize,
+        bounds: Rect,
+        z_index: usize,
+        format: ZdsPixelFormat,
+        visible: bool,
+        active: bool,
+    ) -> bool {
+        if client_id == 0
+            || surface_id == 0
+            || wm_slot >= MAX_ZDS_SURFACES
+            || (visible && bounds.is_empty())
+        {
+            return false;
+        }
+
+        let slot = wm_slot;
+        let previous = self.surfaces[slot];
+        if previous.is_valid() && previous.surface_id != surface_id {
+            return false;
+        }
+        for (index, surface) in self.surfaces.iter().enumerate() {
+            if index != slot && surface.is_valid() && surface.surface_id == surface_id {
+                return false;
+            }
+        }
+
+        let changed = !previous.is_valid()
+            || previous.client_id != client_id
+            || previous.bounds != bounds
+            || previous.z_index != z_index as u8
+            || previous.format != format
+            || previous.visible != visible
+            || previous.active != active;
+        if !changed {
+            return true;
+        }
+
+        let generation = self.next_generation();
+        self.surfaces[slot] = ZdsSurface {
+            client_id,
+            surface_id,
+            wm_slot: slot as u8,
+            bounds,
+            z_index: z_index.min(u8::MAX as usize) as u8,
+            format,
+            visible,
+            active,
+            generation,
+        };
+        if active && visible {
+            self.set_focus(surface_id);
+        }
+        let kind = if !previous.is_valid() {
+            ZdsEventKind::SurfaceRegistered
+        } else {
+            ZdsEventKind::SurfaceChanged
+        };
+        self.emit(kind, client_id, surface_id, 0, 0, visible as i32, bounds.x as i32, bounds.y as i32)
+    }
+
+    pub fn unregister_surface(&mut self, surface_id: u32) -> bool {
+        if surface_id == 0 {
+            return false;
+        }
+        let mut slot = 0usize;
+        while slot < MAX_ZDS_SURFACES {
+            let surface = self.surfaces[slot];
+            if surface.is_valid() && surface.surface_id == surface_id {
+                self.surfaces[slot] = ZdsSurface::EMPTY;
+                if self.focused_surface == surface_id {
+                    self.focused_surface = 0;
+                }
+                return self.emit(
+                    ZdsEventKind::SurfaceUnregistered,
+                    surface.client_id,
+                    surface_id,
+                    0,
+                    0,
+                    0,
+                    surface.bounds.x as i32,
+                    surface.bounds.y as i32,
+                );
+            }
+            slot += 1;
+        }
+        false
+    }
+
+    pub fn set_focus(&mut self, surface_id: u32) -> bool {
+        let mut found = false;
+        let mut client_id = 0u32;
+        for surface in self.surfaces.iter_mut() {
+            if surface.is_valid() && surface.surface_id == surface_id && surface.visible {
+                surface.active = true;
+                client_id = surface.client_id;
+                found = true;
+            } else {
+                surface.active = false;
+            }
+        }
+        if !found {
+            return false;
+        }
+        if self.focused_surface == surface_id {
+            return true;
+        }
+        self.focused_surface = surface_id;
+        self.emit(ZdsEventKind::FocusChanged, client_id, surface_id, 0, 0, 1, 0, 0)
+    }
+
+    pub fn route_key(&mut self, code: u16, pressed: bool) -> bool {
+        if self.focused_surface == 0 {
+            return false;
+        }
+        let mut i = 0usize;
+        while i < MAX_ZDS_SURFACES {
+            let surface = self.surfaces[i];
+            if surface.is_valid() && surface.surface_id == self.focused_surface && surface.visible {
+                return self.emit(
+                    ZdsEventKind::Key,
+                    surface.client_id,
+                    surface.surface_id,
+                    0,
+                    code,
+                    pressed as i32,
+                    0,
+                    0,
+                );
+            }
+            i += 1;
+        }
+        false
+    }
+
+    pub fn route_pointer(&mut self, x: u32, y: u32, button: u16, pressed: bool) -> bool {
+        let mut target: Option<ZdsSurface> = None;
+        for surface in self.surfaces.iter() {
+            if surface.contains(x, y)
+                && target.map(|current| surface.z_index > current.z_index).unwrap_or(true)
+            {
+                target = Some(*surface);
+            }
+        }
+        let Some(surface) = target else {
+            return false;
+        };
+        if pressed {
+            let _ = self.set_focus(surface.surface_id);
+        }
+        self.emit(
+            if button == 0 { ZdsEventKind::PointerMove } else { ZdsEventKind::PointerButton },
+            surface.client_id,
+            surface.surface_id,
+            0,
+            button,
+            pressed as i32,
+            x as i32,
+            y as i32,
+        )
+    }
+
+    pub fn pop_event(&mut self) -> Option<ZdsEvent> {
+        self.events.pop()
+    }
+
+    pub const fn pending_events(&self) -> usize {
+        self.events.len()
+    }
+
+    pub const fn dropped_events(&self) -> u32 {
+        self.events.dropped()
+    }
+
+    pub const fn focused_surface(&self) -> u32 {
+        self.focused_surface
+    }
+
+    pub fn display(&self, id: usize) -> Option<&ZdsDisplay> {
+        self.displays.get(id).filter(|display| display.connected)
+    }
+
+    pub fn surface(&self, slot: usize) -> Option<&ZdsSurface> {
+        self.surfaces.get(slot).filter(|surface| surface.is_valid())
+    }
+}
+
+pub static mut ZDS: ZdsServer = ZdsServer::new();
