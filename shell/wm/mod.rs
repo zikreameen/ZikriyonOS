@@ -2657,6 +2657,38 @@ fn touch_open() -> isize {
     -1
 }
 
+/// Retire an evdev source after EOF or a terminal device error. EAGAIN is
+/// deliberately excluded because nonblocking reads use it to end a drain cycle.
+unsafe fn retire_evdev_source(device_id: u8) {
+    let (kind, fd) = match device_id {
+        0 => (crate::zds::ZdsInputDeviceKind::Keyboard, &mut KFD),
+        1 => (crate::zds::ZdsInputDeviceKind::Pointer, &mut MFD),
+        2 => (crate::zds::ZdsInputDeviceKind::Touch, &mut TFD),
+        _ => return,
+    };
+    if *fd >= 0 {
+        close(*fd);
+        *fd = -1;
+    }
+    let _ = crate::zds::ZDS.sync_input_device(device_id, kind, false);
+    let generation = crate::zds::ZDS.input_device(device_id)
+        .map(|device| device.generation).unwrap_or(0);
+    match device_id {
+        0 => KGEN = generation,
+        1 => MGEN = generation,
+        2 => TGEN = generation,
+        _ => {}
+    }
+    if device_id == 1 || device_id == 2 {
+        CURSOR_DIRTY = true;
+    }
+    draw_all();
+}
+
+fn evdev_read_is_terminal(n: isize) -> bool {
+    n == 0 || n == -5 || n == -9 || n == -19
+}
+
 // ---------- v5.4.0: ZikDM — the ZikriyonOS login screen ----------
 
 /// ZikDM login screen: user name + password, checked against /etc/passwd.
@@ -2961,6 +2993,9 @@ pub fn gui_run() {
                 loop {
                     let n = read(KFD, ev.as_mut_ptr(), 24);
                     if n < 24 {
+                        if evdev_read_is_terminal(n) {
+                            retire_evdev_source(0);
+                        }
                         break;
                     }
                     let etype = u16::from_le_bytes([ev[16], ev[17]]);
@@ -3467,6 +3502,9 @@ pub fn gui_run() {
                     let pointer_generation = if m_ready { MGEN } else { TGEN };
                     let n = read(src, ev.as_mut_ptr(), 24);
                     if n < 24 {
+                        if evdev_read_is_terminal(n) {
+                            retire_evdev_source(pointer_device_id);
+                        }
                         break;
                     }
                     let mut etype = u16::from_le_bytes([ev[16], ev[17]]);
