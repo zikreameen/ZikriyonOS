@@ -510,6 +510,31 @@ impl ZdsServer {
         self.input_devices.get(id).filter(|device| device.connected)
     }
 
+    /// Route input only when it comes from the currently registered device
+    /// generation. A stale reader cannot inject events after hot-unplug/replug.
+    pub fn route_key_from_device(
+        &mut self, id: u8, generation: u32, code: u16, pressed: bool,
+    ) -> bool {
+        let valid = self.input_devices.get(id as usize).map(|device| {
+            device.connected
+                && device.kind == ZdsInputDeviceKind::Keyboard
+                && device.generation == generation
+        }).unwrap_or(false);
+        valid && self.route_key(code, pressed)
+    }
+
+    pub fn route_pointer_from_device(
+        &mut self, id: u8, generation: u32, x: u32, y: u32, button: u16, pressed: bool,
+    ) -> bool {
+        let valid = self.input_devices.get(id as usize).map(|device| {
+            device.connected
+                && (device.kind == ZdsInputDeviceKind::Pointer
+                    || device.kind == ZdsInputDeviceKind::Touch)
+                && device.generation == generation
+        }).unwrap_or(false);
+        valid && self.route_pointer(x, y, button, pressed)
+    }
+
     /// Send current display and input-device state to a newly authenticated
     /// app client after its first surface capability is granted.
     pub fn emit_initial_state_to_client(&mut self, client_id: u32) -> usize {
