@@ -10,6 +10,14 @@ use crate::sys::{mmap, munmap};
 
 pub const MAX_ZDM_SURFACES: usize = 7;
 pub const SURFACE_BYTES_PER_PIXEL: usize = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZdmPixelWriteError {
+    InvalidSlot,
+    SurfaceUnavailable,
+    EmptyWrite,
+    OutOfBounds,
+}
 const MAP_PRIVATE_ANONYMOUS: usize = 0x22;
 const PROT_READ_WRITE: usize = 0x3;
 
@@ -228,6 +236,42 @@ impl ZdmManager {
 
     pub const fn frame_stats(&self) -> ZdmFrameStats {
         self.frame_stats
+    }
+
+    /// Copy a bounded pixel span into ZDM-owned storage. IPC callers pass bytes,
+    /// never a pointer into another process. The write marks the owning window dirty.
+    pub fn write_pixels(
+        &mut self,
+        slot: usize,
+        offset: usize,
+        pixels: &[u8],
+    ) -> Result<(), ZdmPixelWriteError> {
+        if slot >= MAX_ZDM_SURFACES {
+            return Err(ZdmPixelWriteError::InvalidSlot);
+        }
+        if pixels.is_empty() {
+            return Err(ZdmPixelWriteError::EmptyWrite);
+        }
+        let surface = &mut self.surfaces[slot];
+        if !surface.is_allocated() || !surface.visible {
+            return Err(ZdmPixelWriteError::SurfaceUnavailable);
+        }
+        let Some(end) = offset.checked_add(pixels.len()) else {
+            return Err(ZdmPixelWriteError::OutOfBounds);
+        };
+        if end > surface.buffer_len {
+            return Err(ZdmPixelWriteError::OutOfBounds);
+        }
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                pixels.as_ptr(),
+                surface.buffer.add(offset),
+                pixels.len(),
+            );
+        }
+        surface.dirty = true;
+        self.damage.add(surface.bounds, self.screen_width, self.screen_height);
+        Ok(())
     }
 
     pub fn mark_dirty(&mut self, slot: usize) {
