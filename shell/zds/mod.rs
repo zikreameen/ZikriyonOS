@@ -436,19 +436,28 @@ impl ZdsServer {
         }
         let slot = id as usize;
         let previous = self.displays[slot];
+        // A connected topology must always have one primary output. Preserve
+        // the current primary on ordinary metadata updates; otherwise promote
+        // the first connected output unless the caller explicitly selects one.
+        let has_other_primary = self.displays.iter().enumerate().any(|(index, display)| {
+            index != slot && display.connected && display.primary
+        });
+        let effective_primary = primary
+            || (previous.connected && previous.primary)
+            || !has_other_primary;
         let changed = !previous.connected
             || previous.width != width
             || previous.height != height
             || previous.stride != stride
             || previous.bits_per_pixel != bits_per_pixel
             || previous.format != format
-            || previous.primary != primary;
+            || previous.primary != effective_primary;
         if !changed {
             return true;
         }
 
         let mut demoted_primary = None;
-        if primary {
+        if effective_primary {
             for display in self.displays.iter_mut() {
                 if display.connected && display.primary && display.id != id {
                     demoted_primary = Some(*display);
@@ -465,7 +474,7 @@ impl ZdsServer {
             bits_per_pixel,
             format,
             connected: true,
-            primary,
+            primary: effective_primary,
             generation,
         };
         let kind = if previous.connected {
@@ -481,7 +490,7 @@ impl ZdsServer {
             );
         }
         delivered &= self.broadcast_to_app_clients(
-            kind, 0, id, 0, primary as i32, width as i32, height as i32,
+            kind, 0, id, 0, effective_primary as i32, width as i32, height as i32,
         );
         delivered
     }
