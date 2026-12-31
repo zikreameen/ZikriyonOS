@@ -2866,11 +2866,17 @@ pub fn gui_run() {
         draw_all();
         let mut ev = [0u8; 24];
         loop {
-            crate::zds::ipc::SERVER.poll(crate::PROCESS_MANAGER.registry());
             let mut exited = [crate::process::ProcessExit {
                 pid: 0, app_id: 0, generation: 0, status: 0,
             }; crate::process::MAX_MANAGED_PROCESSES];
-            let _ = crate::PROCESS_MANAGER.reap_exited(&mut exited);
+            let exited_count = crate::PROCESS_MANAGER.reap_exited(&mut exited);
+            let mut exited_index = 0usize;
+            while exited_index < exited_count {
+                let process = exited[exited_index];
+                crate::zds::ipc::SERVER.process_exited(process.pid, process.generation);
+                exited_index += 1;
+            }
+            crate::zds::ipc::SERVER.poll(crate::PROCESS_MANAGER.registry());
             let dock_tick = mono_ms();
             if dock_tick.saturating_sub(LAST_DOCK_TICK_MS) >= 1000 {
                 LAST_DOCK_TICK_MS = dock_tick;
