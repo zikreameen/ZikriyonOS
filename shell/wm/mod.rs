@@ -3571,9 +3571,13 @@ pub fn gui_run() {
                         }
                         break;
                     }
-                    let mut etype = u16::from_le_bytes([ev[16], ev[17]]);
-                    let mut code = u16::from_le_bytes([ev[18], ev[19]]);
-                    let mut value = i32::from_le_bytes([ev[20], ev[21], ev[22], ev[23]]);
+                    let event = match crate::input::EvdevEvent64::decode(&ev) {
+                        Some(event) => event,
+                        None => continue,
+                    };
+                    let mut etype = event.event_type;
+                    let mut code = event.code;
+                    let value = event.value;
                     // touchscreen: absolute X/Y -> screen coords; BTN_TOUCH -> BTN_LEFT
                     if t_ready && etype == 3 {
                         if code == 0 {
