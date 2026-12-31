@@ -313,7 +313,15 @@ fn zdm_app_surface_requires_lease_allocates_buffer_and_tracks_damage() {
     assert!(manager.damage_len() > 0);
 
     manager.finish_legacy_full_redraw();
-    manager.write_pixels(lease.slot as usize, 0, &[0x10, 0x20, 0x30, 0xFF]).unwrap();
+    manager.write_app_pixels(lease, 0, &[0x10, 0x20, 0x30, 0xFF]).unwrap();
+    assert_eq!(
+        manager.write_app_pixels(
+            zdm::ZdmAppSlotLease { client_id: 99, ..lease },
+            0,
+            &[1, 2, 3, 4],
+        ),
+        Err(zdm::ZdmPixelWriteError::SurfaceUnavailable),
+    );
     let pixels = manager.get(lease.slot as usize).unwrap();
     assert!(pixels.dirty);
     assert_eq!(unsafe { core::slice::from_raw_parts(pixels.buffer, 4) }, &[0x10, 0x20, 0x30, 0xFF]);
