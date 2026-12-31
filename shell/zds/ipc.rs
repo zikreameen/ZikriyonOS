@@ -423,8 +423,11 @@ impl ZdsIpcServer {
         match error {
             ZdsSurfaceBridgeError::NotOwner | ZdsSurfaceBridgeError::PermissionDenied => STATUS_DENIED,
             ZdsSurfaceBridgeError::InvalidIdentity | ZdsSurfaceBridgeError::InvalidGeometry
-            | ZdsSurfaceBridgeError::PixelWrite(_) => STATUS_INVALID,
-            ZdsSurfaceBridgeError::NoSlots | ZdsSurfaceBridgeError::NoSurfaceIds
+            | ZdsSurfaceBridgeError::PixelWrite(crate::zdm::ZdmPixelWriteError::InvalidSlot)
+            | ZdsSurfaceBridgeError::PixelWrite(crate::zdm::ZdmPixelWriteError::EmptyWrite)
+            | ZdsSurfaceBridgeError::PixelWrite(crate::zdm::ZdmPixelWriteError::OutOfBounds) => STATUS_INVALID,
+            ZdsSurfaceBridgeError::PixelWrite(crate::zdm::ZdmPixelWriteError::SurfaceUnavailable)
+            | ZdsSurfaceBridgeError::NoSlots | ZdsSurfaceBridgeError::NoSurfaceIds
             | ZdsSurfaceBridgeError::ZdmUnavailable | ZdsSurfaceBridgeError::ZdsUnavailable => STATUS_NO_RESOURCES,
         }
     }
