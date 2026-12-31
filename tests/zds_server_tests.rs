@@ -100,10 +100,18 @@ fn duplicate_surface_ids_and_invalid_slots_are_rejected() {
 #[test]
 fn event_queue_overflow_is_bounded_and_counted() {
     let mut queue = ZdsEventQueue::new();
-    for _ in 0..zds::MAX_ZDS_EVENTS {
-        assert!(queue.push(zds::ZdsEvent::EMPTY));
+    for index in 0..zds::MAX_ZDS_EVENTS {
+        let mut event = zds::ZdsEvent::EMPTY;
+        event.kind = ZdsEventKind::Key;
+        event.client_id = index as u32 + 1;
+        event.surface_id = index as u32 + 101;
+        assert!(queue.push(event));
     }
-    assert!(!queue.push(zds::ZdsEvent::EMPTY));
+    let mut overflow = zds::ZdsEvent::EMPTY;
+    overflow.kind = ZdsEventKind::Key;
+    overflow.client_id = 999;
+    overflow.surface_id = 9999;
+    assert!(!queue.push(overflow));
     assert_eq!(queue.len(), zds::MAX_ZDS_EVENTS);
     assert_eq!(queue.dropped(), 1);
     assert!(queue.pop().is_some());
@@ -172,8 +180,8 @@ fn critical_events_evict_stale_pointer_motion_before_overflow() {
     for i in 1..zds::MAX_ZDS_EVENTS {
         let mut key = zds::ZdsEvent::EMPTY;
         key.kind = ZdsEventKind::Key;
-        key.client_id = 5;
-        key.surface_id = 55;
+        key.client_id = i as u32 + 100;
+        key.surface_id = i as u32 + 200;
         key.code = i as u16;
         assert!(queue.push(key));
     }
