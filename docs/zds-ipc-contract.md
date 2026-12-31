@@ -100,7 +100,13 @@ Release requires the exact lease; stale or cross-client leases cannot retire a
 new owner's slot. Retiring a lease zeroes any existing ZDM pixel buffer and
 hides the surface before the slot becomes reusable.
 
-This is an allocation and lifecycle foundation only. The legacy compositor
-still renders the seven WM slots; app-slot rendering, the expanded ZDS surface
-registry, capability-to-lease integration, and live IPC surface dispatch are
-not yet enabled. The IPC endpoint remains HELLO-only.
+The compositor now also replays visible, allocated app slots after the seven
+legacy WM windows and before desktop overlays/dock. App slots are ordered by
+their server-assigned z-index with stable slot-order tie breaking. This is an
+initial separate app layer, not yet a unified z-order interleaved with WM
+windows. App surfaces can be configured only through a generation-bound lease;
+pixel writes remain bounded and ZDM-owned.
+
+The expanded ZDS surface registry, capability-to-lease integration, live IPC
+surface dispatch, and client-side rendering protocol are not yet enabled. The
+IPC endpoint remains HELLO-only.
