@@ -244,4 +244,24 @@ impl ZdsCapabilityRegistry {
     pub fn lookup(&self, surface_id: u32) -> Option<ZdsSurfaceGrant> {
         self.grants.iter().copied().find(|g| g.is_valid() && g.surface_id == surface_id)
     }
+
+    pub fn client_authorized(
+        &self,
+        client_id: u32,
+        app_id: u16,
+        process_generation: u32,
+        operation: ZdsOperation,
+    ) -> bool {
+        client_id != 0
+            && app_id != 0
+            && process_generation != 0
+            && self.grants.iter().any(|grant| {
+                grant.is_valid()
+                    && grant.client_id == client_id
+                    && grant.app_id == app_id
+                    && grant.process_generation == process_generation
+                    && grant.capabilities & (operation as u16) != 0
+            })
+    }
+
 }
