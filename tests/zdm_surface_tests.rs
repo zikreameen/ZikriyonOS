@@ -167,13 +167,24 @@ fn framebuffer_clip_and_flush_touch_only_the_requested_region() {
         }
 
         assert!(fb::fb_flush_rect(2, 3, 4, 2));
-        let mut i = 0usize;
-        while i < 400 {
-            let x = (i / 4) % 10;
-            let y = (i / 4) / 10;
-            let inside = (2..6).contains(&x) && (3..5).contains(&y);
-            assert_eq!(*scanout.add(i) != 0, inside);
-            i += 1;
+        let mut y = 0usize;
+        while y < 10 {
+            let mut x = 0usize;
+            while x < 10 {
+                let off = (y * 10 + x) * 4;
+                let inside = (2..6).contains(&x) && (3..5).contains(&y);
+                if inside {
+                    assert_eq!(*scanout.add(off + 2), 255);
+                    assert_eq!(*scanout.add(off + 3), 255);
+                } else {
+                    assert_eq!(*scanout.add(off), 0);
+                    assert_eq!(*scanout.add(off + 1), 0);
+                    assert_eq!(*scanout.add(off + 2), 0);
+                    assert_eq!(*scanout.add(off + 3), 0);
+                }
+                x += 1;
+            }
+            y += 1;
         }
 
         core::ptr::write_bytes(back, 0, 400);
