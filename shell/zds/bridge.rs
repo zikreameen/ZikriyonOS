@@ -148,6 +148,12 @@ impl ZdsAppSurfaceBridge {
             return Err(ZdsSurfaceBridgeError::ZdsUnavailable);
         }
 
+        let new_client = !self.capabilities.client_authorized(
+            client_id,
+            app_id,
+            process_generation,
+            ZdsOperation::ReadEvents,
+        );
         let grant = self.capabilities.grant(
             client_id,
             app_id,
@@ -159,6 +165,9 @@ impl ZdsAppSurfaceBridge {
         );
         match grant {
             Ok(grant) => {
+                if new_client {
+                    let _ = zds.emit_initial_state_to_client(client_id);
+                }
                 let _ = zds.raise_surface(surface_id);
                 let _ = self.sync_focus(zdm, zds);
                 Ok(grant)
