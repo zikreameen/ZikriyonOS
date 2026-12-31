@@ -2655,7 +2655,7 @@ pub fn login_screen() -> bool {
                         return true;
                     }
                     pwlen = 0;
-                    crate::zdm::audio::play_transition(crate::zdm::audio::AudioCue::Alert, 360);
+                    crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::Alert, mono_ms());
                     msg = "Incorrect password — try again";
                     continue;
                 }
