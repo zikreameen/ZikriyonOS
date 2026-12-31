@@ -112,6 +112,9 @@ seven legacy WM slots plus seven app slots. Capability grants are restricted to
 the app-only range (7-13) and retain the exact ZDM lease generation for safe
 retirement. Disconnect cleanup now releases only that exact lease, so an old
 grant cannot clear a slot already reassigned to another process generation.
+Both ZDM and ZDS reject overflowing surface coordinates; ZDM also rejects
+visible app surfaces whose origin is outside the display while allowing safe
+right/bottom edge clipping. Pointer routing tests cover the expanded app range.
 
 The capability registry is not yet connected to live create/update/destroy
 requests. Surface dispatch, focus/event-read transport, and the client-side
