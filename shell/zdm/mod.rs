@@ -264,10 +264,8 @@ impl ZdmManager {
                 return false;
             }
             let surface = &mut self.surfaces[slot];
-            // App buffers are tightly packed to their logical geometry; only
-            // legacy WM surfaces carry compositor-owned shadow padding.
-            surface.origin_x = surface.bounds.x;
-            surface.origin_y = surface.bounds.y;
+            surface.origin_x = surface.bounds.x.saturating_sub(SHADOW_PAD);
+            surface.origin_y = surface.bounds.y.saturating_sub(SHADOW_PAD);
         }
         true
     }
@@ -377,8 +375,10 @@ impl ZdmManager {
                 return false;
             }
             let surface = &mut self.surfaces[slot];
-            surface.origin_x = surface.bounds.x.saturating_sub(SHADOW_PAD);
-            surface.origin_y = surface.bounds.y.saturating_sub(SHADOW_PAD);
+            // App buffers are tightly packed to their logical geometry; only
+            // legacy WM surfaces carry compositor-owned shadow padding.
+            surface.origin_x = surface.bounds.x;
+            surface.origin_y = surface.bounds.y;
         }
         true
     }
