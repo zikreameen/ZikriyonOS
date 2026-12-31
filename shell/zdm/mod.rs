@@ -428,6 +428,32 @@ impl ZdmManager {
         count
     }
 
+    /// Raise an authenticated app surface within the app compositor layer.
+    /// Existing app order is normalized first, preventing z-index overflow.
+    pub fn raise_app_surface(&mut self, lease: ZdmAppSlotLease) -> bool {
+        if !self.app_slots.owns(lease) {
+            return false;
+        }
+        let target = lease.slot as usize;
+        if !self.surfaces[target].visible || !self.surfaces[target].is_allocated() {
+            return false;
+        }
+        let mut order = [0usize; MAX_ZDM_APP_SURFACES];
+        let count = self.app_surface_order(&mut order);
+        let mut index = 0usize;
+        while index < count {
+            let slot = order[index];
+            self.surfaces[slot].z_index = index;
+            self.surfaces[slot].dirty = true;
+            self.damage.add(self.surfaces[slot].bounds, self.screen_width, self.screen_height);
+            index += 1;
+        }
+        self.surfaces[target].z_index = count;
+        self.surfaces[target].dirty = true;
+        self.damage.add(self.surfaces[target].bounds, self.screen_width, self.screen_height);
+        true
+    }
+
     pub fn record_frame(
         &mut self,
         regions: u32,
