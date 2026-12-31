@@ -1,5 +1,7 @@
 //! Zikriyon Display Server (ZDS).
 //!
+pub mod protocol;
+
 //! ZDS coordinates display topology, logical client/surface registration, focus,
 //! and delivery of display/input events. It does not own pixel buffers or paint
 //! pixels; those responsibilities stay with ZDM and the compositor backend.
