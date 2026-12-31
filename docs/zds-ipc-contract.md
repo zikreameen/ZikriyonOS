@@ -138,3 +138,8 @@ responses append a 16-bit event count followed by up to nine 24-byte records:
 kind (1), display ID (1), code (2), value (4), x (4), y (4), sequence (4),
 and surface ID (4). All multi-byte fields are little-endian. Clients can use
 the protocol response decoders to validate handle and event-batch lengths.
+
+
+Response status values are: `0` success, `1` unsupported operation/format,
+`2` protocol-state error, `3` ownership or capability denied, `4` invalid
+identity/geometry/payload, and `5` unavailable surface or exhausted resources.
