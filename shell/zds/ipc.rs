@@ -292,6 +292,7 @@ impl ZdsIpcServer {
                     let _ = crate::zds::ZDS.unregister_surface(grant.surface_id);
                     let slot = grant.wm_slot as usize;
                     if let Some(surface) = crate::zdm::ZDM.get(slot).copied() {
+                        let _ = crate::zdm::ZDM.clear_surface(slot);
                         let _ = crate::zdm::ZDM.sync_surface(
                             slot,
                             surface.title,
