@@ -6,7 +6,10 @@
 
 use crate::process::ProcessRegistry;
 use crate::sys;
-use crate::zds::capability::{ZdsCapabilityRegistry, ZdsSurfaceGrant};
+#[cfg(not(test))]
+use crate::zds::bridge::{ZdsAppSurfaceBridge, ZdsSurfaceBridgeError};
+#[cfg(not(test))]
+use crate::compositor::Rect;
 
 pub const SOL_SOCKET: i32 = 1;
 pub const SO_PEERCRED: i32 = 17;
@@ -171,9 +174,13 @@ const SOCK_CLOEXEC: i32 = 0o2000000;
 const EAGAIN: isize = -11;
 const EINTR: isize = -4;
 const RESPONSE_LEN: usize = 22;
+const RESPONSE_HANDLE_LEN: usize = 26;
 const STATUS_OK: u16 = 0;
 const STATUS_UNSUPPORTED: u16 = 1;
 const STATUS_PROTOCOL_ERROR: u16 = 2;
+const STATUS_DENIED: u16 = 3;
+const STATUS_INVALID: u16 = 4;
+const STATUS_NO_RESOURCES: u16 = 5;
 const SOCKET_PATH: &[u8] = b"/tmp/zikriyon-zds.sock\0";
 
 #[repr(C)]
@@ -217,7 +224,8 @@ pub enum ZdsIpcServerError {
 pub struct ZdsIpcServer {
     listener_fd: isize,
     sessions: ZdsClientRegistry,
-    capabilities: ZdsCapabilityRegistry,
+    #[cfg(not(test))]
+    bridge: ZdsAppSurfaceBridge,
     clients: [ZdsIpcClient; MAX_ZDS_IPC_CLIENTS],
     rejected_peers: u32,
     protocol_errors: u32,
@@ -228,7 +236,8 @@ impl ZdsIpcServer {
         Self {
             listener_fd: -1,
             sessions: ZdsClientRegistry::new(),
-            capabilities: ZdsCapabilityRegistry::new(),
+            #[cfg(not(test))]
+            bridge: ZdsAppSurfaceBridge::new(),
             clients: [ZdsIpcClient::EMPTY; MAX_ZDS_IPC_CLIENTS],
             rejected_peers: 0,
             protocol_errors: 0,
@@ -276,37 +285,22 @@ impl ZdsIpcServer {
         let client = self.clients[index];
         if client.fd >= 0 {
             unsafe { let _ = sys::close(client.fd); }
-            let mut retired = [ZdsSurfaceGrant::EMPTY; crate::zds::MAX_ZDS_SURFACES];
-            let count = self.capabilities.take_client_grants(
-                client.session.client_id,
-                client.session.process_generation,
-                &mut retired,
-            );
-            // A disconnected process must lose both its logical surface and
-            // the corresponding ZDM-owned buffer visibility before its slot
-            // can be reused by another authenticated process generation.
+            // The bridge revokes exact allocator leases, unregisters logical
+            // surfaces, and discards only this client's pending events.
             #[cfg(not(test))]
             unsafe {
-                let mut i = 0usize;
-                while i < count {
-                    let grant = retired[i];
-                    let _ = crate::zds::ZDS.unregister_surface(grant.surface_id);
-                    // Revoke only the exact slot lease captured when this
-                    // capability was issued. A stale grant must never clear a
-                    // slot that has since been reassigned to another process.
-                    let lease = crate::zdm::ZdmAppSlotLease {
-                        client_id: grant.client_id,
-                        process_generation: grant.process_generation,
-                        slot: grant.wm_slot,
-                        generation: grant.slot_generation,
-                    };
-                    let _ = crate::zdm::ZDM.release_app_slot(lease);
-                    i += 1;
-                }
-                let _ = crate::zds::ZDS.discard_client_events(client.session.client_id);
+                let mut retired = [
+                    crate::zds::capability::ZdsSurfaceGrant::EMPTY;
+                    crate::zdm::MAX_ZDM_APP_SURFACES
+                ];
+                let _ = self.bridge.disconnect(
+                    &mut crate::zdm::ZDM,
+                    &mut crate::zds::ZDS,
+                    client.session.client_id,
+                    client.session.process_generation,
+                    &mut retired,
+                );
             }
-            #[cfg(test)]
-            let _ = (&retired, count);
             let _ = self.sessions.remove(client.session.client_id);
         }
         self.clients[index] = ZdsIpcClient::EMPTY;
@@ -358,8 +352,142 @@ impl ZdsIpcServer {
         client.tx_offset = 0;
     }
 
+    fn queue_response_with_handle(
+        client: &mut ZdsIpcClient,
+        request_id: u32,
+        status: u16,
+        handle: u32,
+    ) {
+        let frame = &mut client.tx;
+        frame[0..4].copy_from_slice(b"ZDS1");
+        frame[4..6].copy_from_slice(&1u16.to_le_bytes());
+        frame[6..8].copy_from_slice(&0x8000u16.to_le_bytes());
+        frame[8..12].copy_from_slice(&(RESPONSE_HANDLE_LEN as u32).to_le_bytes());
+        frame[12..16].copy_from_slice(&request_id.to_le_bytes());
+        frame[16..20].copy_from_slice(&0u32.to_le_bytes());
+        frame[20..22].copy_from_slice(&status.to_le_bytes());
+        frame[22..26].copy_from_slice(&handle.to_le_bytes());
+        client.tx_len = RESPONSE_HANDLE_LEN;
+        client.tx_offset = 0;
+    }
+
+    #[cfg(not(test))]
+    fn bridge_status(error: ZdsSurfaceBridgeError) -> u16 {
+        match error {
+            ZdsSurfaceBridgeError::NotOwner | ZdsSurfaceBridgeError::PermissionDenied => STATUS_DENIED,
+            ZdsSurfaceBridgeError::InvalidIdentity | ZdsSurfaceBridgeError::InvalidGeometry
+            | ZdsSurfaceBridgeError::PixelWrite(_) => STATUS_INVALID,
+            ZdsSurfaceBridgeError::NoSlots | ZdsSurfaceBridgeError::NoSurfaceIds
+            | ZdsSurfaceBridgeError::ZdmUnavailable | ZdsSurfaceBridgeError::ZdsUnavailable => STATUS_NO_RESOURCES,
+        }
+    }
+
+    #[cfg(not(test))]
+    unsafe fn dispatch_request(
+        &mut self,
+        index: usize,
+        session: ZdsClientSession,
+        message: crate::zds::protocol::ZdsDecodedRequest,
+    ) {
+        use crate::zds::protocol::ZdsRequest;
+        let request_id = message.header.request_id;
+        let mut status = STATUS_UNSUPPORTED;
+        let mut returned_handle = None;
+
+        match message.request {
+            ZdsRequest::Hello => status = STATUS_PROTOCOL_ERROR,
+            ZdsRequest::SurfaceCreate(request) => {
+                if request.format != 0 {
+                    status = STATUS_UNSUPPORTED;
+                } else {
+                    match self.bridge.create(
+                        &mut crate::zdm::ZDM,
+                        &mut crate::zds::ZDS,
+                        session.client_id,
+                        session.app_id,
+                        session.process_generation,
+                        Rect::new(request.x, request.y, request.width, request.height),
+                        request.visible,
+                    ) {
+                        Ok(grant) => {
+                            status = STATUS_OK;
+                            returned_handle = Some(grant.surface_id);
+                        }
+                        Err(error) => status = Self::bridge_status(error),
+                    }
+                }
+            }
+            ZdsRequest::SurfaceUpdate(request) => {
+                status = match self.bridge.update(
+                    &mut crate::zdm::ZDM,
+                    &mut crate::zds::ZDS,
+                    session.client_id,
+                    session.app_id,
+                    session.process_generation,
+                    request.handle,
+                    Rect::new(request.x, request.y, request.width, request.height),
+                    request.visible,
+                ) {
+                    Ok(()) => STATUS_OK,
+                    Err(error) => Self::bridge_status(error),
+                };
+            }
+            ZdsRequest::SurfaceDestroy { handle } => {
+                status = match self.bridge.destroy(
+                    &mut crate::zdm::ZDM,
+                    &mut crate::zds::ZDS,
+                    session.client_id,
+                    session.app_id,
+                    session.process_generation,
+                    handle,
+                ) {
+                    Ok(()) => STATUS_OK,
+                    Err(error) => Self::bridge_status(error),
+                };
+            }
+            ZdsRequest::FocusRequest { handle } => {
+                status = match self.bridge.focus(
+                    &mut crate::zdm::ZDM,
+                    &mut crate::zds::ZDS,
+                    session.client_id,
+                    session.app_id,
+                    session.process_generation,
+                    handle,
+                ) {
+                    Ok(()) => STATUS_OK,
+                    Err(error) => Self::bridge_status(error),
+                };
+            }
+            ZdsRequest::SurfacePixels(request) => {
+                let len = request.data_len as usize;
+                status = match self.bridge.write_pixels(
+                    &mut crate::zdm::ZDM,
+                    session.client_id,
+                    session.app_id,
+                    session.process_generation,
+                    request.handle,
+                    request.offset as usize,
+                    &request.data[..len],
+                ) {
+                    Ok(()) => STATUS_OK,
+                    Err(error) => Self::bridge_status(error),
+                };
+            }
+            ZdsRequest::EventRead { .. } => status = STATUS_UNSUPPORTED,
+        }
+
+        if let Some(client) = self.clients.get_mut(index) {
+            if let Some(handle) = returned_handle {
+                Self::queue_response_with_handle(client, request_id, status, handle);
+            } else {
+                Self::queue_response(client, request_id, status);
+            }
+        }
+    }
+
     unsafe fn poll_client(&mut self, index: usize) {
         let mut disconnect = false;
+        let mut pending_request: Option<(ZdsClientSession, crate::zds::protocol::ZdsDecodedRequest)> = None;
         {
             let client = &mut self.clients[index];
             if client.fd < 0 { return; }
@@ -408,20 +536,18 @@ impl ZdsIpcServer {
                     self.protocol_errors = self.protocol_errors.saturating_add(1);
                     disconnect = true;
                 } else if client.rx_len >= frame_len {
-                    let decoded = crate::zds::protocol::decode_request_frame(&client.rx[..frame_len]);
-                    match decoded {
+                    match crate::zds::protocol::decode_request_frame(&client.rx[..frame_len]) {
                         Ok(message) => {
-                            let status = if message.request == crate::zds::protocol::ZdsRequest::Hello
+                            if message.request == crate::zds::protocol::ZdsRequest::Hello
                                 && !client.hello_complete
                             {
                                 client.hello_complete = true;
-                                STATUS_OK
+                                Self::queue_response(client, message.header.request_id, STATUS_OK);
                             } else if client.hello_complete {
-                                STATUS_UNSUPPORTED
+                                pending_request = Some((client.session, message));
                             } else {
-                                STATUS_PROTOCOL_ERROR
-                            };
-                            Self::queue_response(client, message.header.request_id, status);
+                                Self::queue_response(client, message.header.request_id, STATUS_PROTOCOL_ERROR);
+                            }
                         }
                         Err(_) => {
                             self.protocol_errors = self.protocol_errors.saturating_add(1);
@@ -434,12 +560,17 @@ impl ZdsIpcServer {
                 }
             }
         }
+        #[cfg(not(test))]
+        if let Some((session, message)) = pending_request {
+            self.dispatch_request(index, session, message);
+        }
+        #[cfg(test)]
+        let _ = pending_request;
         if disconnect { self.disconnect(index); }
     }
 
-    /// Accept and service authenticated local clients without blocking the WM.
-    /// This initial transport milestone supports HELLO negotiation only; surface
-    /// and event dispatch remain disabled until the ZDM shared-surface bridge lands.
+    /// Accept authenticated local clients and dispatch lease-backed surface
+    /// operations without blocking the window manager. Event-read remains gated.
     pub unsafe fn poll(&mut self, registry: &ProcessRegistry) {
         self.accept_ready(registry);
         let mut index = 0usize;
