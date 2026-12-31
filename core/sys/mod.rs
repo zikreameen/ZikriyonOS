@@ -40,6 +40,16 @@ pub unsafe fn syscall3(nr: usize, a1: usize, a2: usize, a3: usize) -> isize {
 }
 
 #[inline(always)]
+pub unsafe fn syscall4(nr: usize, a1: usize, a2: usize, a3: usize, a4: usize) -> isize {
+    syscall6(nr, a1, a2, a3, a4, 0, 0)
+}
+
+#[inline(always)]
+pub unsafe fn syscall5(nr: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5: usize) -> isize {
+    syscall6(nr, a1, a2, a3, a4, a5, 0)
+}
+
+#[inline(always)]
 pub unsafe fn syscall2(nr: usize, a1: usize, a2: usize) -> isize {
     syscall6(nr, a1, a2, 0, 0, 0, 0)
 }
@@ -85,7 +95,13 @@ pub const SYS_CONNECT: usize = 42;
 pub const SYS_SENDTO: usize = 44;
 pub const SYS_RECVFROM: usize = 45;
 pub const SYS_BIND: usize = 49;
+pub const SYS_LISTEN: usize = 50;
+pub const SYS_GETSOCKOPT: usize = 55;
 pub const SYS_SETSOCKOPT: usize = 54;
+pub const SYS_FORK: usize = 57;
+pub const SYS_EXECVE: usize = 59;
+pub const SYS_WAIT4: usize = 61;
+pub const SYS_ACCEPT4: usize = 288;
 pub const SYS_CHMOD: usize = 90;
 pub const SYS_PWRITE64: usize = 18;
 pub const SYS_RENAME: usize = 82;
@@ -235,6 +251,21 @@ pub unsafe fn rename(old: *const u8, new: *const u8) -> isize {
     syscall2(SYS_RENAME, old as usize, new as usize)
 }
 
+/// fork(2): returns 0 in the child and the child PID in the parent.
+pub unsafe fn fork() -> isize {
+    syscall0(SYS_FORK)
+}
+
+/// execve(2): replace the calling child process with a new executable.
+pub unsafe fn execve(path: *const u8, argv: *const *const u8, envp: *const *const u8) -> isize {
+    syscall3(SYS_EXECVE, path as usize, argv as usize, envp as usize)
+}
+
+/// wait4(2). Use options=1 (WNOHANG) for a non-blocking reap.
+pub unsafe fn wait4(pid: isize, status: *mut i32, options: i32) -> isize {
+    syscall4(SYS_WAIT4, pid as usize, status as usize, options as isize as usize, 0)
+}
+
 pub unsafe fn socket(domain: i32, ty: i32, proto: i32) -> isize {
     syscall3(SYS_SOCKET, domain as usize, ty as usize, proto as usize)
 }
@@ -273,6 +304,19 @@ pub unsafe fn setsockopt(
     len: usize,
 ) -> isize {
     syscall6(SYS_SETSOCKOPT, fd as usize, level as usize, opt as usize, val as usize, len, 0)
+}
+
+pub unsafe fn listen(fd: isize, backlog: i32) -> isize {
+    syscall2(SYS_LISTEN, fd as usize, backlog as isize as usize)
+}
+
+pub unsafe fn accept4(fd: isize, addr: *mut u8, addrlen: *mut u32, flags: i32) -> isize {
+    syscall4(SYS_ACCEPT4, fd as usize, addr as usize, addrlen as usize, flags as isize as usize)
+}
+
+/// getsockopt(2), including Linux SO_PEERCRED on AF_UNIX sockets.
+pub unsafe fn getsockopt(fd: isize, level: i32, opt: i32, val: *mut u8, len: *mut u32) -> isize {
+    syscall5(SYS_GETSOCKOPT, fd as usize, level as isize as usize, opt as isize as usize, val as usize, len as usize)
 }
 
 pub unsafe fn bind(fd: isize, addr: *const u8, alen: usize) -> isize {
