@@ -10,6 +10,20 @@ mod zds {
     pub const MAX_ZDS_SURFACES: usize = crate::MAX_ZDS_SURFACES;
 }
 mod sys {
+    use core::ffi::c_int;
+    extern "C" {
+        #[link_name = "read"]
+        fn host_read(fd: c_int, buffer: *mut u8, count: usize) -> isize;
+        #[link_name = "write"]
+        fn host_write(fd: c_int, buffer: *const u8, count: usize) -> isize;
+        #[link_name = "close"]
+        fn host_close(fd: c_int) -> c_int;
+        #[link_name = "socketpair"]
+        fn host_socketpair(domain: c_int, kind: c_int, protocol: c_int, sockets: *mut c_int) -> c_int;
+    }
+    pub unsafe fn socketpair(domain: i32, kind: i32, protocol: i32, sockets: *mut i32) -> i32 {
+        host_socketpair(domain, kind, protocol, sockets)
+    }
     pub unsafe fn fork() -> isize { -1 }
     pub unsafe fn execve(_: *const u8, _: *const *const u8, _: *const *const u8) -> isize { -1 }
     pub unsafe fn exit_group(_: i32) -> ! { panic!("unexpected exit_group in host test") }
@@ -22,10 +36,14 @@ mod sys {
     pub unsafe fn bind(_: isize, _: *const u8, _: usize) -> isize { -1 }
     pub unsafe fn chmod(_: *const u8, _: usize) -> isize { 0 }
     pub unsafe fn listen(_: isize, _: i32) -> isize { -1 }
-    pub unsafe fn close(_: isize) -> isize { 0 }
+    pub unsafe fn close(fd: isize) -> isize { host_close(fd as c_int) as isize }
     pub unsafe fn accept4(_: isize, _: *mut u8, _: *mut u32, _: i32) -> isize { -11 }
-    pub unsafe fn write(_: isize, _: *const u8, _: usize) -> isize { -11 }
-    pub unsafe fn read(_: isize, _: *mut u8, _: usize) -> isize { -11 }
+    pub unsafe fn write(fd: isize, buffer: *const u8, count: usize) -> isize {
+        host_write(fd as c_int, buffer, count)
+    }
+    pub unsafe fn read(fd: isize, buffer: *mut u8, count: usize) -> isize {
+        host_read(fd as c_int, buffer, count)
+    }
 }
 #[path = "../shell/process/mod.rs"]
 mod process;
