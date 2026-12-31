@@ -503,6 +503,29 @@ fn pointer_capture_keeps_drag_and_release_routed_to_original_surface() {
 
 
 #[test]
+fn initial_display_state_includes_primary_selection() {
+    let mut server = ZdsServer::new();
+    assert!(server.sync_display(0, 1024, 768, 4096, 32, ZdsPixelFormat::Bgra32, true));
+    assert!(server.sync_display(1, 1280, 720, 5120, 32, ZdsPixelFormat::Bgra32, false));
+
+    assert_eq!(server.emit_initial_state_to_client(77), 2);
+    let mut primary = None;
+    let mut secondary = None;
+    while let Some(event) = server.pop_event() {
+        if event.client_id != 77 || event.kind != ZdsEventKind::DisplayConnected {
+            continue;
+        }
+        match event.display_id {
+            0 => primary = Some(event.value),
+            1 => secondary = Some(event.value),
+            _ => {}
+        }
+    }
+    assert_eq!(primary, Some(1));
+    assert_eq!(secondary, Some(0));
+}
+
+#[test]
 fn primary_display_migration_notifies_clients_and_keeps_single_primary() {
     let mut server = ZdsServer::new();
     assert!(server.sync_surface(
