@@ -10,7 +10,7 @@ import sys
 SOCKET_PATH = "/tmp/zikriyon-zds.sock"
 HEADER_SIZE = 20
 MAX_PIXEL_CHUNK = 228
-SURFACE_HANDLE = 0x80001234
+SURFACE_HANDLES = [0x80001234, 0x80001235, 0x80001236]
 PIXEL_BYTES = 64 * 40 * 4
 
 
@@ -68,56 +68,63 @@ def main() -> int:
             assert opcode == 1 and payload == b"", "expected empty HELLO"
             send_response(connection, 1)
 
-            opcode, payload = recv_request(connection, 2)
-            assert opcode == 2 and len(payload) == 20, "expected SURFACE_CREATE"
-            x, y, width, height, pixel_format, flags, reserved_a, reserved_b = struct.unpack("<IIII4B", payload)
-            assert (x, y, width, height) == (40, 40, 64, 40)
-            assert pixel_format == 0 and flags == 1 and reserved_a == reserved_b == 0
-            send_response(connection, 2, struct.pack("<I", SURFACE_HANDLE))
-
-            request_id = 3
-            expected_offset = 0
-            while expected_offset < PIXEL_BYTES:
+            request_id = 2
+            handles = []
+            for surface_index in range(3):
                 opcode, payload = recv_request(connection, request_id)
-                assert opcode == 7 and len(payload) >= 9, "expected SURFACE_PIXELS"
-                handle, offset = struct.unpack("<II", payload[:8])
-                pixels = payload[8:]
-                assert handle == SURFACE_HANDLE
-                assert offset == expected_offset, "pixel chunks must be contiguous"
-                assert 0 < len(pixels) <= MAX_PIXEL_CHUNK
-                assert len(pixels) % 4 == 0
-                expected = bytearray()
-                for index in range(0, len(pixels), 4):
-                    pixel_index = (offset + index) // 4
-                    expected.extend((190 + pixel_index % 40, 120 + pixel_index % 60, 35, 255))
-                assert pixels == expected, "BGRA32 pixel payload differs from expected pattern"
-                expected_offset += len(pixels)
-                uploaded += len(pixels)
-                chunks += 1
-                send_response(connection, request_id)
+                assert opcode == 2 and len(payload) == 20, "expected SURFACE_CREATE"
+                x, y, width, height, pixel_format, flags, reserved_a, reserved_b = struct.unpack("<IIII4B", payload)
+                assert (x, y, width, height) == (40 + surface_index * 20, 40 + surface_index * 10, 64, 40)
+                assert pixel_format == 0 and flags == 1 and reserved_a == reserved_b == 0
+                handle = SURFACE_HANDLES[surface_index]
+                handles.append(handle)
+                send_response(connection, request_id, struct.pack("<I", handle))
                 request_id += 1
 
+                expected_offset = 0
+                while expected_offset < PIXEL_BYTES:
+                    opcode, payload = recv_request(connection, request_id)
+                    assert opcode == 7 and len(payload) >= 9, "expected SURFACE_PIXELS"
+                    received_handle, offset = struct.unpack("<II", payload[:8])
+                    pixels = payload[8:]
+                    assert received_handle == handle
+                    assert offset == expected_offset, "pixel chunks must be contiguous"
+                    assert 0 < len(pixels) <= MAX_PIXEL_CHUNK
+                    assert len(pixels) % 4 == 0
+                    expected = bytearray()
+                    for index in range(0, len(pixels), 4):
+                        pixel_index = (offset + index) // 4
+                        expected.extend((190 + pixel_index % 40, 120 + pixel_index % 60, 35 + surface_index * 40, 255))
+                    assert pixels == expected, "BGRA32 pixel payload differs from expected pattern"
+                    expected_offset += len(pixels)
+                    uploaded += len(pixels)
+                    chunks += 1
+                    send_response(connection, request_id)
+                    request_id += 1
+
             opcode, payload = recv_request(connection, request_id)
-            assert opcode == 5 and payload == struct.pack("<I", SURFACE_HANDLE), "expected FOCUS_REQUEST"
+            assert opcode == 5 and payload == struct.pack("<I", handles[-1]), "expected FOCUS_REQUEST"
             send_response(connection, request_id)
             request_id += 1
 
             opcode, payload = recv_request(connection, request_id)
             assert opcode == 6 and payload == struct.pack("<H", 8), "expected bounded EVENT_READ"
-            event = struct.pack("<BBHiiiII", 7, 0, 30, 1, 0, 0, 1, SURFACE_HANDLE)  # KEY press: code 30 (A)
+            event = struct.pack("<BBHiiiII", 7, 0, 30, 1, 0, 0, 1, handles[-1])  # KEY press on top surface
             send_response(connection, request_id, struct.pack("<H", 1) + event)
             request_id += 1
 
-            opcode, payload = recv_request(connection, request_id)
-            assert opcode == 4 and payload == struct.pack("<I", SURFACE_HANDLE), "expected SURFACE_DESTROY"
-            send_response(connection, request_id)
+            for handle in handles:
+                opcode, payload = recv_request(connection, request_id)
+                assert opcode == 4 and payload == struct.pack("<I", handle), "expected SURFACE_DESTROY"
+                send_response(connection, request_id)
+                request_id += 1
 
         stdout, stderr = process.communicate(timeout=10)
         assert process.returncode == 0, f"probe exit={process.returncode}; stdout={stdout!r}; stderr={stderr!r}"
-        assert "surface create, pixel upload, focus, keyboard event and destroy passed" in stdout
-        assert uploaded == PIXEL_BYTES
-        assert chunks == (PIXEL_BYTES + MAX_PIXEL_CHUNK - 1) // MAX_PIXEL_CHUNK
-        print(f"ZDS static client lifecycle passed: {chunks} pixel frames, {uploaded} BGRA32 bytes")
+        assert "three surfaces, pixels, z-order, focus, keyboard event and destroy passed" in stdout
+        assert uploaded == PIXEL_BYTES * 3
+        assert chunks == 3 * ((PIXEL_BYTES + MAX_PIXEL_CHUNK - 1) // MAX_PIXEL_CHUNK)
+        print(f"ZDS static client lifecycle passed: 3 surfaces, {chunks} pixel frames, {uploaded} BGRA32 bytes")
         return 0
     finally:
         if process is not None and process.poll() is None:
