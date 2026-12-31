@@ -2615,6 +2615,7 @@ pub fn login_screen() -> bool {
         let mut ev = [0u8; 24];
         ioctl(0, 0x4B3A, 1); // KD_GRAPHICS
         loop {
+            crate::zdm::audio::pump();
             // ---- draw ----
             draw_dm_bg();
             let uname = core::str::from_utf8(&user[..ulen]).unwrap_or("");
