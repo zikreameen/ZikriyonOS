@@ -223,8 +223,9 @@ fn input_device_registry_tracks_keyboard_pointer_and_touch_lifecycle() {
             _ => {}
         }
     }
-    assert_eq!(connected, 3);
-    assert_eq!(disconnected, 1);
+    // Device state is broadcast only to authenticated app clients.
+    assert_eq!(connected, 0);
+    assert_eq!(disconnected, 0);
 }
 
 
