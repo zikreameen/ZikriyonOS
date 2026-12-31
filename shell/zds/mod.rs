@@ -339,6 +339,53 @@ impl ZdsServer {
         self.generation
     }
 
+    fn broadcast_to_app_clients(
+        &mut self,
+        kind: ZdsEventKind,
+        surface_id: u32,
+        display_id: u8,
+        code: u16,
+        value: i32,
+        x: i32,
+        y: i32,
+    ) -> bool {
+        let mut recipients = [0u32; MAX_ZDS_SURFACES];
+        let mut recipient_count = 0usize;
+        for surface in self.surfaces.iter() {
+            if surface.is_valid() && surface.wm_slot as usize >= MAX_ZDS_WM_SURFACES {
+                let mut seen = false;
+                let mut index = 0usize;
+                while index < recipient_count {
+                    if recipients[index] == surface.client_id {
+                        seen = true;
+                        break;
+                    }
+                    index += 1;
+                }
+                if !seen {
+                    recipients[recipient_count] = surface.client_id;
+                    recipient_count += 1;
+                }
+            }
+        }
+        let mut delivered = true;
+        let mut index = 0usize;
+        while index < recipient_count {
+            delivered &= self.emit(
+                kind,
+                recipients[index],
+                surface_id,
+                display_id,
+                code,
+                value,
+                x,
+                y,
+            );
+            index += 1;
+        }
+        delivered
+    }
+
     fn emit(
         &mut self,
         kind: ZdsEventKind,
@@ -419,7 +466,7 @@ impl ZdsServer {
         } else {
             ZdsEventKind::DisplayConnected
         };
-        self.emit(kind, 0, 0, id, 0, 0, width as i32, height as i32)
+        self.broadcast_to_app_clients(kind, 0, id, 0, 0, width as i32, height as i32)
     }
 
     pub fn sync_input_device(
@@ -451,7 +498,7 @@ impl ZdsServer {
         } else {
             ZdsEventKind::InputDeviceDisconnected
         };
-        self.emit(event_kind, 0, 0, 0, id as u16, kind as i32, 0, 0)
+        self.broadcast_to_app_clients(event_kind, 0, 0, id as u16, kind as i32, 0, 0)
     }
 
     pub fn input_device(&self, id: usize) -> Option<&ZdsInputDevice> {
@@ -463,7 +510,7 @@ impl ZdsServer {
             return false;
         }
         self.displays[id as usize] = ZdsDisplay::EMPTY;
-        self.emit(ZdsEventKind::DisplayDisconnected, 0, 0, id, 0, 0, 0, 0)
+        self.broadcast_to_app_clients(ZdsEventKind::DisplayDisconnected, 0, id, 0, 0, 0, 0)
     }
 
     pub fn sync_surface(
