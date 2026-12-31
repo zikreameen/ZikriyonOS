@@ -621,6 +621,10 @@ impl ZdsServer {
             active,
             generation,
         };
+        if !visible && self.pointer_capture_surface == surface_id {
+            self.pointer_capture_surface = 0;
+            self.pointer_capture_button = 0;
+        }
         if active && visible {
             let _ = self.set_focus(surface_id);
         } else if self.focused_surface == surface_id {
