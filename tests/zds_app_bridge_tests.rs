@@ -98,9 +98,14 @@ fn bridge_updates_focuses_destroys_and_prevents_stale_lease_reuse() {
         bridge.write_pixels(&mut manager, 11, 3, 4, grant.surface_id, 0, &[1, 2, 3, 4]),
         Err(ZdsSurfaceBridgeError::NotOwner),
     );
-    let replacement = bridge.create(&mut manager, &mut server, 22, 5, 6, original, false).unwrap();
+    let smaller = Rect::new(2, 3, 20, 15);
+    let replacement = bridge.create(&mut manager, &mut server, 22, 5, 6, smaller, true).unwrap();
     assert_eq!(replacement.wm_slot, grant.wm_slot);
     assert_ne!(replacement.slot_generation, grant.slot_generation);
+    let replacement_surface = manager.get(replacement.wm_slot as usize).unwrap();
+    assert_eq!(replacement_surface.buffer_width, smaller.width);
+    assert_eq!(replacement_surface.buffer_height, smaller.height);
+    assert_eq!(replacement_surface.stride, smaller.width * 4);
 }
 
 #[test]
