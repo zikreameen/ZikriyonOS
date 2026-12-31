@@ -3471,6 +3471,9 @@ pub fn gui_run() {
                         draw_all();
                     } else if etype == 1 && code == 273 {
                         let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, code, value != 0);
+                        if value != 0 {
+                            let _ = crate::zds::ipc::SERVER.sync_focus_to_zdm();
+                        }
                         // right click: desktop context menu
                         if value == 1 && CUR_X >= 62 {
                             CTX = true;
@@ -3481,6 +3484,9 @@ pub fn gui_run() {
                         }
                     } else if etype == 1 && code == 272 {
                         let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, code, value != 0);
+                        if value != 0 {
+                            let _ = crate::zds::ipc::SERVER.sync_focus_to_zdm();
+                        }
                         if value == 1 && CTX {
                             // click inside the context menu chooses the item
                             if CUR_X >= CTX_X && CUR_X < CTX_X + 170 && CUR_Y >= CTX_Y + 12 && CUR_Y < CTX_Y + 12 + 84 {
