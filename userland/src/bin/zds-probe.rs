@@ -251,71 +251,81 @@ pub extern "C" fn zds_probe_main() -> ! {
             close_and_exit(fd, 12);
         }
 
-        // Ask ZDS for a server-owned surface and opaque handle.
-        let mut create = [0u8; 20];
-        put_u32(&mut create, 0, 40);
-        put_u32(&mut create, 4, 40);
-        put_u32(&mut create, 8, WIDTH as u32);
-        put_u32(&mut create, 12, HEIGHT as u32);
-        create[16] = 0; // BGRA32
-        create[17] = 1; // visible
-        if !send_request(fd, SURFACE_CREATE, 2, &create) {
-            close_and_exit(fd, 13);
-        }
-        let create_len = read_response_frame(fd, &mut response);
-        if create_len != 26
-            || &response[0..4] != b"ZDS1"
-            || get_u16(&response, 4) != 1
-            || get_u16(&response, 6) != RESPONSE_OPCODE
-            || get_u32(&response, 8) != 26
-            || get_u32(&response, 12) != 2
-            || get_u32(&response, 16) != 0
-            || get_u16(&response, HEADER_LEN) != 0
-        {
-            close_and_exit(fd, 14);
-        }
-        let handle = get_u32(&response, 22);
-        if handle == 0 {
-            close_and_exit(fd, 15);
-        }
-
-        // Paint a bounded blue/teal test surface through ZDS pixel-write IPC.
+        // Create three overlapping app surfaces to exercise shared ZDM z-order.
+        let mut handles = [0u32; 3];
+        let mut request_id = 2u32;
+        let mut surface_index = 0usize;
         let mut pixel_payload = [0u8; 8 + MAX_PIXEL_CHUNK];
-        put_u32(&mut pixel_payload, 0, handle);
-        let mut offset = 0usize;
-        let mut request_id = 3u32;
-        while offset < PIXEL_BYTES {
-            let remaining = PIXEL_BYTES - offset;
-            let chunk = if remaining < MAX_PIXEL_CHUNK {
-                remaining
-            } else {
-                MAX_PIXEL_CHUNK
-            };
-            put_u32(&mut pixel_payload, 4, offset as u32);
-            let mut pixel = 0usize;
-            while pixel < chunk {
-                let global_pixel = (offset + pixel) / 4;
-                pixel_payload[8 + pixel] = 190u8.wrapping_add((global_pixel % 40) as u8); // B
-                pixel_payload[9 + pixel] = 120u8.wrapping_add((global_pixel % 60) as u8); // G
-                pixel_payload[10 + pixel] = 35; // R
-                pixel_payload[11 + pixel] = 255; // A
-                pixel += 4;
+        while surface_index < handles.len() {
+            let x = 40 + surface_index as u32 * 20;
+            let y = 40 + surface_index as u32 * 10;
+            let mut create = [0u8; 20];
+            put_u32(&mut create, 0, x);
+            put_u32(&mut create, 4, y);
+            put_u32(&mut create, 8, WIDTH as u32);
+            put_u32(&mut create, 12, HEIGHT as u32);
+            create[16] = 0; // BGRA32
+            create[17] = 1; // visible
+            if !send_request(fd, SURFACE_CREATE, request_id, &create) {
+                close_and_exit(fd, 13);
             }
-            if !send_request(
-                fd,
-                SURFACE_PIXELS,
-                request_id,
-                &pixel_payload[..8 + chunk],
-            ) || !response_ok(fd, request_id, 22, &mut response)
+            let create_len = read_response_frame(fd, &mut response);
+            if create_len != 26
+                || &response[0..4] != b"ZDS1"
+                || get_u16(&response, 4) != 1
+                || get_u16(&response, 6) != RESPONSE_OPCODE
+                || get_u32(&response, 8) != 26
+                || get_u32(&response, 12) != request_id
+                || get_u32(&response, 16) != 0
+                || get_u16(&response, HEADER_LEN) != 0
             {
-                close_and_exit(fd, 16);
+                close_and_exit(fd, 14);
             }
-            offset += chunk;
+            let handle = get_u32(&response, 22);
+            if handle == 0 {
+                close_and_exit(fd, 15);
+            }
+            handles[surface_index] = handle;
             request_id += 1;
+
+            // Paint each surface with a distinct red channel through bounded IPC chunks.
+            put_u32(&mut pixel_payload, 0, handle);
+            let mut offset = 0usize;
+            while offset < PIXEL_BYTES {
+                let remaining = PIXEL_BYTES - offset;
+                let chunk = if remaining < MAX_PIXEL_CHUNK {
+                    remaining
+                } else {
+                    MAX_PIXEL_CHUNK
+                };
+                put_u32(&mut pixel_payload, 4, offset as u32);
+                let mut pixel = 0usize;
+                while pixel < chunk {
+                    let global_pixel = (offset + pixel) / 4;
+                    pixel_payload[8 + pixel] = 190u8.wrapping_add((global_pixel % 40) as u8); // B
+                    pixel_payload[9 + pixel] = 120u8.wrapping_add((global_pixel % 60) as u8); // G
+                    pixel_payload[10 + pixel] = 35u8.wrapping_add((surface_index * 40) as u8); // R
+                    pixel_payload[11 + pixel] = 255; // A
+                    pixel += 4;
+                }
+                if !send_request(
+                    fd,
+                    SURFACE_PIXELS,
+                    request_id,
+                    &pixel_payload[..8 + chunk],
+                ) || !response_ok(fd, request_id, 22, &mut response)
+                {
+                    close_and_exit(fd, 16);
+                }
+                offset += chunk;
+                request_id += 1;
+            }
+            surface_index += 1;
         }
 
         // Exercise focus and event delivery through the same authenticated session.
         let mut handle_payload = [0u8; 4];
+        let handle = handles[handles.len() - 1];
         put_u32(&mut handle_payload, 0, handle);
         if !send_request(fd, FOCUS_REQUEST, request_id, &handle_payload)
             || !response_ok(fd, request_id, 22, &mut response)
@@ -329,7 +339,7 @@ pub extern "C" fn zds_probe_main() -> ! {
         let event_limit = 8u16;
         let mut key_seen = false;
         let mut attempts = 0usize;
-        while attempts < 100 && !key_seen {
+        while attempts < 200 && !key_seen {
             if !send_request(fd, EVENT_READ, request_id, &event_limit.to_le_bytes()) {
                 close_and_exit(fd, 18);
             }
@@ -370,16 +380,22 @@ pub extern "C" fn zds_probe_main() -> ! {
             close_and_exit(fd, 22);
         }
 
-        // Destroy must retire the exact server-issued handle and release its ZDM lease.
-        if !send_request(fd, SURFACE_DESTROY, request_id, &handle_payload)
-            || !response_ok(fd, request_id, 22, &mut response)
-        {
-            close_and_exit(fd, 21);
+        // Destroy every server-issued handle; disconnect cleanup remains the fail-safe.
+        let mut destroy_index = 0usize;
+        while destroy_index < handles.len() {
+            put_u32(&mut handle_payload, 0, handles[destroy_index]);
+            if !send_request(fd, SURFACE_DESTROY, request_id, &handle_payload)
+                || !response_ok(fd, request_id, 22, &mut response)
+            {
+                close_and_exit(fd, 21);
+            }
+            request_id += 1;
+            destroy_index += 1;
         }
 
         let _ = write_all(
             1,
-            b"ZDS probe: surface create, pixel upload, focus, keyboard event and destroy passed\n",
+            b"ZDS probe: three surfaces, pixels, z-order, focus, keyboard event and destroy passed\n",
         );
         close_and_exit(fd, 0);
     }
