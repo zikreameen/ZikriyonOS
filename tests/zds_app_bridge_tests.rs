@@ -273,3 +273,31 @@ fn pointer_focus_is_mirrored_into_zdm_app_composition_order() {
     assert_eq!(order[count - 1], second.wm_slot as usize);
     assert_ne!(first.surface_id, second.surface_id);
 }
+
+
+#[test]
+fn legacy_wm_and_app_windows_share_one_global_z_order() {
+    let mut bridge = ZdsAppSurfaceBridge::new();
+    let mut manager = screen();
+    let mut server = ZdsServer::new();
+    let bounds = Rect::new(20, 20, 80, 60);
+    assert!(unsafe { manager.sync_surface(0, "WM Window", bounds, 0, true, true) });
+    assert!(server.sync_surface(
+        1, 1, 0, bounds, 0, zds::ZdsPixelFormat::Bgra32, true, true,
+    ));
+    let app = bridge.create(&mut manager, &mut server, 91, 13, 41, bounds, true).unwrap();
+
+    let mut order = [0usize; zdm::MAX_ZDM_SURFACES];
+    let count = manager.compositor_order(&mut order);
+    assert_eq!(count, 2);
+    assert_eq!(order[count - 1], app.wm_slot as usize);
+    assert_eq!(server.hit_test(30, 30).unwrap().surface_id, app.surface_id);
+
+    assert!(server.set_focus(1));
+    assert!(server.raise_surface(1));
+    assert!(bridge.sync_focus(&mut manager, &server));
+    let count = manager.compositor_order(&mut order);
+    assert_eq!(count, 2);
+    assert_eq!(order[count - 1], 0);
+    assert_eq!(server.hit_test(30, 30).unwrap().surface_id, 1);
+}
