@@ -293,3 +293,53 @@ fn zdm_app_slot_allocator_rejects_zero_identity() {
     assert!(allocator.allocate(1, 0).is_none());
     assert_eq!(allocator.len(), 0);
 }
+
+
+#[test]
+fn zdm_app_surface_requires_lease_allocates_buffer_and_tracks_damage() {
+    let mut manager = zdm::ZdmManager::new();
+    manager.set_screen_size(320, 240);
+    manager.finish_legacy_full_redraw();
+
+    let lease = manager.allocate_app_slot(41, 9).unwrap();
+    let bounds = Rect::new(24, 32, 120, 80);
+    assert!(manager.sync_app_surface(lease, "Zikriyon App", bounds, 7, false, true));
+    let surface = manager.get(lease.slot as usize).unwrap();
+    assert!(surface.is_allocated());
+    assert!(surface.visible);
+    assert_eq!(surface.bounds, bounds);
+    assert_eq!(surface.origin_x, bounds.x.saturating_sub(SHADOW_PAD));
+    assert_eq!(surface.origin_y, bounds.y.saturating_sub(SHADOW_PAD));
+    assert!(manager.damage_len() > 0);
+
+    manager.finish_legacy_full_redraw();
+    manager.write_pixels(lease.slot as usize, 0, &[0x10, 0x20, 0x30, 0xFF]).unwrap();
+    let pixels = manager.get(lease.slot as usize).unwrap();
+    assert!(pixels.dirty);
+    assert_eq!(unsafe { core::slice::from_raw_parts(pixels.buffer, 4) }, &[0x10, 0x20, 0x30, 0xFF]);
+
+    assert!(!manager.sync_app_surface(
+        zdm::ZdmAppSlotLease { client_id: 99, ..lease },
+        "forged",
+        bounds,
+        8,
+        false,
+        true,
+    ));
+    assert!(manager.release_app_slot(lease));
+    let retired = manager.get(lease.slot as usize).unwrap();
+    assert!(!retired.visible);
+    assert_eq!(unsafe { core::slice::from_raw_parts(retired.buffer, 4) }, &[0, 0, 0, 0]);
+    assert!(manager.damage_len() > 0);
+}
+
+#[test]
+fn zdm_app_surface_rejects_invalid_geometry_and_stale_lease() {
+    let mut manager = zdm::ZdmManager::new();
+    manager.set_screen_size(100, 100);
+    let lease = manager.allocate_app_slot(5, 2).unwrap();
+    assert!(!manager.sync_app_surface(lease, "zero", Rect::new(0, 0, 0, 10), 0, false, true));
+    assert!(!manager.sync_app_surface(lease, "oversize", Rect::new(0, 0, 101, 10), 0, false, true));
+    assert!(manager.release_app_slot(lease));
+    assert!(!manager.sync_app_surface(lease, "stale", Rect::new(1, 1, 10, 10), 0, false, true));
+}
