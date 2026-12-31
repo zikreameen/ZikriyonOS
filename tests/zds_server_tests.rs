@@ -60,6 +60,13 @@ fn unregistering_focused_surface_clears_focus_and_slot() {
     assert!(server.unregister_surface(77));
     assert_eq!(server.focused_surface(), 0);
     assert!(server.surface(3).is_none());
+    let mut saw_focus_lost = false;
+    while let Some(event) = server.pop_event() {
+        if event.kind == ZdsEventKind::FocusChanged && event.surface_id == 77 && event.value == 0 {
+            saw_focus_lost = true;
+        }
+    }
+    assert!(saw_focus_lost);
     assert!(!server.unregister_surface(77));
 }
 
