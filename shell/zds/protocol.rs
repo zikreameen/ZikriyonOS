@@ -261,6 +261,50 @@ pub fn decode_request(
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ZdsDecodedRequest {
+    pub header: ZdsMessageHeader,
+    pub request: ZdsRequest,
+}
+
+impl ZdsRequest {
+    pub const fn opcode(self) -> ZdsOpcode {
+        match self {
+            Self::Hello => ZdsOpcode::Hello,
+            Self::SurfaceCreate(_) => ZdsOpcode::SurfaceCreate,
+            Self::SurfaceUpdate(_) => ZdsOpcode::SurfaceUpdate,
+            Self::SurfaceDestroy { .. } => ZdsOpcode::SurfaceDestroy,
+            Self::FocusRequest { .. } => ZdsOpcode::FocusRequest,
+            Self::EventRead { .. } => ZdsOpcode::EventRead,
+        }
+    }
+}
+
+/// Validate a complete request frame, including its exact payload length.
+pub fn decode_request_frame(frame: &[u8]) -> Result<ZdsDecodedRequest, ZdsProtocolError> {
+    let header = decode_header(frame)?;
+    let request = decode_request(header.opcode, &frame[ZDS_HEADER_LEN..])?;
+    Ok(ZdsDecodedRequest { header, request })
+}
+
+/// Encode a complete request frame into caller-owned bounded storage.
+pub fn encode_request_frame(
+    out: &mut [u8],
+    request: ZdsRequest,
+    request_id: u32,
+) -> Result<usize, ZdsProtocolError> {
+    if out.len() < ZDS_HEADER_LEN {
+        return Err(ZdsProtocolError::TruncatedHeader);
+    }
+    let payload_len = encode_request_payload(request, &mut out[ZDS_HEADER_LEN..])?;
+    let frame_len = ZDS_HEADER_LEN + payload_len;
+    if frame_len > ZDS_MAX_MESSAGE_LEN {
+        return Err(ZdsProtocolError::InvalidLength);
+    }
+    encode_header(out, request.opcode(), frame_len, request_id)?;
+    Ok(frame_len)
+}
+
 /// Encode a request payload into caller-owned storage and return the bytes written.
 pub fn encode_request_payload(
     request: ZdsRequest,
@@ -390,6 +434,23 @@ mod tests {
             let len = encode_request_payload(request, &mut storage).unwrap();
             assert_eq!(decode_request(opcode, &storage[..len]).unwrap(), request);
         }
+    }
+
+    #[test]
+    fn complete_request_frames_round_trip_and_reject_trailing_bytes() {
+        let request = ZdsRequest::SurfaceCreate(ZdsSurfaceCreateRequest {
+            x: 12, y: 24, width: 800, height: 600, format: 1, visible: true,
+        });
+        let mut frame = [0u8; ZDS_MAX_MESSAGE_LEN];
+        let len = encode_request_frame(&mut frame, request, 0xfeed).unwrap();
+        let decoded = decode_request_frame(&frame[..len]).unwrap();
+        assert_eq!(decoded.header.request_id, 0xfeed);
+        assert_eq!(decoded.header.opcode, ZdsOpcode::SurfaceCreate);
+        assert_eq!(decoded.request, request);
+        assert_eq!(
+            decode_request_frame(&frame[..len + 1]),
+            Err(ZdsProtocolError::InvalidLength)
+        );
     }
 
     #[test]
