@@ -51,6 +51,25 @@ impl ZdmSurface {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct ZdmFrameStats {
+    pub regions: u32,
+    pub repainted_pixels: u64,
+    pub scanout_bytes: u64,
+    pub elapsed_ms: u64,
+    pub full_redraw: bool,
+}
+
+impl ZdmFrameStats {
+    pub const EMPTY: Self = Self {
+        regions: 0,
+        repainted_pixels: 0,
+        scanout_bytes: 0,
+        elapsed_ms: 0,
+        full_redraw: false,
+    };
+}
+
 /// Fixed-capacity manager. No heap allocator or std runtime is required.
 pub struct ZdmManager {
     surfaces: [ZdmSurface; MAX_ZDM_SURFACES],
@@ -175,6 +194,27 @@ impl ZdmManager {
 
     pub fn get(&self, slot: usize) -> Option<&ZdmSurface> {
         self.surfaces.get(slot)
+    }
+
+    pub fn record_frame(
+        &mut self,
+        regions: u32,
+        repainted_pixels: u64,
+        scanout_bytes: u64,
+        elapsed_ms: u64,
+        full_redraw: bool,
+    ) {
+        self.frame_stats = ZdmFrameStats {
+            regions,
+            repainted_pixels,
+            scanout_bytes,
+            elapsed_ms,
+            full_redraw,
+        };
+    }
+
+    pub const fn frame_stats(&self) -> ZdmFrameStats {
+        self.frame_stats
     }
 
     pub fn mark_dirty(&mut self, slot: usize) {
