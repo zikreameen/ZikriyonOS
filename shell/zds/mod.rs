@@ -438,6 +438,8 @@ impl ZdsServer {
             || surface_id == 0
             || wm_slot >= MAX_ZDS_SURFACES
             || (visible && bounds.is_empty())
+            || bounds.x.checked_add(bounds.width).is_none()
+            || bounds.y.checked_add(bounds.height).is_none()
         {
             return false;
         }
