@@ -2,7 +2,7 @@
 set -euo pipefail
 
 required=(
-  core/sys core/fb shell/wm shell/dock shell/launcher
+  core/sys core/fb shell/wm shell/zdm shell/dock shell/launcher
   apps/terminal apps/files apps/zinkyte apps/settings apps/store
   themes/paper-glass packages/zikpkg initramfs kernel ci docs
 )
