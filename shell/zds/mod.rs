@@ -275,6 +275,8 @@ pub struct ZdsServer {
     surfaces: [ZdsSurface; MAX_ZDS_SURFACES],
     events: ZdsEventQueue,
     focused_surface: u32,
+    pointer_capture_surface: u32,
+    pointer_capture_button: u16,
     generation: u32,
     sequence: u32,
 }
@@ -287,6 +289,8 @@ impl ZdsServer {
             surfaces: [ZdsSurface::EMPTY; MAX_ZDS_SURFACES],
             events: ZdsEventQueue::new(),
             focused_surface: 0,
+            pointer_capture_surface: 0,
+            pointer_capture_button: 0,
             generation: 1,
             sequence: 0,
         }
