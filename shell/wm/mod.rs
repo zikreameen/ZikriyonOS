@@ -1642,9 +1642,9 @@ fn lq_nth(n: usize) -> i32 {
 unsafe fn draw_launcher() {
     let t = theme();
     // Paper Glass launcher: three-column pinned-app grid.
-    let px = 72u32;
+    let pw = 484u32;
+    let px = FB_W.saturating_sub(pw) / 2;
     let py = 90u32;
-    let pw = 384u32;
     let ph = 2 * 64 + 62;
     fb_rect(px + 5, py + 6, pw, ph, t.panel_shadow.0, t.panel_shadow.1, t.panel_shadow.2);
     fb_rect(px, py, pw, ph, t.panel.0, t.panel.1, t.panel.2);
@@ -1661,20 +1661,20 @@ unsafe fn draw_launcher() {
     let mut j = 0usize;
     while i < LAUNCH_ITEMS.len() {
         if lq_match(i) {
-            let col = j % 3;
-            let row = j / 3;
-            let tx = px + 10 + col as u32 * 122;
+            let col = j % 4;
+            let row = j / 4;
+            let tx = px + 10 + col as u32 * 116;
             let ty = py + 56 + row as u32 * 64;
             let sel = i == LAUNCH_SEL;
             let tile = if sel { t.launcher_tile_selected } else { t.launcher_tile };
-            fb_rect(tx, ty, 116, 56, tile.0, tile.1, tile.2);
+            fb_rect(tx, ty, 110, 56, tile.0, tile.1, tile.2);
             if sel {
-                fb_rect(tx, ty, 116, 2, c_amber().0, c_amber().1, c_amber().2);
+                fb_rect(tx, ty, 110, 2, c_amber().0, c_amber().1, c_amber().2);
             }
             let icon = if sel { t.accent } else { t.icon_colors[i % t.icon_colors.len()] };
-            fb_rect(tx + 42, ty + 5, 32, 30, icon.0, icon.1, icon.2);
+            fb_rect(tx + 39, ty + 5, 32, 30, icon.0, icon.1, icon.2);
             let label = LAUNCH_ITEMS[i];
-            let label_x = tx + (116u32.saturating_sub(label.len() as u32 * 7)) / 2;
+            let label_x = tx + (110u32.saturating_sub(label.len() as u32 * 7)) / 2;
             draw_compact_text(label_x, ty + 42, label, 1, t.text);
             j += 1;
         }
@@ -3707,10 +3707,11 @@ pub fn gui_run() {
                             draw_all();
                             continue;
                         }
-                        if value == 1 && LAUNCHER && CUR_X >= 82 && CUR_X < 82 + 3 * 122 && CUR_Y >= 146 && CUR_Y < 146 + 2 * 64 {
-                            let col = ((CUR_X - 82) / 122) as usize;
+                        let launcher_x = FB_W.saturating_sub(484) / 2;
+                        if value == 1 && LAUNCHER && CUR_X >= launcher_x + 10 && CUR_X < launcher_x + 10 + 4 * 116 && CUR_Y >= 146 && CUR_Y < 146 + 2 * 64 {
+                            let col = ((CUR_X - launcher_x - 10) / 116) as usize;
                             let row = ((CUR_Y - 146) / 64) as usize;
-                            let sel = lq_nth(row * 3 + col);
+                            let sel = lq_nth(row * 4 + col);
                             if sel >= 0 {
                                 LAUNCH_SEL = sel as usize;
                                 launch_choose();
