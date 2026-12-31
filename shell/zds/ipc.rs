@@ -10,6 +10,77 @@ use crate::sys;
 pub const SOL_SOCKET: i32 = 1;
 pub const SO_PEERCRED: i32 = 17;
 
+pub const MAX_ZDS_IPC_CLIENTS: usize = 7;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ZdsClientSession {
+    pub pid: i32,
+    pub app_id: u16,
+    pub process_generation: u32,
+    pub client_id: u32,
+}
+
+impl ZdsClientSession {
+    pub const EMPTY: Self = Self { pid: 0, app_id: 0, process_generation: 0, client_id: 0 };
+    pub const fn is_valid(self) -> bool { self.pid > 1 && self.app_id != 0 && self.client_id != 0 }
+}
+
+/// Fixed-capacity table populated only after kernel credential verification.
+pub struct ZdsClientRegistry {
+    sessions: [ZdsClientSession; MAX_ZDS_IPC_CLIENTS],
+    len: usize,
+}
+
+impl ZdsClientRegistry {
+    pub const fn new() -> Self {
+        Self { sessions: [ZdsClientSession::EMPTY; MAX_ZDS_IPC_CLIENTS], len: 0 }
+    }
+
+    pub const fn len(&self) -> usize { self.len }
+    pub const fn is_full(&self) -> bool { self.len == MAX_ZDS_IPC_CLIENTS }
+
+    pub fn register(&mut self, peer: ZdsAuthenticatedPeer) -> Option<ZdsClientSession> {
+        if peer.pid <= 1 || peer.uid != 0 || peer.gid != 0
+            || peer.app_id == 0 || peer.generation == 0 || peer.client_id == 0
+            || self.sessions.iter().any(|s| s.is_valid() && (s.pid == peer.pid || s.client_id == peer.client_id))
+        {
+            return None;
+        }
+        let slot = self.sessions.iter().position(|s| !s.is_valid())?;
+        let session = ZdsClientSession {
+            pid: peer.pid,
+            app_id: peer.app_id,
+            process_generation: peer.generation,
+            client_id: peer.client_id,
+        };
+        self.sessions[slot] = session;
+        self.len += 1;
+        Some(session)
+    }
+
+    pub fn lookup_client(&self, client_id: u32) -> Option<ZdsClientSession> {
+        self.sessions.iter().copied().find(|s| s.is_valid() && s.client_id == client_id)
+    }
+
+    pub fn lookup_pid(&self, pid: i32) -> Option<ZdsClientSession> {
+        self.sessions.iter().copied().find(|s| s.is_valid() && s.pid == pid)
+    }
+
+    pub fn is_authorized(&self, client_id: u32, process_generation: u32) -> bool {
+        self.lookup_client(client_id)
+            .map(|s| s.process_generation == process_generation)
+            .unwrap_or(false)
+    }
+
+    pub fn remove(&mut self, client_id: u32) -> Option<ZdsClientSession> {
+        let slot = self.sessions.iter().position(|s| s.is_valid() && s.client_id == client_id)?;
+        let session = self.sessions[slot];
+        self.sessions[slot] = ZdsClientSession::EMPTY;
+        self.len -= 1;
+        Some(session)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub struct ZdsPeerCredentials {
