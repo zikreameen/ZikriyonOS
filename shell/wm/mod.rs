@@ -2200,19 +2200,48 @@ unsafe fn toggle_max(idx: usize) {
 unsafe fn sync_zdm_surfaces() {
     let manager = &mut crate::zdm::ZDM;
     manager.set_screen_size(FB_W, FB_H);
+
+    let display_format = match FB_BPP {
+        32 => Some(crate::zds::ZdsPixelFormat::Bgra32),
+        24 => Some(crate::zds::ZdsPixelFormat::Bgr24),
+        16 => Some(crate::zds::ZdsPixelFormat::Rgb565),
+        _ => None,
+    };
+    if let Some(format) = display_format {
+        let _ = crate::zds::ZDS.sync_display(
+            0, FB_W, FB_H, FB_STRIDE, FB_BPP, format, true,
+        );
+    }
+
     let mut z = 0usize;
     while z < 7 {
         let idx = ORDER[z];
         if idx < 7 {
             let w = &WINS[idx];
+            let bounds = crate::compositor::Rect::new(w.x, w.y, w.w, w.h);
+            let visible = !CLOSED[idx];
             let _ = manager.sync_surface(
                 idx,
                 w.title,
-                crate::compositor::Rect::new(w.x, w.y, w.w, w.h),
+                bounds,
                 z,
                 FOCUS == idx,
-                !CLOSED[idx],
+                visible,
             );
+            if visible {
+                let _ = crate::zds::ZDS.sync_surface(
+                    idx as u32 + 1,
+                    idx as u32 + 1,
+                    idx,
+                    bounds,
+                    z,
+                    crate::zds::ZdsPixelFormat::Bgra32,
+                    true,
+                    FOCUS == idx,
+                );
+            } else {
+                let _ = crate::zds::ZDS.unregister_surface(idx as u32 + 1);
+            }
         }
         z += 1;
     }
