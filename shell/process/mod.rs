@@ -87,11 +87,17 @@ impl ProcessRegistry {
 }
 
 pub struct ProcessManager {
-    pub registry: ProcessRegistry,
+    registry: ProcessRegistry,
 }
 
 impl ProcessManager {
     pub const fn new() -> Self { Self { registry: ProcessRegistry::new() } }
+
+    pub fn is_managed_pid(&self, pid: i32) -> bool { self.registry.contains_pid(pid) }
+
+    pub fn lookup_pid(&self, pid: i32) -> Option<ProcessRecord> { self.registry.lookup(pid) }
+
+    pub const fn active_count(&self) -> usize { self.registry.len() }
 
     /// Spawn a registered app as a separate process. Path, argv, and envp must be
     /// NUL-terminated static byte/pointer arrays. The child immediately execs.
@@ -125,7 +131,7 @@ impl ProcessManager {
             Err(error) => {
                 // Capacity was checked before fork and PIDs are unique. Defensive
                 // failure must not leave a child untracked.
-                sys::exit_group(127);
+                let _ = sys::kill(child_pid as isize, 9);
                 Err(error)
             }
         }
