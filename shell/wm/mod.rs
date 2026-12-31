@@ -312,7 +312,7 @@ static mut LAUNCH_SEL: usize = 0;
 static mut FILE_LINES: [[u8; 58]; 8] = [[0; 58]; 8];
 static mut FILE_LEN: [usize; 8] = [0; 8];
 static mut FILE_N: usize = 0;
-const LAUNCH_ITEMS: [&str; 8] = ["Terminal", "zos", "Files", "System", "Settings", "Editor", "Calc", "Quit"];
+const LAUNCH_ITEMS: [&str; 6] = ["Terminal", "Files", "Zinkyte", "Settings", "Zikriyon Store", "Text Editor"];
 
 /// Read a directory and keep the first 8 names for the files window.
 unsafe fn files_load(dir: &str) {
@@ -1614,7 +1614,7 @@ fn lq_match(i: usize) -> bool {
 fn lq_count() -> usize {
     let mut n = 0usize;
     let mut i = 0usize;
-    while i < 8 {
+    while i < LAUNCH_ITEMS.len() {
         if lq_match(i) {
             n += 1;
         }
@@ -1627,7 +1627,7 @@ fn lq_count() -> usize {
 fn lq_nth(n: usize) -> i32 {
     let mut k = 0usize;
     let mut i = 0usize;
-    while i < 8 {
+    while i < LAUNCH_ITEMS.len() {
         if lq_match(i) {
             if k == n {
                 return i as i32;
@@ -1645,7 +1645,7 @@ unsafe fn draw_launcher() {
     let px = 72u32;
     let py = 90u32;
     let pw = 384u32;
-    let ph = 4 * 64 + 62;
+    let ph = 2 * 64 + 62;
     fb_rect(px + 5, py + 6, pw, ph, t.panel_shadow.0, t.panel_shadow.1, t.panel_shadow.2);
     fb_rect(px, py, pw, ph, t.panel.0, t.panel.1, t.panel.2);
     fb_rect(px, py, pw, 2, c_amber().0, c_amber().1, c_amber().2);
@@ -1659,22 +1659,23 @@ unsafe fn draw_launcher() {
     }
     let mut i = 0usize;
     let mut j = 0usize;
-    while i < 8 {
+    while i < LAUNCH_ITEMS.len() {
         if lq_match(i) {
-            let col = j % 2;
-            let row = j / 2;
-            let tx = px + 12 + col as u32 * 182;
+            let col = j % 3;
+            let row = j / 3;
+            let tx = px + 10 + col as u32 * 122;
             let ty = py + 56 + row as u32 * 64;
             let sel = i == LAUNCH_SEL;
             let tile = if sel { t.launcher_tile_selected } else { t.launcher_tile };
-            fb_rect(tx, ty, 172, 56, tile.0, tile.1, tile.2);
+            fb_rect(tx, ty, 116, 56, tile.0, tile.1, tile.2);
             if sel {
-                fb_rect(tx, ty, 172, 2, c_amber().0, c_amber().1, c_amber().2);
+                fb_rect(tx, ty, 116, 2, c_amber().0, c_amber().1, c_amber().2);
             }
             let icon = if sel { t.accent } else { t.icon_colors[i % t.icon_colors.len()] };
-            fb_rect(tx + 10, ty + 12, 32, 32, icon.0, icon.1, icon.2);
-            fb_text(tx + 22, ty + 22, LAUNCH_ITEMS[i].split_at(1).0, 1, c_text().0, c_text().1, c_text().2);
-            fb_text(tx + 50, ty + 22, LAUNCH_ITEMS[i], 1, c_text().0, c_text().1, c_text().2);
+            fb_rect(tx + 42, ty + 5, 32, 30, icon.0, icon.1, icon.2);
+            let label = LAUNCH_ITEMS[i];
+            let label_x = tx + (116u32.saturating_sub(label.len() as u32 * 7)) / 2;
+            draw_compact_text(label_x, ty + 42, label, 1, t.text);
             j += 1;
         }
         i += 1;
@@ -1692,40 +1693,32 @@ unsafe fn launch_choose() {
             FOCUS = 0;
         }
         1 => {
-            CLOSED[1] = false;
-            MINI[1] = false;
-            FOCUS = 1;
-        }
-        2 => {
-            files_load("/etc");
+            files_load("/home");
             CLOSED[3] = false;
             MINI[3] = false;
             FOCUS = 3;
         }
-        3 => {
-            CLOSED[2] = false;
-            MINI[2] = false;
-            FOCUS = 2;
+        2 => {
+            ZK = true;
+            ZK_INLEN = 0;
+            ZK_N = 0;
         }
-        4 => {
+        3 => {
             settings_build();
             CLOSED[4] = false;
             MINI[4] = false;
             FOCUS = 4;
+        }
+        4 => {
+            STORE = true;
+            STORE_SEL = 0;
         }
         5 => {
             CLOSED[5] = false;
             MINI[5] = false;
             FOCUS = 5;
         }
-        6 => {
-            CLOSED[6] = false;
-            MINI[6] = false;
-            FOCUS = 6;
-        }
-        _ => {
-            QUIT = true;
-        }
+        _ => {}
     }
     LAUNCHER = false;
 }
