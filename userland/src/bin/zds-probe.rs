@@ -9,6 +9,7 @@ const SYS_WRITE: usize = 1;
 const SYS_CLOSE: usize = 3;
 const SYS_SOCKET: usize = 41;
 const SYS_CONNECT: usize = 42;
+const SYS_NANOSLEEP: usize = 35;
 const SYS_EXIT_GROUP: usize = 231;
 const AF_UNIX: usize = 1;
 const SOCK_STREAM: usize = 1;
@@ -51,6 +52,12 @@ pub unsafe extern "C" fn memcpy(destination: *mut u8, source: *const u8, count: 
 struct SockAddrUn {
     family: u16,
     path: [u8; 108],
+}
+
+#[repr(C)]
+struct Timespec {
+    seconds: i64,
+    nanoseconds: i64,
 }
 
 #[inline(always)]
@@ -178,6 +185,14 @@ unsafe fn response_ok(
         && get_u32(frame, 12) == request_id
         && get_u32(frame, 16) == 0
         && get_u16(frame, HEADER_LEN) == 0
+}
+
+unsafe fn sleep_ms(milliseconds: u64) {
+    let request = Timespec {
+        seconds: (milliseconds / 1000) as i64,
+        nanoseconds: ((milliseconds % 1000) * 1_000_000) as i64,
+    };
+    let _ = syscall3(SYS_NANOSLEEP, &request as *const Timespec as usize, 0, 0);
 }
 
 unsafe fn close_and_exit(fd: isize, code: i32) -> ! {
@@ -309,27 +324,51 @@ pub extern "C" fn zds_probe_main() -> ! {
         }
         request_id += 1;
 
+        // Wait for a real keyboard press routed to this focused app surface.
+        // The boot smoke test injects one key through the QEMU monitor.
         let event_limit = 8u16;
-        if !send_request(fd, EVENT_READ, request_id, &event_limit.to_le_bytes()) {
-            close_and_exit(fd, 18);
+        let mut key_seen = false;
+        let mut attempts = 0usize;
+        while attempts < 100 && !key_seen {
+            if !send_request(fd, EVENT_READ, request_id, &event_limit.to_le_bytes()) {
+                close_and_exit(fd, 18);
+            }
+            let event_len = read_response_frame(fd, &mut response);
+            if event_len < 24
+                || &response[0..4] != b"ZDS1"
+                || get_u16(&response, 4) != 1
+                || get_u16(&response, 6) != RESPONSE_OPCODE
+                || get_u32(&response, 8) as usize != event_len
+                || get_u32(&response, 12) != request_id
+                || get_u32(&response, 16) != 0
+                || get_u16(&response, HEADER_LEN) != 0
+            {
+                close_and_exit(fd, 19);
+            }
+            let event_count = get_u16(&response, 22) as usize;
+            if event_count > 8 || event_len != 24 + event_count * 24 {
+                close_and_exit(fd, 20);
+            }
+            let mut event_index = 0usize;
+            while event_index < event_count {
+                let event_offset = 24 + event_index * 24;
+                let kind = response[event_offset];
+                let value = get_u32(&response, event_offset + 4);
+                let event_surface = get_u32(&response, event_offset + 20);
+                if kind == 7 && value == 1 && event_surface == handle {
+                    key_seen = true;
+                }
+                event_index += 1;
+            }
+            request_id += 1;
+            attempts += 1;
+            if !key_seen {
+                sleep_ms(50);
+            }
         }
-        let event_len = read_response_frame(fd, &mut response);
-        if event_len < 24
-            || &response[0..4] != b"ZDS1"
-            || get_u16(&response, 4) != 1
-            || get_u16(&response, 6) != RESPONSE_OPCODE
-            || get_u32(&response, 8) as usize != event_len
-            || get_u32(&response, 12) != request_id
-            || get_u32(&response, 16) != 0
-            || get_u16(&response, HEADER_LEN) != 0
-        {
-            close_and_exit(fd, 19);
+        if !key_seen {
+            close_and_exit(fd, 22);
         }
-        let event_count = get_u16(&response, 22) as usize;
-        if event_count > 8 || event_len != 24 + event_count * 24 {
-            close_and_exit(fd, 20);
-        }
-        request_id += 1;
 
         // Destroy must retire the exact server-issued handle and release its ZDM lease.
         if !send_request(fd, SURFACE_DESTROY, request_id, &handle_payload)
