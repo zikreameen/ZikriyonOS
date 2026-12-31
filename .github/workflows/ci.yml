@@ -176,8 +176,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Generate and validate all eight PCM WAV cues
         run: |
-          python3 assets/sounds/paper-glass/generate.py --output-dir /tmp/paper-glass-sounds
-          python3 tests/check_paper_glass_audio.py /tmp/paper-glass-sounds
+          python3 assets/sounds/paper-glass/generate.py --output-dir /tmp/paper-glass-sounds-a
+          python3 assets/sounds/paper-glass/generate.py --output-dir /tmp/paper-glass-sounds-b
+          python3 tests/check_paper_glass_audio.py /tmp/paper-glass-sounds-a
+          diff -qr /tmp/paper-glass-sounds-a /tmp/paper-glass-sounds-b
       - name: Test no_std cue registry, coalescing and rate limits
         run: |
           rustc --edition=2021 --test tests/zdm_audio_tests.rs -o /tmp/zikriyon-audio-tests
