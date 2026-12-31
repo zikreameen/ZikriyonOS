@@ -754,10 +754,11 @@ impl ZdsServer {
         if !found {
             return false;
         }
+        let previous_focus = self.focused_surface;
         for surface in self.surfaces.iter_mut() {
             surface.active = surface.is_valid() && surface.surface_id == surface_id && surface.visible;
         }
-        if self.focused_surface == surface_id {
+        if previous_focus == surface_id {
             return true;
         }
         self.focused_surface = surface_id;
@@ -766,11 +767,20 @@ impl ZdsServer {
                 && surface.surface_id == surface_id
                 && surface.wm_slot as usize >= MAX_ZDS_WM_SURFACES
         });
-        if target_is_app {
-            self.emit(ZdsEventKind::FocusChanged, client_id, surface_id, 0, 0, 1, 0, 0)
-        } else {
-            true
+        if target_is_app
+            && !self.emit(ZdsEventKind::FocusChanged, client_id, surface_id, 0, 0, 1, 0, 0)
+        {
+            // The focus transition is not committed unless its lifecycle event
+            // can be delivered. Restore the previous focus and active flags.
+            self.focused_surface = previous_focus;
+            for surface in self.surfaces.iter_mut() {
+                surface.active = surface.is_valid()
+                    && surface.surface_id == previous_focus
+                    && surface.visible;
+            }
+            return false;
         }
+        true
     }
 
     pub fn route_key(&mut self, code: u16, pressed: bool) -> bool {

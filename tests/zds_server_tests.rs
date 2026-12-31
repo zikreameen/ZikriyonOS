@@ -132,6 +132,29 @@ fn invalid_focus_request_does_not_clear_current_focus() {
 }
 
 #[test]
+fn focus_event_queue_overflow_preserves_previous_focus_and_active_surface() {
+    let mut server = ZdsServer::new();
+    assert!(server.sync_surface(
+        7, 701, zds::MAX_ZDS_WM_SURFACES, Rect::new(0, 0, 40, 40),
+        zds::MAX_ZDS_WM_SURFACES, ZdsPixelFormat::Bgra32, true, false,
+    ));
+    assert!(server.sync_surface(
+        7, 702, zds::MAX_ZDS_WM_SURFACES + 1, Rect::new(50, 0, 40, 40),
+        zds::MAX_ZDS_WM_SURFACES + 1, ZdsPixelFormat::Bgra32, true, false,
+    ));
+    assert!(server.set_focus(701));
+    // Two registration events plus the first focus event already occupy three
+    // entries in this client's bounded event share.
+    for _ in 0..(zds::MAX_ZDS_EVENTS_PER_CLIENT - 3) {
+        assert!(server.route_key(30, true));
+    }
+    assert!(!server.set_focus(702));
+    assert_eq!(server.focused_surface(), 701);
+    assert!(server.surface(zds::MAX_ZDS_WM_SURFACES).unwrap().active);
+    assert!(!server.surface(zds::MAX_ZDS_WM_SURFACES + 1).unwrap().active);
+}
+
+#[test]
 fn surface_slot_cannot_be_reassigned_to_another_client() {
     let mut server = ZdsServer::new();
     assert!(server.sync_surface(
