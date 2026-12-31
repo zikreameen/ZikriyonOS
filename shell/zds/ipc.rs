@@ -708,8 +708,8 @@ mod transport_tests {
         [sockets[0] as isize, sockets[1] as isize]
     }
 
-    fn hello_frame(request_id: u32) -> [u8; RESPONSE_LEN] {
-        let mut frame = [0u8; RESPONSE_LEN];
+    fn hello_frame(request_id: u32) -> [u8; crate::zds::protocol::ZDS_HEADER_LEN] {
+        let mut frame = [0u8; crate::zds::protocol::ZDS_HEADER_LEN];
         frame[0..4].copy_from_slice(b"ZDS1");
         frame[4..6].copy_from_slice(&1u16.to_le_bytes());
         frame[6..8].copy_from_slice(&(crate::zds::protocol::ZdsOpcode::Hello as u16).to_le_bytes());
