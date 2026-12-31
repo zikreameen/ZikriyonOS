@@ -65,3 +65,38 @@ fn socket_credential_reader_rejects_invalid_fd_and_reports_kernel_failure() {
         Err(ipc::ZdsPeerAuthError::CredentialReadFailed(-95))
     );
 }
+
+#[test]
+fn authenticated_client_sessions_are_bounded_and_generation_checked() {
+    let mut sessions = ipc::ZdsClientRegistry::new();
+    let peer = ipc::ZdsAuthenticatedPeer {
+        pid: 42, uid: 0, gid: 0, app_id: 7, generation: 11, client_id: 11,
+    };
+    let session = sessions.register(peer).unwrap();
+    assert_eq!(session.pid, 42);
+    assert_eq!(sessions.lookup_client(11), Some(session));
+    assert_eq!(sessions.lookup_pid(42), Some(session));
+    assert!(sessions.is_authorized(11, 11));
+    assert!(!sessions.is_authorized(11, 12));
+    assert!(sessions.register(peer).is_none());
+    assert_eq!(sessions.remove(11), Some(session));
+    assert_eq!(sessions.lookup_client(11), None);
+    assert_eq!(sessions.len(), 0);
+}
+
+#[test]
+fn authenticated_client_sessions_enforce_fixed_capacity() {
+    let mut sessions = ipc::ZdsClientRegistry::new();
+    for index in 0..ipc::MAX_ZDS_IPC_CLIENTS {
+        let pid = 100 + index as i32;
+        let generation = index as u32 + 1;
+        assert!(sessions.register(ipc::ZdsAuthenticatedPeer {
+            pid, uid: 0, gid: 0, app_id: index as u16 + 1,
+            generation, client_id: generation,
+        }).is_some());
+    }
+    assert!(sessions.is_full());
+    assert!(sessions.register(ipc::ZdsAuthenticatedPeer {
+        pid: 999, uid: 0, gid: 0, app_id: 99, generation: 99, client_id: 99,
+    }).is_none());
+}
