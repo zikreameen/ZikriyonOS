@@ -1721,7 +1721,9 @@ unsafe fn launch_choose() {
         }
         _ => {}
     }
-    crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::WindowOpen, mono_ms());
+    if !QUIT {
+        crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::WindowOpen, mono_ms());
+    }
     LAUNCHER = false;
 }
 
@@ -3591,6 +3593,7 @@ pub fn gui_run() {
                         if value == 1 && CUR_X < 62 && CUR_Y < 64 {
                             // the Z emblem: toggle the launcher
                             LAUNCHER = !LAUNCHER;
+                            if LAUNCHER { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
                             LAUNCH_SEL = 0;
                             draw_all();
                             continue;
@@ -3598,6 +3601,7 @@ pub fn gui_run() {
                         if value == 1 && CUR_Y >= FB_H.saturating_sub(theme().dock_height) {
                             if CUR_X >= 16 && CUR_X < 56 {
                                 LAUNCHER = !LAUNCHER;
+                                if LAUNCHER { crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
                                 LAUNCH_SEL = 0;
                             } else if CUR_X >= 72 && CUR_X < 72 + 5 * 44 {
                                 let slot = ((CUR_X - 72) / 44) as usize;
