@@ -70,11 +70,11 @@ fn client_event_drain_respects_output_capacity_without_dropping_events() {
 fn disconnect_cleanup_discards_only_retired_clients_pending_events() {
     let mut server = ZdsServer::new();
     assert!(server.sync_surface(
-        11, 101, 0, Rect::new(0, 0, 40, 40), 0,
+        11, 101, zds::MAX_ZDS_WM_SURFACES, Rect::new(0, 0, 40, 40), zds::MAX_ZDS_WM_SURFACES,
         ZdsPixelFormat::Bgra32, true, false,
     ));
     assert!(server.sync_surface(
-        22, 202, 1, Rect::new(50, 50, 40, 40), 1,
+        22, 202, zds::MAX_ZDS_WM_SURFACES + 1, Rect::new(50, 50, 40, 40), zds::MAX_ZDS_WM_SURFACES + 1,
         ZdsPixelFormat::Bgra32, true, false,
     ));
     assert!(server.route_pointer(10, 10, 1, true));
