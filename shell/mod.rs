@@ -262,7 +262,7 @@ fn replace_line(len: usize, new_line: &[u8]) {
     }
 }
 
-const BUILTIN_NAMES: [&str; 37] = [
+const BUILTIN_NAMES: [&str; 38] = [
     "help", "clear", "uname", "hostname", "ls", "cat", "echo", "pwd", "cd", "mkdir", "rm",
     "touch", "cp", "mv", "mkfs", "install", "mount", "umount", "chmod", "stat", "df", "sync",
     "free", "dmesg", "ps", "lsblk", "uptime", "date", "hwclock", "sleep", "head", "tail",
