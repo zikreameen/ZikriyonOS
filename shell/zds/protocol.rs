@@ -706,4 +706,77 @@ mod tests {
         let mut out = [0u8; 4];
         assert_eq!(encode_request_payload(ZdsRequest::SurfaceDestroy { handle: 0 }, &mut out), Err(ZdsProtocolError::InvalidPayload));
     }
+
+    #[test]
+    fn bounded_decoders_survive_truncation_and_single_bit_frame_mutations() {
+        let requests = [
+            ZdsRequest::Hello,
+            ZdsRequest::SurfaceCreate(ZdsSurfaceCreateRequest {
+                x: 3, y: 5, width: 640, height: 480, format: 0, visible: true,
+            }),
+            ZdsRequest::SurfaceUpdate(ZdsSurfaceUpdateRequest {
+                handle: 0x1020, x: 7, y: 11, width: 320, height: 200, visible: false,
+            }),
+            ZdsRequest::SurfaceDestroy { handle: 77 },
+            ZdsRequest::FocusRequest { handle: 88 },
+            ZdsRequest::EventRead { max_events: 16 },
+            ZdsRequest::SurfacePixels(ZdsSurfacePixelsRequest {
+                handle: 99,
+                offset: 12,
+                data_len: 4,
+                data: {
+                    let mut bytes = [0u8; ZDS_MAX_PIXEL_WRITE_LEN];
+                    bytes[..4].copy_from_slice(&[1, 2, 3, 4]);
+                    bytes
+                },
+            }),
+        ];
+
+        for request in requests {
+            let mut frame = [0u8; ZDS_MAX_MESSAGE_LEN];
+            let len = encode_request_frame(&mut frame, request, 0xfeed).unwrap();
+
+            // Every incomplete prefix must be rejected safely, without indexing
+            // beyond the supplied frame.
+            for prefix_len in 0..len {
+                let _ = decode_request_frame(&frame[..prefix_len]);
+            }
+
+            // Exercise every bit in every header and payload byte. Mutations may
+            // remain valid or be rejected, but must never panic or read out of bounds.
+            for byte_index in 0..len {
+                for bit in 0..8 {
+                    let mut mutated = frame;
+                    mutated[byte_index] ^= 1 << bit;
+                    let _ = decode_request_frame(&mutated[..len]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn event_response_decoder_survives_mutated_counts_and_payload_bytes() {
+        let mut frame = [0u8; ZDS_HEADER_LEN + 4 + ZDS_EVENT_WIRE_LEN];
+        let len = frame.len();
+        encode_header(&mut frame, ZdsOpcode::Response, len, 123).unwrap();
+        write_u16(&mut frame, ZDS_HEADER_LEN, 0);
+        write_u16(&mut frame, ZDS_HEADER_LEN + 2, 1);
+        let event = ZDS_HEADER_LEN + 4;
+        frame[event] = 8;
+        frame[event + 1] = 0;
+        write_u16(&mut frame, event + 2, 30);
+        write_u32(&mut frame, event + 16, 1);
+        write_u32(&mut frame, event + 20, 42);
+
+        for byte_index in 0..len {
+            for bit in 0..8 {
+                let mut mutated = frame;
+                mutated[byte_index] ^= 1 << bit;
+                let mut out = [ZdsWireEvent::EMPTY; ZDS_MAX_EVENT_RESPONSE_BATCH];
+                let _ = decode_event_response(&mutated, &mut out);
+                let _ = decode_response_handle(&mutated);
+            }
+        }
+    }
+
 }
