@@ -286,14 +286,12 @@ impl ZdmManager {
         if length == 0 {
             return false;
         }
-        let exact_app_geometry = slot >= ZDM_APP_SURFACE_START;
-        if surface.buffer_len >= length
-            && if exact_app_geometry {
-                surface.buffer_width == width && surface.buffer_height == height
-            } else {
-                surface.buffer_width >= width && surface.buffer_height >= height
-            }
-        {
+        let dimensions_match = if slot >= ZDM_APP_SURFACE_START {
+            surface.buffer_width == width && surface.buffer_height == height
+        } else {
+            surface.buffer_width >= width && surface.buffer_height >= height
+        };
+        if surface.buffer_len >= length && dimensions_match {
             return true;
         }
 
