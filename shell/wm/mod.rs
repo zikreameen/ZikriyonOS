@@ -2145,7 +2145,31 @@ unsafe fn toggle_max(idx: usize) {
     }
 }
 
+/// Mirror the live WM state into ZDM's bounded surface registry.
+/// The legacy renderer remains active until the next step consumes these buffers.
+unsafe fn sync_zdm_surfaces() {
+    let manager = &mut crate::zdm::ZDM;
+    manager.set_screen_size(FB_W, FB_H);
+    let mut z = 0usize;
+    while z < 7 {
+        let idx = ORDER[z];
+        if idx < 7 {
+            let w = &WINS[idx];
+            let _ = manager.sync_surface(
+                idx,
+                w.title,
+                crate::compositor::Rect::new(w.x, w.y, w.w, w.h),
+                z,
+                FOCUS == idx,
+                !CLOSED[idx],
+            );
+        }
+        z += 1;
+    }
+}
+
 unsafe fn draw_now() {
+    sync_zdm_surfaces();
     let t = theme();
     // draw into the back buffer (no flicker), then blit
     if BACK.is_null() {
@@ -2264,6 +2288,7 @@ unsafe fn draw_now() {
         core::ptr::copy_nonoverlapping(BACK, crate::fb::FB, FB_LEN);
         crate::fb::FB_TARGET = core::ptr::null_mut();
     }
+    crate::zdm::ZDM.finish_legacy_full_redraw();
 
 }
 
