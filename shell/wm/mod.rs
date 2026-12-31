@@ -191,7 +191,7 @@ struct Win {
 static mut WINS: [Win; 7] = [
     Win { x: 354, y: 150, w: 590, h: 350, title: "zik-sh — terminal", body: "" },
     Win { x: 620, y: 210, w: 400, h: 200, title: "zos", body: "hello    1.0  installed\nsysinfo  1.0  installed\nmotd     1.0  -\nzikcalc  1.0  -" },
-    Win { x: 400, y: 470, w: 380, h: 170, title: "system", body: "kernel  7.3.11-ZIKOS\nshell   zik-sh\nserver  ZikD\nwm      ZikWM (Noor)" },
+    Win { x: 400, y: 470, w: 380, h: 260, title: "system", body: "kernel  7.3.11-ZIKOS\nshell   zik-sh\nserver  ZikD\nwm      ZikWM (Noor)" },
     Win { x: 650, y: 330, w: 470, h: 286, title: "files — /home", body: "" },
     Win { x: 200, y: 430, w: 300, h: 150, title: "settings", body: "" },
     Win { x: 980, y: 120, w: 280, h: 220, title: "notes", body: "" },
@@ -285,6 +285,14 @@ fn c_text() -> Rgb { theme().text }
 fn c_dim() -> Rgb { theme().muted }
 
 static mut DRAW_PENDING: bool = false;
+static mut LAST_DRAWN_CURSOR_X: u32 = 0;
+static mut LAST_DRAWN_CURSOR_Y: u32 = 0;
+static mut CURSOR_DRAWN: bool = false;
+static mut CURSOR_DIRTY: bool = true;
+static mut LAST_DOCK_TICK_MS: u64 = 0;
+static mut LAST_DRAWN_WP: usize = 99;
+static mut LAST_DRAWN_DARK: bool = false;
+static mut LAST_OVERLAY_ACTIVE: bool = false;
 static mut FRAC_X: i32 = 0;
 static mut FRAC_Y: i32 = 0;
 static mut ALT_DOWN: bool = false;
@@ -1018,6 +1026,23 @@ unsafe fn draw_sysmon(w: &Win) {
     fb_text(w.x + 12, y, "shell   zik-sh (no_std, no_libc)", 1, c_dim().0, c_dim().1, c_dim().2);
     y += 14;
     fb_text(w.x + 12, y, "server  ZikD  wm  ZikWM (Noor)", 1, c_dim().0, c_dim().1, c_dim().2);
+    let stats = crate::zdm::ZDM.frame_stats();
+    y += 18;
+    fb_text(w.x + 12, y, "REPAINT", 1, c_text().0, c_text().1, c_text().2);
+    draw_u64(w.x + 82, y, stats.repainted_pixels, c_text());
+    fb_text(w.x + 176, y, "px", 1, c_dim().0, c_dim().1, c_dim().2);
+    y += 16;
+    fb_text(w.x + 12, y, "SCANOUT", 1, c_text().0, c_text().1, c_text().2);
+    draw_u64(w.x + 82, y, stats.scanout_bytes, c_text());
+    fb_text(w.x + 176, y, "bytes", 1, c_dim().0, c_dim().1, c_dim().2);
+    y += 16;
+    fb_text(w.x + 12, y, "REGIONS", 1, c_text().0, c_text().1, c_text().2);
+    draw_u64(w.x + 82, y, stats.regions as u64, c_text());
+    fb_text(w.x + 140, y, if stats.full_redraw { "full" } else { "partial" }, 1, c_dim().0, c_dim().1, c_dim().2);
+    y += 16;
+    fb_text(w.x + 12, y, "FRAME", 1, c_text().0, c_text().1, c_text().2);
+    draw_u64(w.x + 82, y, stats.elapsed_ms, c_text());
+    fb_text(w.x + 140, y, "ms", 1, c_dim().0, c_dim().1, c_dim().2);
 }
 
 /// About ZikriyonOS panel (Cosmic): system widget pe click.
@@ -1963,6 +1988,32 @@ unsafe fn draw_icon_tile(x: u32, y: u32, base: (u8, u8, u8), glyph: &str) {
     }
 }
 
+unsafe fn draw_u64(x: u32, y: u32, mut value: u64, color: Rgb) {
+    let mut digits = [0u8; 20];
+    let mut len = 0usize;
+    if value == 0 {
+        digits[0] = b'0';
+        len = 1;
+    } else {
+        while value > 0 && len < digits.len() {
+            digits[len] = b'0' + (value % 10) as u8;
+            value /= 10;
+            len += 1;
+        }
+    }
+    let mut i = 0usize;
+    while i < len / 2 {
+        let j = len - 1 - i;
+        let temp = digits[i];
+        digits[i] = digits[j];
+        digits[j] = temp;
+        i += 1;
+    }
+    if let Ok(text) = core::str::from_utf8(&digits[..len]) {
+        fb_text(x, y, text, 1, color.0, color.1, color.2);
+    }
+}
+
 fn parse_kb(line: &str) -> u64 {
     let mut value = 0u64;
     for c in line.bytes() {
@@ -2145,130 +2196,267 @@ unsafe fn toggle_max(idx: usize) {
     }
 }
 
-unsafe fn draw_now() {
-    let t = theme();
-    // draw into the back buffer (no flicker), then blit
-    if BACK.is_null() {
-        let p = mmap(0, FB_LEN, 3, 0x22, -1, 0); // PROT_READ|WRITE, MAP_PRIVATE|ANONYMOUS
-        if p > 0 {
-            BACK = p as *mut u8;
+/// Mirror the live WM state into ZDM's bounded surface registry.
+unsafe fn sync_zdm_surfaces() {
+    let manager = &mut crate::zdm::ZDM;
+    manager.set_screen_size(FB_W, FB_H);
+    let mut z = 0usize;
+    while z < 7 {
+        let idx = ORDER[z];
+        if idx < 7 {
+            let w = &WINS[idx];
+            let _ = manager.sync_surface(
+                idx,
+                w.title,
+                crate::compositor::Rect::new(w.x, w.y, w.w, w.h),
+                z,
+                FOCUS == idx,
+                !CLOSED[idx],
+            );
         }
+        z += 1;
     }
-    if !BACK.is_null() {
-        crate::fb::FB_TARGET = BACK;
-    }
-    draw_desktop();
-    // windows in z-order (bottom -> top); the focused one last
+}
+
+/// Render every dirty window into its own transparent BGRA32 surface.
+unsafe fn render_zdm_surfaces() {
     let mut i = 0usize;
     while i < 7 {
         let idx = ORDER[i];
         if !CLOSED[idx] {
-            draw_window(idx, idx == FOCUS);
+            if let Some(surface) = crate::zdm::ZDM.get(idx).copied() {
+                if surface.dirty && surface.is_allocated() {
+                    core::ptr::write_bytes(surface.buffer, 0, surface.buffer_len);
+                    crate::fb::fb_clip_clear();
+                    crate::fb::fb_target_set(
+                        surface.buffer,
+                        surface.buffer_width,
+                        surface.buffer_height,
+                        surface.stride,
+                        32,
+                        surface.buffer_len,
+                        surface.origin_x,
+                        surface.origin_y,
+                    );
+                    draw_window(idx, idx == FOCUS);
+                    crate::fb::fb_target_set(BACK, FB_W, FB_H, FB_STRIDE, FB_BPP, FB_LEN, 0, 0);
+                    crate::zdm::ZDM.mark_rendered(idx);
+                }
+            }
         }
         i += 1;
     }
-    // status line (bottom-left)
+}
+
+/// Paint the complete scene through the active framebuffer clip. Every layer is
+/// replayed in z-order, so moving/closing a window correctly reveals lower layers.
+unsafe fn draw_scene_region() {
+    let t = theme();
+    draw_desktop();
+    let mut i = 0usize;
+    while i < 7 {
+        let idx = ORDER[i];
+        if !CLOSED[idx] {
+            if !BACK.is_null() {
+                if let Some(surface) = crate::zdm::ZDM.get(idx).copied() {
+                    if surface.is_allocated() {
+                        let _ = crate::fb::fb_blit_surface(
+                            surface.buffer,
+                            surface.stride,
+                            surface.buffer_width,
+                            surface.buffer_height,
+                            surface.origin_x,
+                            surface.origin_y,
+                        );
+                    } else {
+                        draw_window(idx, idx == FOCUS);
+                    }
+                } else {
+                    draw_window(idx, idx == FOCUS);
+                }
+            } else {
+                draw_window(idx, idx == FOCUS);
+            }
+        }
+        i += 1;
+    }
     fb_text(72, FB_H - 18, "ZikD  ZikWM (Noor)   Tab: focus  F1: apps  F4: close  F5: maximise  drag/corner: move/resize  Esc: quit", 1, c_dim().0, c_dim().1, c_dim().2);
-    if LAUNCHER {
-        draw_launcher();
-    }
-    if CTX {
-        draw_cc_text();
-    }
-    if VIEW {
-        draw_view();
-    }
-    if KEYS {
-        draw_keys();
-    }
-    if POWER {
-        draw_power();
-    }
-    if ABOUT {
-        draw_about();
-    }
+    if LAUNCHER { draw_launcher(); }
+    if CTX { draw_cc_text(); }
+    if VIEW { draw_view(); }
+    if KEYS { draw_keys(); }
+    if POWER { draw_power(); }
+    if ABOUT { draw_about(); }
     draw_dock();
-    if QS {
-        draw_qs();
-    }
-    if NOTIF {
-        draw_notif();
-    }
-    if CAL {
-        draw_cal();
-    }
-    if INST {
-        draw_inst();
-    }
-    if OV {
-        draw_ov();
-    }
-    if STORE {
-        draw_store();
-    }
-    if ZK {
-        draw_zk();
-    }
-    // mouse cursor: classic arrow with a dark outline + drop shadow (3D look)
+    if QS { draw_qs(); }
+    if NOTIF { draw_notif(); }
+    if CAL { draw_cal(); }
+    if INST { draw_inst(); }
+    if OV { draw_ov(); }
+    if STORE { draw_store(); }
+    if ZK { draw_zk(); }
+
     let cx = CUR_X;
     let cy = CUR_Y;
     const CURSOR: [&str; 17] = [
-        "X...........",
-        "XX..........",
-        "X#X.........",
-        "X##X........",
-        "X###X.......",
-        "X####X......",
-        "X#####X.....",
-        "X######X....",
-        "X#######X...",
-        "X########X..",
-        "X#########X.",
-        "X##########X",
-        "X#####XXXXX.",
-        "X##X##X.....",
-        "X#X.X##X....",
-        "XX..X##X....",
+        "X...........", "XX..........", "X#X.........", "X##X........",
+        "X###X.......", "X####X......", "X#####X.....", "X######X....",
+        "X#######X...", "X########X..", "X#########X.", "X##########X",
+        "X#####XXXXX.", "X##X##X.....", "X#X.X##X....", "XX..X##X....",
         "X....X##X...",
     ];
-    // drop shadow first (offset +2,+2)
-    let mut r = 0usize;
-    while r < CURSOR.len() {
-        let row = CURSOR[r].as_bytes();
-        let mut c = 0usize;
-        while c < row.len() {
-            if row[c] == b'X' || row[c] == b'#' {
-                fb_put(cx + c as u32 + 2, cy + r as u32 + 2, t.cursor_shadow.0, t.cursor_shadow.1, t.cursor_shadow.2);
+    let mut row_index = 0usize;
+    while row_index < CURSOR.len() {
+        let row = CURSOR[row_index].as_bytes();
+        let mut col = 0usize;
+        while col < row.len() {
+            if row[col] == b'X' || row[col] == b'#' {
+                fb_put(cx + col as u32 + 2, cy + row_index as u32 + 2,
+                    t.cursor_shadow.0, t.cursor_shadow.1, t.cursor_shadow.2);
             }
-            c += 1;
+            col += 1;
         }
-        r += 1;
+        row_index += 1;
     }
-    // outline (dark) + fill (white)
-    r = 0;
-    while r < CURSOR.len() {
-        let row = CURSOR[r].as_bytes();
-        let mut c = 0usize;
-        while c < row.len() {
-            if row[c] == b'X' {
-                fb_put(cx + c as u32, cy + r as u32, t.cursor_outline.0, t.cursor_outline.1, t.cursor_outline.2);
-            } else if row[c] == b'#' {
-                fb_put(cx + c as u32, cy + r as u32, t.cursor_fill.0, t.cursor_fill.1, t.cursor_fill.2);
+    row_index = 0;
+    while row_index < CURSOR.len() {
+        let row = CURSOR[row_index].as_bytes();
+        let mut col = 0usize;
+        while col < row.len() {
+            if row[col] == b'X' {
+                fb_put(cx + col as u32, cy + row_index as u32,
+                    t.cursor_outline.0, t.cursor_outline.1, t.cursor_outline.2);
+            } else if row[col] == b'#' {
+                fb_put(cx + col as u32, cy + row_index as u32,
+                    t.cursor_fill.0, t.cursor_fill.1, t.cursor_fill.2);
             }
-            c += 1;
+            col += 1;
         }
-        r += 1;
+        row_index += 1;
     }
-    // blit the back buffer to the framebuffer
-    if !BACK.is_null() {
-        core::ptr::copy_nonoverlapping(BACK, crate::fb::FB, FB_LEN);
-        crate::fb::FB_TARGET = core::ptr::null_mut();
+}
+
+unsafe fn draw_now() {
+    let frame_started = mono_ms();
+    sync_zdm_surfaces();
+    if BACK.is_null() {
+        let p = mmap(0, FB_LEN, 3, 0x22, -1, 0);
+        if p > 0 {
+            BACK = p as *mut u8;
+        }
     }
 
+    let overlay_active = LAUNCHER || CTX || VIEW || KEYS || POWER || ABOUT
+        || QS || NOTIF || CAL || INST || OV || STORE || ZK;
+    if WP != LAST_DRAWN_WP || THEME_DARK != LAST_DRAWN_DARK
+        || overlay_active || LAST_OVERLAY_ACTIVE
+    {
+        crate::zdm::ZDM.damage_full_screen();
+    }
+    LAST_DRAWN_WP = WP;
+    LAST_DRAWN_DARK = THEME_DARK;
+    LAST_OVERLAY_ACTIVE = overlay_active;
+
+    if CURSOR_DIRTY {
+        if CURSOR_DRAWN {
+            crate::zdm::ZDM.damage(crate::compositor::Rect::new(
+                LAST_DRAWN_CURSOR_X, LAST_DRAWN_CURSOR_Y, 19, 19,
+            ));
+        }
+        crate::zdm::ZDM.damage(crate::compositor::Rect::new(CUR_X, CUR_Y, 19, 19));
+        LAST_DRAWN_CURSOR_X = CUR_X;
+        LAST_DRAWN_CURSOR_Y = CUR_Y;
+        CURSOR_DRAWN = true;
+        CURSOR_DIRTY = false;
+    }
+
+    let mut regions = 0u32;
+    let mut repainted_pixels = 0u64;
+    let mut scanout_bytes = 0u64;
+    let mut full_redraw: bool;
+    let bytes_per_pixel = (FB_BPP / 8) as u64;
+
+    if !BACK.is_null() {
+        render_zdm_surfaces();
+        let queued_full = crate::zdm::ZDM.needs_full_redraw();
+        let damage_count = crate::zdm::ZDM.damage_len();
+        let fallback_full = queued_full || damage_count == 0;
+        full_redraw = fallback_full;
+        let region_count = if fallback_full { 1 } else { damage_count };
+        let mut flush_failed = false;
+        let mut region_index = 0usize;
+        while region_index < region_count {
+            let rect = if fallback_full {
+                crate::compositor::Rect::new(0, 0, FB_W, FB_H)
+            } else {
+                crate::zdm::ZDM.damage_at(region_index)
+                    .unwrap_or(crate::compositor::Rect::new(0, 0, FB_W, FB_H))
+            };
+            crate::fb::fb_target_set(BACK, FB_W, FB_H, FB_STRIDE, FB_BPP, FB_LEN, 0, 0);
+            crate::fb::fb_clip_set(rect.x, rect.y, rect.width, rect.height);
+            draw_scene_region();
+            crate::fb::fb_clip_clear();
+            if !crate::fb::fb_flush_rect(rect.x, rect.y, rect.width, rect.height) {
+                flush_failed = true;
+            }
+            let area = (rect.width as u64).saturating_mul(rect.height as u64);
+            repainted_pixels = repainted_pixels.saturating_add(area);
+            scanout_bytes = scanout_bytes.saturating_add(area.saturating_mul(bytes_per_pixel));
+            regions = regions.saturating_add(1);
+            region_index += 1;
+        }
+        if flush_failed {
+            if !crate::fb::FB.is_null() {
+                core::ptr::copy_nonoverlapping(BACK, crate::fb::FB, FB_LEN);
+            }
+            // A failed regional copy is recovered with one complete scanout copy.
+            full_redraw = true;
+            regions = 1;
+            repainted_pixels = (FB_W as u64).saturating_mul(FB_H as u64);
+            scanout_bytes = repainted_pixels.saturating_mul(bytes_per_pixel);
+        }
+        crate::fb::fb_target_reset();
+    } else {
+        crate::fb::fb_clip_clear();
+        crate::fb::fb_target_reset();
+        draw_scene_region();
+        full_redraw = true;
+        regions = 1;
+        repainted_pixels = (FB_W as u64).saturating_mul(FB_H as u64);
+        scanout_bytes = repainted_pixels.saturating_mul(bytes_per_pixel);
+    }
+
+    crate::zdm::ZDM.record_frame(
+        regions,
+        repainted_pixels,
+        scanout_bytes,
+        mono_ms().saturating_sub(frame_started),
+        full_redraw,
+    );
+    crate::zdm::ZDM.finish_legacy_full_redraw();
 }
 
 /// Request a redraw (the loop flushes it once per poll cycle — no per-event full redraws).
+unsafe fn draw_dock_only() {
+    crate::zdm::ZDM.damage(crate::compositor::Rect::new(
+        0,
+        FB_H.saturating_sub(theme().dock_height.saturating_add(theme().shadow_pad)),
+        FB_W,
+        theme().dock_height.saturating_add(theme().shadow_pad),
+    ));
+    DRAW_PENDING = true;
+}
+
+/// Generic state/input redraw. The focused surface, dock, and cursor are invalidated.
 unsafe fn draw_all() {
+    crate::zdm::ZDM.mark_dirty(FOCUS);
+    crate::zdm::ZDM.damage(crate::compositor::Rect::new(
+        0,
+        FB_H.saturating_sub(theme().dock_height.saturating_add(theme().shadow_pad)),
+        FB_W,
+        theme().dock_height.saturating_add(theme().shadow_pad),
+    ));
+    CURSOR_DIRTY = true;
     DRAW_PENDING = true;
 }
 
@@ -2590,6 +2778,11 @@ pub fn gui_run() {
         draw_all();
         let mut ev = [0u8; 24];
         loop {
+            let dock_tick = mono_ms();
+            if dock_tick.saturating_sub(LAST_DOCK_TICK_MS) >= 1000 {
+                LAST_DOCK_TICK_MS = dock_tick;
+                draw_dock_only();
+            }
             if DRAW_PENDING {
                 DRAW_PENDING = false;
                 draw_now();

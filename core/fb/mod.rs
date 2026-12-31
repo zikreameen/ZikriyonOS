@@ -64,6 +64,66 @@ pub static mut FB_H: u32 = 0;
 pub static mut FB_BPP: u32 = 0;
 pub static mut FB_STRIDE: u32 = 0;
 pub static mut FB_LEN: usize = 0;
+/// Active off-screen target geometry. A null FB_TARGET means direct scanout.
+pub static mut FB_TARGET_WIDTH: u32 = 0;
+pub static mut FB_TARGET_HEIGHT: u32 = 0;
+pub static mut FB_TARGET_STRIDE: u32 = 0;
+pub static mut FB_TARGET_BPP: u32 = 0;
+pub static mut FB_TARGET_LEN: usize = 0;
+pub static mut FB_TARGET_ORIGIN_X: u32 = 0;
+pub static mut FB_TARGET_ORIGIN_Y: u32 = 0;
+pub static mut FB_CLIP_ENABLED: bool = false;
+pub static mut FB_CLIP_X: u32 = 0;
+pub static mut FB_CLIP_Y: u32 = 0;
+pub static mut FB_CLIP_W: u32 = 0;
+pub static mut FB_CLIP_H: u32 = 0;
+
+pub unsafe fn fb_target_set(
+    buffer: *mut u8,
+    width: u32,
+    height: u32,
+    stride: u32,
+    bpp: u32,
+    len: usize,
+    origin_x: u32,
+    origin_y: u32,
+) {
+    FB_TARGET = buffer;
+    FB_TARGET_WIDTH = width;
+    FB_TARGET_HEIGHT = height;
+    FB_TARGET_STRIDE = stride;
+    FB_TARGET_BPP = bpp;
+    FB_TARGET_LEN = len;
+    FB_TARGET_ORIGIN_X = origin_x;
+    FB_TARGET_ORIGIN_Y = origin_y;
+}
+
+pub unsafe fn fb_clip_set(x: u32, y: u32, width: u32, height: u32) {
+    FB_CLIP_X = x.min(FB_W);
+    FB_CLIP_Y = y.min(FB_H);
+    FB_CLIP_W = x.saturating_add(width).min(FB_W).saturating_sub(FB_CLIP_X);
+    FB_CLIP_H = y.saturating_add(height).min(FB_H).saturating_sub(FB_CLIP_Y);
+    FB_CLIP_ENABLED = true;
+}
+
+pub unsafe fn fb_clip_clear() {
+    FB_CLIP_ENABLED = false;
+    FB_CLIP_X = 0;
+    FB_CLIP_Y = 0;
+    FB_CLIP_W = 0;
+    FB_CLIP_H = 0;
+}
+
+pub unsafe fn fb_target_reset() {
+    FB_TARGET = core::ptr::null_mut();
+    FB_TARGET_WIDTH = 0;
+    FB_TARGET_HEIGHT = 0;
+    FB_TARGET_STRIDE = 0;
+    FB_TARGET_BPP = 0;
+    FB_TARGET_LEN = 0;
+    FB_TARGET_ORIGIN_X = 0;
+    FB_TARGET_ORIGIN_Y = 0;
+}
 
 pub unsafe fn fb_open() -> bool {
     if !FB.is_null() {
@@ -107,29 +167,69 @@ pub unsafe fn fb_open() -> bool {
 }
 
 pub unsafe fn fb_put(x: u32, y: u32, r: u8, g: u8, b: u8) {
-    if x >= FB_W || y >= FB_H {
+    if FB_CLIP_ENABLED
+        && (x < FB_CLIP_X || y < FB_CLIP_Y
+            || x >= FB_CLIP_X.saturating_add(FB_CLIP_W)
+            || y >= FB_CLIP_Y.saturating_add(FB_CLIP_H))
+    {
         return;
     }
-    let bpp = FB_BPP / 8;
-    let off = (y * FB_STRIDE + x * bpp) as usize;
-    if off + bpp as usize > FB_LEN {
+    if !FB_TARGET.is_null() {
+        if x < FB_TARGET_ORIGIN_X || y < FB_TARGET_ORIGIN_Y {
+            return;
+        }
+        let tx = x - FB_TARGET_ORIGIN_X;
+        let ty = y - FB_TARGET_ORIGIN_Y;
+        if tx >= FB_TARGET_WIDTH || ty >= FB_TARGET_HEIGHT {
+            return;
+        }
+        let bytes = FB_TARGET_BPP / 8;
+        let off = (ty as usize)
+            .saturating_mul(FB_TARGET_STRIDE as usize)
+            .saturating_add((tx as usize).saturating_mul(bytes as usize));
+        if bytes == 0 || off.saturating_add(bytes as usize) > FB_TARGET_LEN {
+            return;
+        }
+        let p = FB_TARGET.add(off);
+        if bytes == 4 {
+            *p = b;
+            *p.add(1) = g;
+            *p.add(2) = r;
+            *p.add(3) = 255;
+        } else if bytes == 3 {
+            *p = b;
+            *p.add(1) = g;
+            *p.add(2) = r;
+        } else if bytes == 2 {
+            let v = (((r as u16 >> 3) << 11) | ((g as u16 >> 2) << 5) | (b as u16 >> 3)) as u16;
+            *(p as *mut u16) = v;
+        }
         return;
     }
-    let base = if FB_TARGET.is_null() { FB } else { FB_TARGET };
-    let p = base.add(off);
-    if bpp == 4 {
+
+    if x >= FB_W || y >= FB_H || FB.is_null() {
+        return;
+    }
+    let bytes = FB_BPP / 8;
+    let off = (y as usize)
+        .saturating_mul(FB_STRIDE as usize)
+        .saturating_add((x as usize).saturating_mul(bytes as usize));
+    if bytes == 0 || off.saturating_add(bytes as usize) > FB_LEN {
+        return;
+    }
+    let p = FB.add(off);
+    if bytes == 4 {
         *p = b;
         *p.add(1) = g;
         *p.add(2) = r;
         *p.add(3) = 0;
-    } else if bpp == 3 {
+    } else if bytes == 3 {
         *p = b;
         *p.add(1) = g;
         *p.add(2) = r;
-    } else if bpp == 2 {
+    } else if bytes == 2 {
         let v = (((r as u16 >> 3) << 11) | ((g as u16 >> 2) << 5) | (b as u16 >> 3)) as u16;
-        let q = p as *mut u16;
-        *q = v;
+        *(p as *mut u16) = v;
     }
 }
 
@@ -172,20 +272,114 @@ pub unsafe fn fb_blit_bgrx(src: *const u8, width: u32, height: u32) -> bool {
         return false;
     }
 
-    if FB_BPP == 32 && FB_W == width && FB_STRIDE as usize == src_stride && FB_LEN >= src_len {
+    if !FB_CLIP_ENABLED && FB_BPP == 32 && FB_W == width && FB_STRIDE as usize == src_stride && FB_LEN >= src_len {
         core::ptr::copy_nonoverlapping(src, dst, src_len);
         return true;
     }
 
-    let mut y = 0u32;
-    while y < height {
-        let mut x = 0u32;
-        while x < width {
+    let x_start = if FB_CLIP_ENABLED { FB_CLIP_X.min(width) } else { 0 };
+    let y_start = if FB_CLIP_ENABLED { FB_CLIP_Y.min(height) } else { 0 };
+    let x_end = if FB_CLIP_ENABLED {
+        FB_CLIP_X.saturating_add(FB_CLIP_W).min(width)
+    } else {
+        width
+    };
+    let y_end = if FB_CLIP_ENABLED {
+        FB_CLIP_Y.saturating_add(FB_CLIP_H).min(height)
+    } else {
+        height
+    };
+    let mut y = y_start;
+    while y < y_end {
+        let mut x = x_start;
+        while x < x_end {
             let pixel = src.add(y as usize * src_stride + x as usize * 4);
             fb_put(x, y, *pixel.add(2), *pixel.add(1), *pixel);
             x += 1;
         }
         y += 1;
+    }
+    true
+}
+
+/// Composite a transparent BGRA32 window surface into the currently selected target.
+pub unsafe fn fb_blit_surface(
+    src: *const u8,
+    src_stride: u32,
+    width: u32,
+    height: u32,
+    dst_x: u32,
+    dst_y: u32,
+) -> bool {
+    if src.is_null() || FB_TARGET.is_null() || width == 0 || height == 0
+        || (src_stride as usize) < (width as usize).saturating_mul(4)
+    {
+        return false;
+    }
+    let x_start = if FB_CLIP_ENABLED { FB_CLIP_X.saturating_sub(dst_x).min(width) } else { 0 };
+    let y_start = if FB_CLIP_ENABLED { FB_CLIP_Y.saturating_sub(dst_y).min(height) } else { 0 };
+    let x_end = if FB_CLIP_ENABLED {
+        FB_CLIP_X.saturating_add(FB_CLIP_W).saturating_sub(dst_x).min(width)
+    } else {
+        width
+    };
+    let y_end = if FB_CLIP_ENABLED {
+        FB_CLIP_Y.saturating_add(FB_CLIP_H).saturating_sub(dst_y).min(height)
+    } else {
+        height
+    };
+    let mut y = y_start;
+    while y < y_end {
+        let mut x = x_start;
+        while x < x_end {
+            let off = (y as usize)
+                .saturating_mul(src_stride as usize)
+                .saturating_add((x as usize).saturating_mul(4));
+            let pixel = src.add(off);
+            if *pixel.add(3) != 0 {
+                fb_put(
+                    dst_x.saturating_add(x),
+                    dst_y.saturating_add(y),
+                    *pixel.add(2),
+                    *pixel.add(1),
+                    *pixel,
+                );
+            }
+            x += 1;
+        }
+        y += 1;
+    }
+    true
+}
+
+pub unsafe fn fb_flush_rect(x: u32, y: u32, width: u32, height: u32) -> bool {
+    if FB.is_null() || FB_TARGET.is_null()
+        || FB_TARGET_ORIGIN_X != 0 || FB_TARGET_ORIGIN_Y != 0
+        || FB_TARGET_BPP != FB_BPP || FB_TARGET_STRIDE != FB_STRIDE
+    {
+        return false;
+    }
+    let x0 = x.min(FB_W);
+    let y0 = y.min(FB_H);
+    let x1 = x.saturating_add(width).min(FB_W);
+    let y1 = y.saturating_add(height).min(FB_H);
+    if x1 <= x0 || y1 <= y0 {
+        return true;
+    }
+    let bytes = (FB_BPP / 8) as usize;
+    let row_bytes = (x1 - x0) as usize * bytes;
+    let mut row = y0;
+    while row < y1 {
+        let off = (row as usize)
+            .saturating_mul(FB_STRIDE as usize)
+            .saturating_add((x0 as usize).saturating_mul(bytes));
+        if off.saturating_add(row_bytes) > FB_LEN
+            || off.saturating_add(row_bytes) > FB_TARGET_LEN
+        {
+            return false;
+        }
+        core::ptr::copy_nonoverlapping(FB_TARGET.add(off), FB.add(off), row_bytes);
+        row += 1;
     }
     true
 }
@@ -203,14 +397,27 @@ pub unsafe fn fb_fill(r: u8, g: u8, b: u8) {
 }
 
 pub unsafe fn fb_rect(x: u32, y: u32, w: u32, h: u32, r: u8, g: u8, b: u8) {
-    let mut j = 0;
-    while j < h {
-        let mut i = 0;
-        while i < w {
-            fb_put(x + i, y + j, r, g, b);
-            i += 1;
+    let mut x0 = x;
+    let mut y0 = y;
+    let mut x1 = x.saturating_add(w);
+    let mut y1 = y.saturating_add(h);
+    if FB_CLIP_ENABLED {
+        x0 = x0.max(FB_CLIP_X);
+        y0 = y0.max(FB_CLIP_Y);
+        x1 = x1.min(FB_CLIP_X.saturating_add(FB_CLIP_W));
+        y1 = y1.min(FB_CLIP_Y.saturating_add(FB_CLIP_H));
+    }
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    let mut py = y0;
+    while py < y1 {
+        let mut px = x0;
+        while px < x1 {
+            fb_put(px, py, r, g, b);
+            px += 1;
         }
-        j += 1;
+        py += 1;
     }
 }
 

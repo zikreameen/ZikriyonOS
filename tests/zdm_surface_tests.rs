@@ -1,0 +1,215 @@
+#[path = "../core/compositor/mod.rs"]
+mod compositor;
+
+mod sys {
+    pub const O_RDWR: usize = 2;
+    static mut TEST_BUFFER: [u8; 65_536] = [0; 65_536];
+
+    pub unsafe fn mmap(
+        _addr: usize,
+        len: usize,
+        _prot: usize,
+        _flags: usize,
+        _fd: isize,
+        _off: usize,
+    ) -> isize {
+        if len > 65_536 {
+            return -12;
+        }
+        core::ptr::addr_of_mut!(TEST_BUFFER).cast::<u8>() as isize
+    }
+
+    pub unsafe fn munmap(_addr: *mut u8, _len: usize) -> isize {
+        0
+    }
+
+    pub unsafe fn openat(_path: *const u8, _flags: usize, _mode: usize) -> isize { -1 }
+    pub unsafe fn ioctl(_fd: isize, _request: usize, _arg: usize) -> isize { -1 }
+    pub unsafe fn close(_fd: isize) -> isize { 0 }
+    pub unsafe fn read(_fd: isize, _buf: *mut u8, _len: usize) -> isize { -1 }
+}
+
+mod shell {
+    pub fn read_file(_path: &str, _buf: &mut [u8]) -> isize { -1 }
+}
+
+#[path = "../core/fb/mod.rs"]
+mod fb;
+
+#[path = "../shell/zdm/mod.rs"]
+mod zdm;
+
+use compositor::{DirtyRects, Rect, SHADOW_PAD};
+
+#[test]
+fn rect_clipping_handles_edges_and_saturating_bounds() {
+    assert_eq!(
+        Rect::new(90, 90, 30, 30).clipped(100, 100),
+        Rect::new(90, 90, 10, 10)
+    );
+    assert_eq!(
+        Rect::new(u32::MAX - 2, 4, 20, 5).clipped(100, 100),
+        Rect::new(100, 4, 0, 5)
+    );
+}
+
+#[test]
+fn touching_damage_is_coalesced_after_shadow_expansion() {
+    let mut damage = DirtyRects::new();
+    damage.add(Rect::new(20, 20, 10, 10), 100, 100);
+    damage.add(Rect::new(46, 20, 10, 10), 100, 100);
+    assert_eq!(damage.len(), 1);
+    assert_eq!(damage.get(0), Some(Rect::new(12, 12, 52, 26)));
+}
+
+#[test]
+fn offscreen_damage_is_ignored_and_queue_overflow_falls_back() {
+    let mut damage = DirtyRects::new();
+    damage.add(Rect::new(200, 200, 10, 10), 100, 100);
+    assert!(damage.is_empty());
+
+    for i in 0..17u32 {
+        damage.add(Rect::new(2 + i * 40, 2, 2, 2), 1000, 100);
+    }
+    assert!(damage.needs_full_redraw());
+    assert_eq!(damage.len(), 0);
+}
+
+#[test]
+fn zdm_allocates_surface_and_tracks_movement_damage() {
+    let mut manager = zdm::ZdmManager::new();
+    manager.set_screen_size(200, 160);
+    manager.finish_legacy_full_redraw();
+
+    let first = Rect::new(10, 12, 24, 18);
+    assert!(unsafe { manager.sync_surface(0, "Terminal", first, 0, true, true) });
+    let surface = manager.get(0).unwrap();
+    assert!(surface.is_allocated());
+    assert_eq!(surface.stride, (24 + SHADOW_PAD * 2) * 4);
+    assert_eq!(surface.origin_x, 2);
+    assert_eq!(surface.origin_y, 4);
+    assert_eq!(surface.title, "Terminal");
+    assert!(surface.active);
+    assert!(surface.dirty);
+
+    manager.finish_legacy_full_redraw();
+    let moved = Rect::new(100, 80, 24, 18);
+    assert!(unsafe { manager.sync_surface(0, "Terminal", moved, 1, false, true) });
+    assert_eq!(manager.damage_len(), 2);
+    assert_eq!(manager.damage_at(0), Some(Rect::new(2, 4, 40, 34)));
+    assert_eq!(manager.damage_at(1), Some(Rect::new(92, 72, 40, 34)));
+    let moved_surface = manager.get(0).unwrap();
+    assert_eq!(moved_surface.origin_x, 92);
+    assert_eq!(moved_surface.origin_y, 72);
+    assert_eq!(moved_surface.z_index, 1);
+    assert!(!moved_surface.active);
+}
+
+#[test]
+fn zdm_rejects_slots_outside_fixed_capacity() {
+    let mut manager = zdm::ZdmManager::new();
+    manager.set_screen_size(100, 100);
+    assert!(!unsafe {
+        manager.sync_surface(
+            zdm::MAX_ZDM_SURFACES,
+            "invalid",
+            Rect::new(0, 0, 10, 10),
+            0,
+            false,
+            false,
+        )
+    });
+}
+
+#[test]
+fn zdm_records_frame_repaint_metrics() {
+    let mut manager = zdm::ZdmManager::new();
+    manager.record_frame(3, 640, 2_560, 4, false);
+    let stats = manager.frame_stats();
+    assert_eq!(stats.regions, 3);
+    assert_eq!(stats.repainted_pixels, 640);
+    assert_eq!(stats.scanout_bytes, 2_560);
+    assert_eq!(stats.elapsed_ms, 4);
+    assert!(!stats.full_redraw);
+}
+
+static mut TEST_SCANOUT: [u8; 400] = [0; 400];
+static mut TEST_BACK: [u8; 400] = [0; 400];
+
+#[test]
+fn framebuffer_clip_and_flush_touch_only_the_requested_region() {
+    unsafe {
+        let scanout = core::ptr::addr_of_mut!(TEST_SCANOUT).cast::<u8>();
+        let back = core::ptr::addr_of_mut!(TEST_BACK).cast::<u8>();
+        core::ptr::write_bytes(scanout, 0, 400);
+        core::ptr::write_bytes(back, 0, 400);
+        fb::FB = scanout;
+        fb::FB_W = 10;
+        fb::FB_H = 10;
+        fb::FB_BPP = 32;
+        fb::FB_STRIDE = 40;
+        fb::FB_LEN = 400;
+        fb::fb_target_set(back, 10, 10, 40, 32, 400, 0, 0);
+        fb::fb_clip_set(2, 3, 4, 2);
+        fb::fb_rect(0, 0, 10, 10, 255, 0, 0);
+
+        let mut y = 0usize;
+        while y < 10 {
+            let mut x = 0usize;
+            while x < 10 {
+                let off = (y * 10 + x) * 4;
+                let inside = (2..6).contains(&x) && (3..5).contains(&y);
+                assert_eq!(*back.add(off + 2) == 255, inside);
+                assert_eq!(*back.add(off + 3) == 255, inside);
+                x += 1;
+            }
+            y += 1;
+        }
+
+        assert!(fb::fb_flush_rect(2, 3, 4, 2));
+        let mut y = 0usize;
+        while y < 10 {
+            let mut x = 0usize;
+            while x < 10 {
+                let off = (y * 10 + x) * 4;
+                let inside = (2..6).contains(&x) && (3..5).contains(&y);
+                if inside {
+                    assert_eq!(*scanout.add(off + 2), 255);
+                    assert_eq!(*scanout.add(off + 3), 255);
+                } else {
+                    assert_eq!(*scanout.add(off), 0);
+                    assert_eq!(*scanout.add(off + 1), 0);
+                    assert_eq!(*scanout.add(off + 2), 0);
+                    assert_eq!(*scanout.add(off + 3), 0);
+                }
+                x += 1;
+            }
+            y += 1;
+        }
+
+        core::ptr::write_bytes(back, 0, 400);
+        fb::fb_clip_set(3, 3, 1, 1);
+        let source = [0u8, 0, 255, 255, 0, 255, 0, 255,
+                      255, 0, 0, 255, 255, 255, 255, 255];
+        assert!(fb::fb_blit_surface(source.as_ptr(), 8, 2, 2, 2, 2));
+        let expected = (3 * 10 + 3) * 4;
+        assert_eq!(*back.add(expected + 2), 255);
+        assert_eq!(*back.add(expected + 3), 255);
+        assert_eq!(*back.add(expected), 255);
+
+        // Opaque upper surfaces cover lower surfaces; transparent pixels reveal them.
+        fb::fb_clip_clear();
+        let bottom = [0u8, 0, 255, 255];
+        let transparent = [0u8, 0, 0, 0];
+        let top = [255u8, 0, 0, 255];
+        assert!(fb::fb_blit_surface(bottom.as_ptr(), 4, 1, 1, 4, 4));
+        assert!(fb::fb_blit_surface(transparent.as_ptr(), 4, 1, 1, 4, 4));
+        let overlap = (4 * 10 + 4) * 4;
+        assert_eq!(*back.add(overlap + 2), 255);
+        assert_eq!(*back.add(overlap + 3), 255);
+        assert!(fb::fb_blit_surface(top.as_ptr(), 4, 1, 1, 4, 4));
+        assert_eq!(*back.add(overlap), 255);
+        assert_eq!(*back.add(overlap + 2), 0);
+        fb::fb_target_reset();
+    }
+}
