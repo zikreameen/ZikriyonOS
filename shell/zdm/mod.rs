@@ -449,6 +449,21 @@ impl ZdmManager {
         self.frame_stats
     }
 
+    /// Write pixels only through the exact app-slot lease issued to an
+    /// authenticated process generation. App IPC must use this API rather than
+    /// supplying a compositor slot directly.
+    pub fn write_app_pixels(
+        &mut self,
+        lease: ZdmAppSlotLease,
+        offset: usize,
+        pixels: &[u8],
+    ) -> Result<(), ZdmPixelWriteError> {
+        if !self.app_slots.owns(lease) {
+            return Err(ZdmPixelWriteError::SurfaceUnavailable);
+        }
+        self.write_pixels(lease.slot as usize, offset, pixels)
+    }
+
     /// Copy a bounded pixel span into ZDM-owned storage. IPC callers pass bytes,
     /// never a pointer into another process. The write marks the owning window dirty.
     pub fn write_pixels(
