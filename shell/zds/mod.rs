@@ -558,6 +558,39 @@ impl ZdsServer {
         delivered
     }
 
+    /// Select a connected output as primary and notify clients about the
+    /// topology migration. Exactly one connected display remains primary.
+    pub fn set_primary_display(&mut self, id: u8) -> bool {
+        if id as usize >= MAX_ZDS_DISPLAYS || !self.displays[id as usize].connected {
+            return false;
+        }
+        if self.displays[id as usize].primary {
+            return true;
+        }
+
+        let mut previous_primary = None;
+        for display in self.displays.iter_mut() {
+            if display.connected && display.primary {
+                previous_primary = Some(*display);
+                display.primary = false;
+            }
+        }
+        self.displays[id as usize].primary = true;
+        let selected = self.displays[id as usize];
+        let mut delivered = true;
+        if let Some(previous) = previous_primary {
+            delivered &= self.broadcast_to_app_clients(
+                ZdsEventKind::DisplayChanged, 0, previous.id, 0, 0,
+                previous.width as i32, previous.height as i32,
+            );
+        }
+        delivered &= self.broadcast_to_app_clients(
+            ZdsEventKind::DisplayChanged, 0, selected.id, 0, 1,
+            selected.width as i32, selected.height as i32,
+        );
+        delivered
+    }
+
     pub fn disconnect_display(&mut self, id: u8) -> bool {
         if id as usize >= MAX_ZDS_DISPLAYS || !self.displays[id as usize].connected {
             return false;
