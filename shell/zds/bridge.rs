@@ -62,8 +62,8 @@ impl ZdsAppSurfaceBridge {
         while attempts <= MAX_ZDS_SURFACES {
             let candidate = self.next_surface_id;
             self.next_surface_id = self.next_surface_id.wrapping_add(1);
-            if self.next_surface_id == 0 {
-                self.next_surface_id = 1;
+            if self.next_surface_id < 0x8000_0000 {
+                self.next_surface_id = 0x8000_0000;
             }
             if candidate != 0 && self.capabilities.lookup(candidate).is_none() {
                 return Ok(candidate);
