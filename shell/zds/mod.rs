@@ -584,7 +584,7 @@ impl ZdsServer {
                     0,
                     display.id,
                     0,
-                    0,
+                    display.primary as i32,
                     display.width as i32,
                     display.height as i32,
                 )
