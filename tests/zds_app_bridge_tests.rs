@@ -444,3 +444,33 @@ fn bridge_create_rolls_back_grants_and_slots_when_compositor_sync_fails() {
     assert_eq!(manager.allocated_app_slots(), 0);
     assert!(server.surface(zdm::ZDM_APP_SURFACE_START).is_none());
 }
+
+
+#[test]
+fn destroy_keeps_lease_and_capability_when_zds_unregister_fails() {
+    let mut bridge = ZdsAppSurfaceBridge::new();
+    let mut manager = screen();
+    let mut server = ZdsServer::new();
+    let grant = bridge.create(
+        &mut manager, &mut server, 151, 20, 111,
+        Rect::new(12, 14, 48, 36), true,
+    ).unwrap();
+    let lease = zdm::ZdmAppSlotLease {
+        client_id: grant.client_id,
+        process_generation: grant.process_generation,
+        slot: grant.wm_slot,
+        generation: grant.slot_generation,
+    };
+
+    // Simulate an inconsistent logical registry. Destroy must not release the
+    // compositor lease or revoke its capability when unregister cannot commit.
+    assert!(server.unregister_surface(grant.surface_id));
+    assert_eq!(
+        bridge.destroy(&mut manager, &mut server, 151, 20, 111, grant.surface_id),
+        Err(ZdsSurfaceBridgeError::ZdsUnavailable),
+    );
+    assert_eq!(bridge.active_surfaces(), 1);
+    assert!(manager.owns_app_slot(lease));
+    assert!(manager.get(grant.wm_slot as usize).unwrap().visible);
+    assert!(bridge.lookup(grant.surface_id).is_some());
+}
