@@ -363,3 +363,21 @@ fn showing_a_hidden_app_surface_raises_it_in_the_global_window_stack() {
     assert_eq!(count, 2);
     assert_eq!(order[count - 1], second.wm_slot as usize);
 }
+
+
+#[test]
+fn display_broadcast_is_deduplicated_for_clients_with_multiple_surfaces() {
+    let mut bridge = ZdsAppSurfaceBridge::new();
+    let mut manager = screen();
+    let mut server = ZdsServer::new();
+    let bounds = Rect::new(10, 10, 40, 30);
+    let _first = bridge.create(&mut manager, &mut server, 121, 17, 71, bounds, false).unwrap();
+    let _second = bridge.create(&mut manager, &mut server, 121, 17, 71, bounds, false).unwrap();
+    assert!(server.sync_display(0, 640, 480, 2560, 32, zds::ZdsPixelFormat::Bgra32, true));
+
+    let mut events = [zds::ZdsEvent::EMPTY; 8];
+    let count = bridge.read_events(&mut server, 121, 17, 71, &mut events).unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(events[0].kind, zds::ZdsEventKind::DisplayConnected);
+    assert_eq!(events[0].client_id, 121);
+}
