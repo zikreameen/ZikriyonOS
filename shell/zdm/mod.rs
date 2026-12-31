@@ -1,8 +1,9 @@
 //! Zikriyon Display Manager (ZDM) surface registry.
 //!
 //! Owns per-window geometry, stacking, focus/visibility state, bounded damage, and
-//! 32-bit BGRA off-screen surface storage. The WM remains the event/input owner while
-//! the renderer is migrated to consume these surfaces in a follow-up integration step.
+//! 32-bit BGRA off-screen surface storage. The WM remains the input/event reader and
+//! orchestrator; it renders dirty windows into these surfaces, composites them in
+//! z-order through clipped damage regions, and flushes those regions to scanout.
 
 use crate::compositor::{DirtyRects, Rect, SHADOW_PAD};
 use crate::sys::{mmap, munmap};
