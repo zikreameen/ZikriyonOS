@@ -44,8 +44,18 @@ fn exit(code: i32) -> ! {
         loop { asm!("ud2", options(noreturn)); }
     }
 }
+core::arch::global_asm!(
+    ".section .text.start, \\\"ax\\\"",
+    ".globl _start",
+    "_start:",
+    "xor ebp, ebp",
+    "and rsp, -16",
+    "call zds_probe_main",
+    "ud2",
+);
+
 #[no_mangle]
-pub extern "C" fn _start() -> ! {
+pub extern "C" fn zds_probe_main() -> ! {
     unsafe {
         let fd = syscall3(SYS_SOCKET, AF_UNIX, SOCK_STREAM, 0);
         if fd < 0 { exit(10); }
