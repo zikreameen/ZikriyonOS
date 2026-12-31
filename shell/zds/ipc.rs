@@ -600,6 +600,18 @@ mod transport_tests {
     }
 
     #[test]
+    fn create_response_returns_server_generated_surface_handle() {
+        let mut client = ZdsIpcClient::EMPTY;
+        ZdsIpcServer::queue_response_with_handle(&mut client, 55, STATUS_OK, 0x1234_5678);
+        assert_eq!(client.tx_len, RESPONSE_HANDLE_LEN);
+        let header = crate::zds::protocol::decode_header(&client.tx[..client.tx_len]).unwrap();
+        assert_eq!(header.opcode, crate::zds::protocol::ZdsOpcode::Response);
+        assert_eq!(header.request_id, 55);
+        assert_eq!(u16::from_le_bytes([client.tx[20], client.tx[21]]), STATUS_OK);
+        assert_eq!(u32::from_le_bytes([client.tx[22], client.tx[23], client.tx[24], client.tx[25]]), 0x1234_5678);
+    }
+
+    #[test]
     fn disconnect_retires_authenticated_session_and_closes_slot() {
         let mut server = ZdsIpcServer::new();
         let peer = ZdsAuthenticatedPeer {
