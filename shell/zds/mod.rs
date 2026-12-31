@@ -597,7 +597,6 @@ impl ZdsServer {
         for surface in self.surfaces.iter_mut() {
             surface.active = surface.is_valid() && surface.surface_id == surface_id && surface.visible;
         }
-        let _ = self.raise_surface(surface_id);
         if self.focused_surface == surface_id {
             return true;
         }
@@ -643,6 +642,7 @@ impl ZdsServer {
         };
         if pressed {
             let _ = self.set_focus(surface.surface_id);
+            let _ = self.raise_surface(surface.surface_id);
         }
         self.emit(
             if button == 0 { ZdsEventKind::PointerMove } else { ZdsEventKind::PointerButton },
