@@ -254,6 +254,7 @@ pub extern "C" fn zds_probe_main() -> ! {
             || get_u16(&response, 6) != RESPONSE_OPCODE
             || get_u32(&response, 8) != 26
             || get_u32(&response, 12) != 2
+            || get_u32(&response, 16) != 0
             || get_u16(&response, HEADER_LEN) != 0
         {
             close_and_exit(fd, 14);
@@ -314,8 +315,12 @@ pub extern "C" fn zds_probe_main() -> ! {
         }
         let event_len = read_response_frame(fd, &mut response);
         if event_len < 24
+            || &response[0..4] != b"ZDS1"
+            || get_u16(&response, 4) != 1
             || get_u16(&response, 6) != RESPONSE_OPCODE
+            || get_u32(&response, 8) as usize != event_len
             || get_u32(&response, 12) != request_id
+            || get_u32(&response, 16) != 0
             || get_u16(&response, HEADER_LEN) != 0
         {
             close_and_exit(fd, 19);
