@@ -914,7 +914,7 @@ unsafe fn qs_choose() {
         1 => { tz_cycle(); }
         2 => { QS = false; ABOUT = true; }
         3 => { QS = false; LAUNCHER = true; LAUNCH_SEL = 4; LQLEN = 0; }
-        4 => { QS = false; POWER = true; POWER_SEL = 0; }
+        4 => { QS = false; POWER = true; POWER_SEL = 0; crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms()); }
         _ => {}
     }
     draw_all();
@@ -1081,12 +1081,12 @@ fn cstr_bytes(b: &[u8]) -> &[u8] {
 }
 
 /// Power menu (Cosmic): clock pill pe click -> Shut down / Restart / Cancel.
-const POWER_ITEMS: [&str; 3] = ["Shut down", "Restart", "Cancel"];
+const POWER_ITEMS: [&str; 4] = ["Shut down", "Restart", "Sleep", "Cancel"];
 
 unsafe fn draw_power() {
     let t = theme();
     let pw = 300u32;
-    let ph = 196u32;
+    let ph = 232u32;
     let px = (FB_W - pw) / 2;
     let py = 120u32;
     fb_rect(px + 5, py + 6, pw, ph, t.panel_shadow.0, t.panel_shadow.1, t.panel_shadow.2);
@@ -1095,7 +1095,7 @@ unsafe fn draw_power() {
     fb_text(px + 18, py + 16, "Power", 2, c_text().0, c_text().1, c_text().2);
     fb_text(px + 18, py + 44, "ZikriyonOS 7.1.0", 1, c_dim().0, c_dim().1, c_dim().2);
     let mut i = 0usize;
-    while i < 3 {
+    while i < POWER_ITEMS.len() {
         let iy = py + 70 + i as u32 * 36;
         let sel = i == POWER_SEL;
         let row = if sel { t.panel_selected } else { t.panel_item };
@@ -1109,6 +1109,7 @@ unsafe fn power_choose() {
     match POWER_SEL {
         0 => { POWER = false; crate::shell::run("poweroff"); }
         1 => { POWER = false; crate::shell::run("reboot"); }
+        2 => { POWER = false; crate::shell::run("suspend"); }
         _ => { POWER = false; }
     }
     draw_all();
@@ -2654,6 +2655,7 @@ pub fn login_screen() -> bool {
                         return true;
                     }
                     pwlen = 0;
+                    crate::zdm::audio::play_transition(crate::zdm::audio::AudioCue::Alert, 360);
                     msg = "Incorrect password — try again";
                     continue;
                 }
@@ -2991,8 +2993,8 @@ pub fn gui_run() {
                     }
                     if POWER {
                         match code {
-                            103 => { POWER_SEL = if POWER_SEL == 0 { 2 } else { POWER_SEL - 1 }; draw_all(); }
-                            108 => { POWER_SEL = (POWER_SEL + 1) % 3; draw_all(); }
+                            103 => { POWER_SEL = if POWER_SEL == 0 { 3 } else { POWER_SEL - 1 }; draw_all(); }
+                            108 => { POWER_SEL = (POWER_SEL + 1) % 4; draw_all(); }
                             28 => power_choose(),
                             1 => { POWER = false; draw_all(); }
                             _ => {}
@@ -3543,7 +3545,7 @@ pub fn gui_run() {
                             let pw = 300u32;
                             let px = (FB_W - pw) / 2;
                             let py = 120u32;
-                            if CUR_X >= px && CUR_X < px + pw && CUR_Y >= py + 70 && CUR_Y < py + 70 + 3 * 36 {
+                            if CUR_X >= px && CUR_X < px + pw && CUR_Y >= py + 70 && CUR_Y < py + 70 + 4 * 36 {
                                 POWER_SEL = ((CUR_Y - py - 70) / 36) as usize;
                                 power_choose();
                                 continue;
