@@ -6,6 +6,7 @@
 
 use crate::process::ProcessRegistry;
 use crate::sys;
+use crate::zds::capability::{ZdsCapabilityRegistry, ZdsSurfaceGrant};
 
 pub const SOL_SOCKET: i32 = 1;
 pub const SO_PEERCRED: i32 = 17;
@@ -216,6 +217,7 @@ pub enum ZdsIpcServerError {
 pub struct ZdsIpcServer {
     listener_fd: isize,
     sessions: ZdsClientRegistry,
+    capabilities: ZdsCapabilityRegistry,
     clients: [ZdsIpcClient; MAX_ZDS_IPC_CLIENTS],
     rejected_peers: u32,
     protocol_errors: u32,
@@ -226,6 +228,7 @@ impl ZdsIpcServer {
         Self {
             listener_fd: -1,
             sessions: ZdsClientRegistry::new(),
+            capabilities: ZdsCapabilityRegistry::new(),
             clients: [ZdsIpcClient::EMPTY; MAX_ZDS_IPC_CLIENTS],
             rejected_peers: 0,
             protocol_errors: 0,
@@ -273,6 +276,34 @@ impl ZdsIpcServer {
         let client = self.clients[index];
         if client.fd >= 0 {
             unsafe { let _ = sys::close(client.fd); }
+            let mut retired = [ZdsSurfaceGrant::EMPTY; crate::zds::MAX_ZDS_SURFACES];
+            let count = self.capabilities.take_client_grants(
+                client.session.client_id,
+                client.session.process_generation,
+                &mut retired,
+            );
+            // A disconnected process must lose both its logical surface and
+            // the corresponding ZDM-owned buffer visibility before its slot
+            // can be reused by another authenticated process generation.
+            unsafe {
+                let mut i = 0usize;
+                while i < count {
+                    let grant = retired[i];
+                    let _ = crate::zds::ZDS.unregister_surface(grant.surface_id);
+                    let slot = grant.wm_slot as usize;
+                    if let Some(surface) = crate::zdm::ZDM.get(slot).copied() {
+                        let _ = crate::zdm::ZDM.sync_surface(
+                            slot,
+                            surface.title,
+                            surface.bounds,
+                            surface.z_index,
+                            false,
+                            false,
+                        );
+                    }
+                    i += 1;
+                }
+            }
             let _ = self.sessions.remove(client.session.client_id);
         }
         self.clients[index] = ZdsIpcClient::EMPTY;
