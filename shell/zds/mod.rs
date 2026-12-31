@@ -3,6 +3,7 @@
 //! and delivery of display/input events. It does not own pixel buffers or paint
 //! pixels; those responsibilities stay with ZDM and the compositor backend.
 
+pub mod capability;
 pub mod protocol;
 #[cfg(not(test))]
 pub mod ipc;
