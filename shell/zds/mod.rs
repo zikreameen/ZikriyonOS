@@ -141,6 +141,7 @@ pub struct ZdsEventQueue {
     head: usize,
     len: usize,
     dropped: u32,
+    coalesced: u32,
 }
 
 impl ZdsEventQueue {
@@ -150,13 +151,58 @@ impl ZdsEventQueue {
             head: 0,
             len: 0,
             dropped: 0,
+            coalesced: 0,
         }
     }
 
     pub fn push(&mut self, event: ZdsEvent) -> bool {
+        // Pointer motion is state-like rather than a lossless transition stream:
+        // keep only the newest pending position for the same logical surface.
+        if event.kind == ZdsEventKind::PointerMove {
+            let mut offset = 0usize;
+            while offset < self.len {
+                let index = (self.head + self.len - 1 - offset) % MAX_ZDS_EVENTS;
+                let pending = self.entries[index];
+                if pending.kind == ZdsEventKind::PointerMove
+                    && pending.client_id == event.client_id
+                    && pending.surface_id == event.surface_id
+                {
+                    self.entries[index] = event;
+                    self.coalesced = self.coalesced.saturating_add(1);
+                    return true;
+                }
+                offset += 1;
+            }
+        }
+
         if self.len == MAX_ZDS_EVENTS {
-            self.dropped = self.dropped.saturating_add(1);
-            return false;
+            // Preserve key/button/lifecycle events by evicting the oldest stale
+            // pointer-motion sample first. If no motion sample exists, reject
+            // the incoming event and account for the overflow.
+            if event.kind == ZdsEventKind::PointerMove {
+                self.dropped = self.dropped.saturating_add(1);
+                return false;
+            }
+            let mut motion_offset = 0usize;
+            while motion_offset < self.len {
+                let index = (self.head + motion_offset) % MAX_ZDS_EVENTS;
+                if self.entries[index].kind == ZdsEventKind::PointerMove {
+                    let mut shift = motion_offset;
+                    while shift + 1 < self.len {
+                        let dst = (self.head + shift) % MAX_ZDS_EVENTS;
+                        let src = (self.head + shift + 1) % MAX_ZDS_EVENTS;
+                        self.entries[dst] = self.entries[src];
+                        shift += 1;
+                    }
+                    self.len -= 1;
+                    break;
+                }
+                motion_offset += 1;
+            }
+            if self.len == MAX_ZDS_EVENTS {
+                self.dropped = self.dropped.saturating_add(1);
+                return false;
+            }
         }
         let tail = (self.head + self.len) % MAX_ZDS_EVENTS;
         self.entries[tail] = event;
@@ -180,6 +226,10 @@ impl ZdsEventQueue {
 
     pub const fn dropped(&self) -> u32 {
         self.dropped
+    }
+
+    pub const fn coalesced(&self) -> u32 {
+        self.coalesced
     }
 }
 
