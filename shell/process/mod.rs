@@ -1,0 +1,191 @@
+//! Fixed-capacity child-process registry and launcher for ZikriyonOS.
+//!
+//! PID 1 is the trusted parent. ZDS may later accept a local-socket peer only when
+//! its kernel-reported PID is present in this registry. A PID supplied in a message
+//! is never trusted. The launcher is single-threaded and uses fork/execve/wait4.
+
+use crate::sys;
+
+pub const MAX_MANAGED_PROCESSES: usize = 16;
+const WNOHANG: i32 = 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProcessRecord {
+    pub pid: i32,
+    pub app_id: u16,
+    pub generation: u32,
+}
+
+impl ProcessRecord {
+    pub const EMPTY: Self = Self { pid: 0, app_id: 0, generation: 0 };
+    pub const fn is_valid(self) -> bool {
+        self.pid > 1 && self.app_id != 0 && self.generation != 0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProcessError {
+    InvalidExecutable,
+    InvalidArgumentVector,
+    InvalidEnvironmentVector,
+    Capacity,
+    ForkFailed(isize),
+    DuplicateProcess,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProcessExit {
+    pub pid: i32,
+    pub app_id: u16,
+    pub generation: u32,
+    /// Raw wait(2) status word; callers can decode normal exit or signal status.
+    pub status: i32,
+}
+
+pub struct ProcessRegistry {
+    entries: [ProcessRecord; MAX_MANAGED_PROCESSES],
+    generation: u32,
+    len: usize,
+}
+
+impl ProcessRegistry {
+    pub const fn new() -> Self {
+        Self { entries: [ProcessRecord::EMPTY; MAX_MANAGED_PROCESSES], generation: 1, len: 0 }
+    }
+
+    pub const fn len(&self) -> usize { self.len }
+    pub const fn is_full(&self) -> bool { self.len == MAX_MANAGED_PROCESSES }
+
+    pub fn register(&mut self, pid: i32, app_id: u16) -> Result<ProcessRecord, ProcessError> {
+        if pid <= 1 || app_id == 0 { return Err(ProcessError::InvalidExecutable); }
+        if self.entries.iter().any(|entry| entry.is_valid() && entry.pid == pid) {
+            return Err(ProcessError::DuplicateProcess);
+        }
+        let Some(slot) = self.entries.iter().position(|entry| !entry.is_valid()) else {
+            return Err(ProcessError::Capacity);
+        };
+        self.generation = self.generation.wrapping_add(1).max(1);
+        let record = ProcessRecord { pid, app_id, generation: self.generation };
+        self.entries[slot] = record;
+        self.len += 1;
+        Ok(record)
+    }
+
+    pub fn lookup(&self, pid: i32) -> Option<ProcessRecord> {
+        self.entries.iter().copied().find(|entry| entry.is_valid() && entry.pid == pid)
+    }
+
+    pub fn contains_pid(&self, pid: i32) -> bool { self.lookup(pid).is_some() }
+
+    pub fn remove(&mut self, pid: i32) -> Option<ProcessRecord> {
+        let slot = self.entries.iter().position(|entry| entry.is_valid() && entry.pid == pid)?;
+        let record = self.entries[slot];
+        self.entries[slot] = ProcessRecord::EMPTY;
+        self.len -= 1;
+        Some(record)
+    }
+}
+
+pub struct ProcessManager {
+    pub registry: ProcessRegistry,
+}
+
+impl ProcessManager {
+    pub const fn new() -> Self { Self { registry: ProcessRegistry::new() } }
+
+    /// Spawn a registered app as a separate process. Path, argv, and envp must be
+    /// NUL-terminated static byte/pointer arrays. The child immediately execs.
+    pub unsafe fn spawn(
+        &mut self,
+        app_id: u16,
+        path: &'static [u8],
+        argv: &'static [*const u8],
+        envp: &'static [*const u8],
+    ) -> Result<i32, ProcessError> {
+        if path.is_empty() || *path.last().unwrap_or(&1) != 0 {
+            return Err(ProcessError::InvalidExecutable);
+        }
+        if argv.is_empty() || !argv.last().unwrap_or(&core::ptr::null()).is_null() {
+            return Err(ProcessError::InvalidArgumentVector);
+        }
+        if envp.is_empty() || !envp.last().unwrap_or(&core::ptr::null()).is_null() {
+            return Err(ProcessError::InvalidEnvironmentVector);
+        }
+        if self.registry.is_full() { return Err(ProcessError::Capacity); }
+
+        let pid = sys::fork();
+        if pid < 0 { return Err(ProcessError::ForkFailed(pid)); }
+        if pid == 0 {
+            let _ = sys::execve(path.as_ptr(), argv.as_ptr(), envp.as_ptr());
+            sys::exit_group(127);
+        }
+        let child_pid = pid as i32;
+        match self.registry.register(child_pid, app_id) {
+            Ok(_) => Ok(child_pid),
+            Err(error) => {
+                // Capacity was checked before fork and PIDs are unique. Defensive
+                // failure must not leave a child untracked.
+                sys::exit_group(127);
+                Err(error)
+            }
+        }
+    }
+
+    /// Reap exited managed children without blocking. Stops when out is full.
+    pub unsafe fn reap_exited(&mut self, out: &mut [ProcessExit]) -> usize {
+        let mut count = 0usize;
+        while count < out.len() {
+            let mut status = 0i32;
+            let pid = sys::wait4(-1, &mut status, WNOHANG);
+            if pid <= 0 { break; }
+            if let Some(record) = self.registry.remove(pid as i32) {
+                out[count] = ProcessExit {
+                    pid: record.pid, app_id: record.app_id,
+                    generation: record.generation, status,
+                };
+                count += 1;
+            }
+        }
+        count
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registry_authenticates_only_registered_child_pids() {
+        let mut registry = ProcessRegistry::new();
+        let first = registry.register(42, 7).unwrap();
+        assert!(registry.contains_pid(42));
+        assert_eq!(registry.lookup(42), Some(first));
+        assert!(!registry.contains_pid(43));
+        assert_eq!(registry.remove(42), Some(first));
+        assert!(!registry.contains_pid(42));
+        assert_eq!(registry.len(), 0);
+    }
+
+    #[test]
+    fn registry_rejects_invalid_duplicate_and_over_capacity_processes() {
+        let mut registry = ProcessRegistry::new();
+        assert_eq!(registry.register(1, 1), Err(ProcessError::InvalidExecutable));
+        assert_eq!(registry.register(42, 0), Err(ProcessError::InvalidExecutable));
+        assert!(registry.register(42, 1).is_ok());
+        assert_eq!(registry.register(42, 2), Err(ProcessError::DuplicateProcess));
+        for index in 0..(MAX_MANAGED_PROCESSES - 1) {
+            assert!(registry.register(100 + index as i32, index as u16 + 1).is_ok());
+        }
+        assert!(registry.is_full());
+        assert_eq!(registry.register(999, 99), Err(ProcessError::Capacity));
+    }
+
+    #[test]
+    fn removed_pid_can_be_reused_only_with_a_new_generation() {
+        let mut registry = ProcessRegistry::new();
+        let first = registry.register(77, 3).unwrap();
+        assert!(registry.remove(77).is_some());
+        let second = registry.register(77, 3).unwrap();
+        assert_ne!(first.generation, second.generation);
+    }
+}
