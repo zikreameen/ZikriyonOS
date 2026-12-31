@@ -212,6 +212,9 @@ impl ZdsAppSurfaceBridge {
             );
             return Err(ZdsSurfaceBridgeError::ZdsUnavailable);
         }
+        if visible && !previous.visible {
+            let _ = zds.raise_surface(surface_id);
+        }
         let _ = self.sync_focus(zdm, zds);
         Ok(())
     }
