@@ -390,3 +390,33 @@ fn display_broadcast_is_deduplicated_for_clients_with_multiple_surfaces() {
     );
     assert!(events[..count].iter().all(|event| event.client_id == 121));
 }
+
+#[test]
+fn focus_sync_fails_closed_when_an_app_surface_loses_its_zdm_generation_lease() {
+    let mut bridge = ZdsAppSurfaceBridge::new();
+    let mut manager = screen();
+    let mut server = ZdsServer::new();
+    let grant = bridge.create(
+        &mut manager, &mut server, 131, 18, 81, Rect::new(10, 10, 40, 30), true,
+    ).unwrap();
+
+    let lease = zdm::ZdmAppSlotLease {
+        client_id: grant.client_id,
+        process_generation: grant.process_generation,
+        slot: grant.wm_slot,
+        generation: grant.slot_generation,
+    };
+    assert!(manager.release_app_slot(lease));
+    assert!(!bridge.sync_focus(&mut manager, &server));
+}
+
+#[test]
+fn focus_sync_ignores_unallocated_hidden_legacy_surfaces() {
+    let bridge = ZdsAppSurfaceBridge::new();
+    let mut manager = screen();
+    let mut server = ZdsServer::new();
+    assert!(server.sync_surface(
+        1, 1, 0, Rect::new(0, 0, 40, 30), 0, zds::ZdsPixelFormat::Bgra32, false, false,
+    ));
+    assert!(bridge.sync_focus(&mut manager, &server));
+}
