@@ -37,4 +37,4 @@ ZDM owns per-window pixel buffers, composition, global z-order rendering, damage
 
 Host CI covers display-format/stride validation, primary-display selection, input-device lifecycle, surface registration, duplicate IDs, focus rollback, topmost pointer routing, key delivery, unregister behavior, bounded queue pressure, motion coalescing/order, critical-event preservation, per-client isolation, protocol framing, SO_PEERCRED authentication, capability ownership, generation-safe leases, pixel writes, disconnect cleanup and process-exit revocation.
 
-The main-branch CI workflow also builds the kernel/initramfs/ISO and runs BIOS, UEFI and GUI QEMU smoke tests. These checks have passed on the current main baseline.
+The regular main-branch CI run validates the userland, ZDM, ZDS, protocol, authentication, audio and process-registry suites. Kernel/initramfs/ISO builds and BIOS/UEFI/QEMU smoke tests are intentionally gated by the repository Actions variable `ZIKRIYONOS_ENABLE_KERNEL_ISO_BUILDS=true` and remain disabled during ZDM/ZDS development. Earlier QEMU acceptance runs are historical evidence, not validation of every later commit.
