@@ -196,10 +196,11 @@ impl ZdsAppSurfaceBridge {
             client_id, surface_id, slot, bounds, previous.z_index as usize, previous.format, visible, previous.active,
         ) {
             let _ = zdm.sync_app_surface(
-                lease, APP_SURFACE_TITLE, previous.bounds, slot, previous.active, previous.visible,
+                lease, APP_SURFACE_TITLE, previous.bounds, previous.z_index as usize, previous.active, previous.visible,
             );
             return Err(ZdsSurfaceBridgeError::ZdsUnavailable);
         }
+        let _ = self.sync_focus(zdm, zds);
         Ok(())
     }
 
@@ -309,6 +310,7 @@ impl ZdsAppSurfaceBridge {
         self.capabilities
             .revoke_surface(client_id, process_generation, surface_id)
             .map_err(|_| ZdsSurfaceBridgeError::NotOwner)?;
+        let _ = self.sync_focus(zdm, zds);
         Ok(())
     }
 
@@ -331,6 +333,7 @@ impl ZdsAppSurfaceBridge {
             index += 1;
         }
         let _ = zds.discard_client_events(client_id);
+        let _ = self.sync_focus(zdm, zds);
         count
     }
 }
