@@ -335,6 +335,7 @@ pub unsafe fn getpid() -> isize {
 pub const RB_AUTOBOOT: usize = 0x01234567;
 pub const RB_HALT_SYSTEM: usize = 0xcdef0123;
 pub const RB_POWER_OFF: usize = 0x4321fedc;
+pub const RB_SW_SUSPEND: usize = 0xd000fce2;
 
 // ---- uname ----
 #[repr(C)]
