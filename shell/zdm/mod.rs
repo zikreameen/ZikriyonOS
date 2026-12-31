@@ -336,8 +336,17 @@ impl ZdmManager {
         active: bool,
         visible: bool,
     ) -> bool {
-        if !self.app_slots.owns(lease) || bounds.width == 0 || bounds.height == 0
-            || bounds.width > self.screen_width || bounds.height > self.screen_height
+        if !self.app_slots.owns(lease)
+            || self.screen_width == 0
+            || self.screen_height == 0
+            || bounds.width == 0
+            || bounds.height == 0
+            || bounds.width > self.screen_width
+            || bounds.height > self.screen_height
+            || bounds.x >= self.screen_width
+            || bounds.y >= self.screen_height
+            || bounds.x.checked_add(bounds.width).is_none()
+            || bounds.y.checked_add(bounds.height).is_none()
         {
             return false;
         }
