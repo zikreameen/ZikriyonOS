@@ -2452,9 +2452,9 @@ unsafe fn draw_all() {
     crate::zdm::ZDM.mark_dirty(FOCUS);
     crate::zdm::ZDM.damage(crate::compositor::Rect::new(
         0,
-        FB_H.saturating_sub(theme().dock_height),
+        FB_H.saturating_sub(theme().dock_height.saturating_add(theme().shadow_pad)),
         FB_W,
-        theme().dock_height,
+        theme().dock_height.saturating_add(theme().shadow_pad),
     ));
     CURSOR_DIRTY = true;
     DRAW_PENDING = true;
