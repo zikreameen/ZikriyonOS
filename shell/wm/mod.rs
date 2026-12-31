@@ -3530,7 +3530,7 @@ pub fn gui_run() {
                             w.y = if ny < 0 { 0 } else if ny + w.h as i32 > FB_H as i32 { FB_H - w.h } else { ny as u32 };
                         }
                         if !wm_pointer_captures(CUR_X, CUR_Y) {
-                            let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, 0, false);
+                            let _ = crate::zds::ZDS.route_pointer_from_device(pointer_device_id, pointer_generation, CUR_X, CUR_Y, 0, false);
                         }
                         if RESIZE >= 0 {
                             let w = &mut WINS[RESIZE as usize];
@@ -3578,7 +3578,7 @@ pub fn gui_run() {
                                     .unwrap_or(false),
                         };
                         if !pointer_captured {
-                            let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, code, value != 0);
+                            let _ = crate::zds::ZDS.route_pointer_from_device(pointer_device_id, pointer_generation, CUR_X, CUR_Y, code, value != 0);
                             if value != 0 {
                                 let _ = crate::zds::ipc::SERVER.sync_focus_to_zdm();
                             }
