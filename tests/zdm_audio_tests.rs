@@ -7,6 +7,8 @@ mod sys {
     pub unsafe fn read(_: isize, _: *mut u8, _: usize) -> isize { 0 }
     pub unsafe fn write(_: isize, _: *const u8, _: usize) -> isize { 0 }
     pub unsafe fn ioctl(_: isize, _: usize, _: usize) -> isize { -1 }
+    pub unsafe fn mono_ms() -> u64 { 0 }
+    pub unsafe fn sleep_ms(_: u64) {}
 }
 #[path = "../shell/zdm/audio.rs"]
 mod audio;
