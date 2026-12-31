@@ -601,3 +601,30 @@ fn connecting_a_new_primary_notifies_clients_of_the_demoted_output() {
     assert!(old_demoted);
     assert!(new_connected_primary);
 }
+
+#[test]
+fn display_disconnect_is_idempotent_and_secondary_removal_preserves_primary() {
+    let mut server = ZdsServer::new();
+    assert!(server.sync_display(0, 1024, 768, 4096, 32, ZdsPixelFormat::Bgra32, true));
+    assert!(server.sync_display(1, 1280, 720, 5120, 32, ZdsPixelFormat::Bgra32, false));
+
+    let primary_generation = server.display(0).unwrap().generation;
+    let secondary_generation = server.display(1).unwrap().generation;
+    assert!(!server.display(1).unwrap().primary);
+
+    // Removing a secondary must not disturb the primary output's identity.
+    assert!(server.disconnect_display(1));
+    assert!(server.display(0).unwrap().primary);
+    assert_eq!(server.display(0).unwrap().generation, primary_generation);
+    assert!(server.display(1).is_none());
+
+    // A duplicate disconnect is rejected rather than emitting a second
+    // lifecycle transition for an already absent output.
+    assert!(!server.disconnect_display(1));
+
+    // Reconnection is a fresh lifecycle and must not reuse the old generation.
+    assert!(server.sync_display(1, 1280, 720, 5120, 32, ZdsPixelFormat::Bgra32, false));
+    assert_ne!(server.display(1).unwrap().generation, secondary_generation);
+    assert!(server.display(0).unwrap().primary);
+    assert!(!server.display(1).unwrap().primary);
+}
