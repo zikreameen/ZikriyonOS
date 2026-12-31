@@ -173,7 +173,7 @@ const RESPONSE_LEN: usize = 22;
 const STATUS_OK: u16 = 0;
 const STATUS_UNSUPPORTED: u16 = 1;
 const STATUS_PROTOCOL_ERROR: u16 = 2;
-const SOCKET_PATH: &[u8] = b"/tmp/zikriyon-zds.sock\\0";
+const SOCKET_PATH: &[u8] = b"/tmp/zikriyon-zds.sock\0";
 
 #[repr(C)]
 struct SockAddrUn {
