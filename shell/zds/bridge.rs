@@ -264,16 +264,27 @@ impl ZdsAppSurfaceBridge {
         while slot < MAX_ZDS_SURFACES {
             if let Some(surface) = zds.surface(slot).copied() {
                 if slot < ZDM_APP_SURFACE_START {
-                    let _ = zdm.set_surface_z_index(slot, surface.z_index as usize);
-                } else if let Some(owner) = self.capabilities.lookup(surface.surface_id) {
-                    let _ = zdm.sync_app_surface(
+                    // Hidden legacy WM surfaces may not have a live ZDM buffer;
+                    // visible ones must always have their stacking mirrored.
+                    if surface.visible && !zdm.set_surface_z_index(slot, surface.z_index as usize) {
+                        return false;
+                    }
+                } else {
+                    // An app surface without its exact capability grant or ZDM
+                    // generation lease is an invariant violation, not a success.
+                    let Some(owner) = self.capabilities.lookup(surface.surface_id) else {
+                        return false;
+                    };
+                    if !zdm.sync_app_surface(
                         Self::lease(owner),
                         APP_SURFACE_TITLE,
                         surface.bounds,
                         surface.z_index as usize,
                         surface.active,
                         surface.visible,
-                    );
+                    ) {
+                        return false;
+                    }
                 }
             }
             slot += 1;
