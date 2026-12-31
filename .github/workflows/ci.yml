@@ -177,3 +177,14 @@ jobs:
         run: |
           rustc --edition=2021 --test tests/zdm_surface_tests.rs -o /tmp/zikriyon-zdm-tests
           /tmp/zikriyon-zdm-tests
+
+  zds-server-tests:
+    name: ZDS display server tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run ZDS topology, surface, focus and event tests
+        run: |
+          rustc --edition=2021 --test tests/zds_server_tests.rs -o /tmp/zikriyon-zds-tests
+          /tmp/zikriyon-zds-tests
