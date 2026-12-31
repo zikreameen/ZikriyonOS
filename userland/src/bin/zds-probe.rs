@@ -379,7 +379,7 @@ pub extern "C" fn zds_probe_main() -> ! {
 
         let _ = write_all(
             1,
-            b"ZDS probe: surface create, pixel upload, focus, event read and destroy passed\n",
+            b"ZDS probe: surface create, pixel upload, focus, keyboard event and destroy passed\n",
         );
         close_and_exit(fd, 0);
     }
