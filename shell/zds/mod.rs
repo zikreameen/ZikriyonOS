@@ -321,7 +321,12 @@ impl ZdsServer {
 
         let slot = wm_slot;
         let previous = self.surfaces[slot];
-        if previous.is_valid() && previous.surface_id != surface_id {
+        if previous.is_valid()
+            && (previous.surface_id != surface_id || previous.client_id != client_id)
+        {
+            return false;
+        }
+        if z_index >= MAX_ZDS_SURFACES {
             return false;
         }
         for (index, surface) in self.surfaces.iter().enumerate() {
@@ -409,19 +414,20 @@ impl ZdsServer {
     }
 
     pub fn set_focus(&mut self, surface_id: u32) -> bool {
-        let mut found = false;
         let mut client_id = 0u32;
-        for surface in self.surfaces.iter_mut() {
+        let mut found = false;
+        for surface in self.surfaces.iter() {
             if surface.is_valid() && surface.surface_id == surface_id && surface.visible {
-                surface.active = true;
                 client_id = surface.client_id;
                 found = true;
-            } else {
-                surface.active = false;
+                break;
             }
         }
         if !found {
             return false;
+        }
+        for surface in self.surfaces.iter_mut() {
+            surface.active = surface.is_valid() && surface.surface_id == surface_id && surface.visible;
         }
         if self.focused_surface == surface_id {
             return true;
