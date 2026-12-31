@@ -517,6 +517,47 @@ mod tests {
     }
 
     #[test]
+    fn pixel_write_payloads_are_bounded_and_reject_empty_or_overflowing_ranges() {
+        let mut payload = [0u8; 8 + ZDS_MAX_PIXEL_WRITE_LEN];
+        write_u32(&mut payload, 0, 77);
+        write_u32(&mut payload, 4, 12);
+        payload[8..12].copy_from_slice(&[1, 2, 3, 4]);
+        let decoded = decode_request(ZdsOpcode::SurfacePixels, &payload[..12]).unwrap();
+        match decoded {
+            ZdsRequest::SurfacePixels(value) => {
+                assert_eq!(value.handle, 77);
+                assert_eq!(value.offset, 12);
+                assert_eq!(value.data_len, 4);
+                assert_eq!(&value.data[..4], &[1, 2, 3, 4]);
+            }
+            _ => panic!("wrong request type"),
+        }
+
+        assert_eq!(
+            decode_request(ZdsOpcode::SurfacePixels, &payload[..8]),
+            Err(ZdsProtocolError::InvalidPayload),
+        );
+        write_u32(&mut payload, 4, u32::MAX - 1);
+        assert_eq!(
+            decode_request(ZdsOpcode::SurfacePixels, &payload[..12]),
+            Err(ZdsProtocolError::InvalidPayload),
+        );
+        assert_eq!(
+            decode_request(ZdsOpcode::SurfacePixels, &payload),
+            Ok(ZdsRequest::SurfacePixels(ZdsSurfacePixelsRequest {
+                handle: 77,
+                offset: u32::MAX - 1,
+                data_len: ZDS_MAX_PIXEL_WRITE_LEN as u16,
+                data: {
+                    let mut bytes = [0u8; ZDS_MAX_PIXEL_WRITE_LEN];
+                    bytes.copy_from_slice(&payload[8..]);
+                    bytes
+                },
+            })),
+        );
+    }
+
+    #[test]
     fn rejects_invalid_handles_and_event_batch_sizes() {
         assert_eq!(decode_request(ZdsOpcode::SurfaceDestroy, &[0, 0, 0, 0]), Err(ZdsProtocolError::InvalidPayload));
         assert_eq!(decode_request(ZdsOpcode::FocusRequest, &[0, 0, 0, 0]), Err(ZdsProtocolError::InvalidPayload));
