@@ -255,3 +255,41 @@ fn zdm_pixel_span_writes_are_bounded_and_mark_surface_dirty() {
         Err(zdm::ZdmPixelWriteError::OutOfBounds)
     );
 }
+
+
+#[test]
+fn zdm_app_slots_are_disjoint_bounded_and_generation_owned() {
+    let mut manager = zdm::ZdmManager::new();
+    let mut leases = [zdm::ZdmAppSlotLease::EMPTY; zdm::MAX_ZDM_APP_SURFACES];
+
+    for (index, lease) in leases.iter_mut().enumerate() {
+        *lease = manager.allocate_app_slot(100 + index as u32, 7 + index as u32).unwrap();
+        assert_eq!(lease.slot as usize, zdm::ZDM_APP_SURFACE_START + index);
+        assert!(manager.owns_app_slot(*lease));
+        assert!((zdm::ZDM_APP_SURFACE_START..zdm::MAX_ZDM_SURFACES).contains(&(lease.slot as usize)));
+    }
+    assert_eq!(manager.allocated_app_slots(), zdm::MAX_ZDM_APP_SURFACES);
+    assert!(manager.allocate_app_slot(999, 1).is_none());
+
+    let first = leases[0];
+    let forged_owner = zdm::ZdmAppSlotLease { client_id: 999, ..first };
+    assert!(!manager.release_app_slot(forged_owner));
+    assert!(manager.owns_app_slot(first));
+    assert!(manager.release_app_slot(first));
+    assert!(!manager.owns_app_slot(first));
+    assert_eq!(manager.allocated_app_slots(), zdm::MAX_ZDM_APP_SURFACES - 1);
+
+    let replacement = manager.allocate_app_slot(first.client_id, first.process_generation).unwrap();
+    assert_eq!(replacement.slot, first.slot);
+    assert_ne!(replacement.generation, first.generation);
+    assert!(!manager.release_app_slot(first));
+    assert!(manager.owns_app_slot(replacement));
+}
+
+#[test]
+fn zdm_app_slot_allocator_rejects_zero_identity() {
+    let mut allocator = zdm::ZdmAppSlotAllocator::new();
+    assert!(allocator.allocate(0, 1).is_none());
+    assert!(allocator.allocate(1, 0).is_none());
+    assert_eq!(allocator.len(), 0);
+}
