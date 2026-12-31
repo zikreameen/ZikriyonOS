@@ -640,6 +640,28 @@ impl ZdsServer {
         written
     }
 
+    /// Drop queued events addressed to a disconnected client while
+    /// preserving the relative order of every other client's events.
+    pub fn discard_client_events(&mut self, client_id: u32) -> usize {
+        if client_id == 0 {
+            return 0;
+        }
+        let pending = self.events.len();
+        let mut discarded = 0usize;
+        let mut scanned = 0usize;
+        while scanned < pending {
+            if let Some(event) = self.events.pop() {
+                if event.client_id == client_id {
+                    discarded += 1;
+                } else {
+                    let _ = self.events.push(event);
+                }
+            }
+            scanned += 1;
+        }
+        discarded
+    }
+
     pub const fn pending_events(&self) -> usize {
         self.events.len()
     }
