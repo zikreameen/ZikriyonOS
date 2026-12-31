@@ -489,3 +489,36 @@ fn primary_display_migration_notifies_clients_and_keeps_single_primary() {
     assert!(old_demoted);
     assert!(new_promoted);
 }
+
+
+#[test]
+fn stale_input_device_generation_is_rejected_after_reconnect() {
+    use zds::ZdsInputDeviceKind;
+    let mut server = ZdsServer::new();
+    assert!(server.sync_surface(
+        31, 310, zds::MAX_ZDS_WM_SURFACES,
+        Rect::new(0, 0, 30, 30), zds::MAX_ZDS_WM_SURFACES,
+        ZdsPixelFormat::Bgra32, true, true,
+    ));
+    while server.pop_event().is_some() {}
+
+    assert!(server.sync_input_device(0, ZdsInputDeviceKind::Keyboard, true));
+    let old_generation = server.input_device(0).unwrap().generation;
+    assert!(server.route_key_from_device(0, old_generation, 30, true));
+    assert!(server.sync_input_device(0, ZdsInputDeviceKind::Keyboard, false));
+    assert!(server.sync_input_device(0, ZdsInputDeviceKind::Keyboard, true));
+    let new_generation = server.input_device(0).unwrap().generation;
+    assert_ne!(old_generation, new_generation);
+    assert!(!server.route_key_from_device(0, old_generation, 31, true));
+    assert!(server.route_key_from_device(0, new_generation, 32, true));
+
+    let mut codes = [0u16; 4];
+    let mut count = 0usize;
+    while let Some(event) = server.pop_event() {
+        if event.kind == ZdsEventKind::Key && count < codes.len() {
+            codes[count] = event.code;
+            count += 1;
+        }
+    }
+    assert_eq!(&codes[..count], &[30, 32]);
+}
