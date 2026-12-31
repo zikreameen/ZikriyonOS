@@ -97,7 +97,7 @@ jobs:
   # Final ZDM/ZDS acceptance builds are enabled only on the integration branch;
   # all other branches remain gated by the repository Actions variable.
   build-iso:
-    if: ${{ vars.ZIKRIYONOS_ENABLE_KERNEL_ISO_BUILDS == 'true' || github.event.pull_request.head.ref == 'architecture/zds-runtime-surface-probe' }}
+    if: ${{ vars.ZIKRIYONOS_ENABLE_KERNEL_ISO_BUILDS == 'true' || github.ref == 'refs/heads/main' || github.event.pull_request.head.ref == 'architecture/zds-runtime-surface-probe' }}
     name: Build checkout ISO and initramfs
     runs-on: ubuntu-24.04
     steps:
@@ -141,7 +141,7 @@ jobs:
           if-no-files-found: error
 
   qemu-smoke:
-    if: ${{ vars.ZIKRIYONOS_ENABLE_KERNEL_ISO_BUILDS == 'true' || github.event.pull_request.head.ref == 'architecture/zds-runtime-surface-probe' }}
+    if: ${{ vars.ZIKRIYONOS_ENABLE_KERNEL_ISO_BUILDS == 'true' || github.ref == 'refs/heads/main' || github.event.pull_request.head.ref == 'architecture/zds-runtime-surface-probe' }}
     name: BIOS, UEFI and GUI smoke tests (checkout artifact)
     needs: build-iso
     runs-on: ubuntu-24.04
