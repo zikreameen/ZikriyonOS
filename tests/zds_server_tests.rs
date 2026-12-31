@@ -522,3 +522,34 @@ fn stale_input_device_generation_is_rejected_after_reconnect() {
     }
     assert_eq!(&codes[..count], &[30, 32]);
 }
+
+
+#[test]
+fn connecting_a_new_primary_notifies_clients_of_the_demoted_output() {
+    let mut server = ZdsServer::new();
+    assert!(server.sync_surface(
+        55, 550, zds::MAX_ZDS_WM_SURFACES,
+        Rect::new(0, 0, 20, 20), zds::MAX_ZDS_WM_SURFACES,
+        ZdsPixelFormat::Bgra32, true, true,
+    ));
+    while server.pop_event().is_some() {}
+
+    assert!(server.sync_display(0, 800, 600, 3_200, 32, ZdsPixelFormat::Bgra32, true));
+    while server.pop_event().is_some() {}
+    assert!(server.sync_display(1, 1280, 720, 5_120, 32, ZdsPixelFormat::Bgra32, true));
+    assert!(!server.display(0).unwrap().primary);
+    assert!(server.display(1).unwrap().primary);
+
+    let mut old_demoted = false;
+    let mut new_connected_primary = false;
+    while let Some(event) = server.pop_event() {
+        if event.kind == ZdsEventKind::DisplayChanged && event.display_id == 0 && event.value == 0 {
+            old_demoted = true;
+        }
+        if event.kind == ZdsEventKind::DisplayConnected && event.display_id == 1 && event.value == 1 {
+            new_connected_primary = true;
+        }
+    }
+    assert!(old_demoted);
+    assert!(new_connected_primary);
+}
