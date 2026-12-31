@@ -2,37 +2,39 @@
 
 ## Responsibility split
 
-ZDS is the display coordination and client-event boundary. It owns:
+ZDS is the display coordination and authenticated client-event boundary. It owns:
 - display-output metadata and primary-display selection;
-- bounded keyboard, pointer, and touch-device presence registry with lifecycle generations;
-- logical client and surface registration, keyed by stable WM slot;
+- bounded keyboard, pointer and touch-device presence with lifecycle generations;
+- logical surface registration for legacy WM and independent app clients;
 - focus state and topmost-surface pointer targeting;
-- bounded key/pointer/display event delivery;
-- display and surface lifecycle generations.
+- bounded key, pointer, display and lifecycle event delivery;
+- authenticated app sessions and generation-bound surface ownership through the IPC bridge.
 
-ZDM remains the owner of per-window pixel buffers, window composition, z-order rendering, damage tracking, and repaint policy. ZDS never draws pixels, owns framebuffer pointers, or exposes framebuffer primitives to `apps/*`.
+ZDM owns per-window pixel buffers, composition, global z-order rendering, damage tracking and repaint policy. ZDS never draws pixels, owns framebuffer pointers or exposes framebuffer primitives to `apps/*`.
 
 ## Current implementation
 
-- Fixed capacity: two display records, seven logical surfaces, and a 32-entry event ring.
-- Display registration validates dimensions, pixel format, bits-per-pixel, and minimum stride.
-- Surface registration validates unique IDs and stable WM slots; geometry, z-order, focus, visibility, and lifecycle changes update the registry.
-- The live WM registers keyboard, pointer, and touch device availability with ZDS at desktop startup.
-- The live WM now forwards keyboard press/release, mouse movement/buttons, and touchscreen movement into ZDS routing; existing WM interaction remains active during this transition.
+- Fixed capacity: two display records, 14 logical surfaces (seven legacy WM slots plus seven app slots), and a bounded event queue.
+- Display registration validates dimensions, pixel format, bits-per-pixel and minimum stride. The live WM currently registers one display; the second slot is reserved.
+- Surface registration validates unique IDs and stable slots. Geometry, z-order, focus, visibility and lifecycle changes update the registry.
+- The WM registers keyboard, pointer and touch-device availability and forwards keyboard press/release, pointer movement/buttons and touchscreen movement into ZDS routing.
 - Pointer routing selects the highest z-index visible surface under the pointer; button presses update focus. Key events route to the focused surface.
-- Queue pressure coalesces repeated pointer-motion samples for the same client/surface and evicts stale motion before rejecting a key, button, or lifecycle event. If the queue contains only non-coalescible events, the incoming event is rejected and the drop counter increments.
-- An allocation-free per-client drain API lets an in-process client retrieve only its own events into caller-provided fixed storage while preserving other clients' relative event order.
-- `shell/zds/protocol.rs` implements v1 fixed-header and request-payload codecs, complete-frame encode/decode, exact payload sizing, bounded event batches, geometry/format/handle checks, and reserved-flag validation. These are serialization primitives, not a live IPC transport.
-- The current WM publishes one framebuffer display and mirrors its seven legacy window slots as logical ZDS clients. These client IDs are temporary stable logical IDs, not process IDs.
+- Queue pressure coalesces stale pointer motion without crossing intervening critical events, enforces a per-client quota, and evicts motion before rejecting critical key/button/lifecycle events.
+- Per-client event draining is allocation-free and preserves other clients' relative event order.
+- The v1 protocol implements strict fixed-header and payload codecs, complete-frame encode/decode, exact payload sizing, bounded event batches and malformed-frame validation.
+- A root-only AF_UNIX endpoint authenticates PID 1-managed root-owned peers with kernel SO_PEERCRED before decoding requests. It dispatches HELLO, surface create/update/destroy, focus, bounded pixel writes and capability-checked event reads.
+- Server-generated opaque handles and generation-bound ZDM slot leases prevent clients from selecting slots or modifying another process's surfaces. Disconnect and exact PID/process-generation exit cleanup revoke grants, clear buffers, unregister surfaces and discard only that client's queued events.
+- The static freestanding ZDS probe exercises three overlapping app surfaces, pixel uploads, focus, keyboard-event delivery and destruction. BIOS and UEFI GUI QEMU smoke workflows require the probe to exit successfully and validate compositor output.
 
 ## Deliberate limitations
 
-The event queue, input routing, and per-client drain API are implemented. The current WM remains the input-device reader and event producer. Independent application processes still do not have a syscall/IPC endpoint to invoke the drain API; this is the remaining process-isolation gap. The authenticated process IPC prerequisites, wire contract, ownership rules, and implementation gates are specified in [zds-ipc-contract.md](zds-ipc-contract.md). A later IPC transport must preserve the fixed-capacity protocol and must not move composition or framebuffer access into ZDS.
-
-Only one display is currently registered by the WM. The second display slot is reserved for future multi-display work; no hotplug or multi-monitor behavior is claimed.
+- Only one display is currently registered. Multi-monitor enumeration, hotplug and display migration are not implemented.
+- The WM remains the physical input-device reader and event producer. ZDS is the routing and app-delivery boundary, not yet a fully independent hardware input service.
+- The probe is an integration client, not a complete interactive desktop application. Full application runtime integration, adversarial fuzzing and broader process-exit/disconnect race coverage remain.
+- QEMU boot and framebuffer checks pass, but physical hardware and broad GPU/display-driver coverage remain unverified.
 
 ## Validation
 
-Host-side CI tests cover display-format/stride validation, primary-display selection, input-device lifecycle, surface registration, duplicate IDs, focus transitions, topmost pointer routing, key delivery, unregister behavior, bounded event-queue overflow, pointer-motion coalescing, critical-event preservation, per-client event isolation, and output-buffer capacity handling.
+Host CI covers display-format/stride validation, primary-display selection, input-device lifecycle, surface registration, duplicate IDs, focus rollback, topmost pointer routing, key delivery, unregister behavior, bounded queue pressure, motion coalescing/order, critical-event preservation, per-client isolation, protocol framing, SO_PEERCRED authentication, capability ownership, generation-safe leases, pixel writes, disconnect cleanup and process-exit revocation.
 
-The final kernel/ISO and BIOS/UEFI/GUI smoke tests remain paused until ZDM and ZDS development is complete.
+The main-branch CI workflow also builds the kernel/initramfs/ISO and runs BIOS, UEFI and GUI QEMU smoke tests. These checks have passed on the current main baseline.
