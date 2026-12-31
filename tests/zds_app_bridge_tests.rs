@@ -377,7 +377,10 @@ fn display_broadcast_is_deduplicated_for_clients_with_multiple_surfaces() {
 
     let mut events = [zds::ZdsEvent::EMPTY; 8];
     let count = bridge.read_events(&mut server, 121, 17, 71, &mut events).unwrap();
-    assert_eq!(count, 1);
-    assert_eq!(events[0].kind, zds::ZdsEventKind::DisplayConnected);
-    assert_eq!(events[0].client_id, 121);
+    assert_eq!(count, 2);
+    assert_eq!(
+        events[..count].iter().filter(|event| event.kind == zds::ZdsEventKind::DisplayConnected).count(),
+        1,
+    );
+    assert!(events[..count].iter().all(|event| event.client_id == 121));
 }
