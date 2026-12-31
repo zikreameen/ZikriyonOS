@@ -3436,9 +3436,7 @@ pub fn gui_run() {
                             let y = (value - T_MINY) as i64 * (FB_H as i64 - 1) / (T_MAXY - T_MINY) as i64;
                             CUR_Y = if y < 0 { 0 } else if y as u32 >= FB_H { FB_H - 1 } else { y as u32 };
                             if !wm_pointer_captures(CUR_X, CUR_Y) {
-                                if !wm_pointer_captures(CUR_X, CUR_Y) {
-                            let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, 0, false);
-                        }
+                                let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, 0, false);
                             }
                         }
                         draw_all();
@@ -3486,7 +3484,9 @@ pub fn gui_run() {
                             w.x = if nx < margin { margin as u32 } else if nx + w.w as i32 > FB_W as i32 { FB_W - w.w } else { nx as u32 };
                             w.y = if ny < 0 { 0 } else if ny + w.h as i32 > FB_H as i32 { FB_H - w.h } else { ny as u32 };
                         }
-                        let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, 0, false);
+                        if !wm_pointer_captures(CUR_X, CUR_Y) {
+                            let _ = crate::zds::ZDS.route_pointer(CUR_X, CUR_Y, 0, false);
+                        }
                         if RESIZE >= 0 {
                             let w = &mut WINS[RESIZE as usize];
                             let nw = CUR_X as i32 - w.x as i32 - RESIZE_DX;
