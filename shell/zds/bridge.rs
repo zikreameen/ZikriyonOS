@@ -9,7 +9,7 @@ use super::capability::{
     ZdsCapabilityError, ZdsCapabilityRegistry, ZdsOperation, ZdsSurfaceGrant,
     CAP_SURFACE_UPDATE, CAP_SURFACE_DESTROY, CAP_FOCUS_REQUEST, CAP_EVENT_READ,
 };
-use super::{ZdsPixelFormat, ZdsServer};
+use super::{ZdsPixelFormat, ZdsServer, MAX_ZDS_SURFACES};
 
 const APP_SURFACE_TITLE: &str = "Zikriyon App";
 
