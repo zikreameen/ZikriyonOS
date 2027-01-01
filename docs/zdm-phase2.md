@@ -9,7 +9,7 @@ ZDM owns per-window pixel storage and composition policy:
 - BGRA32 off-screen storage, geometry, stride, origin, visibility, focus and z-order;
 - fixed-capacity damage tracking and clipped repaint policy.
 
-The WM remains the keyboard, pointer, touch, and legacy window-lifecycle orchestrator. It mirrors its own surfaces into ZDM. Independent app surfaces enter through the authenticated ZDS bridge; apps never receive framebuffer pointers or direct compositor access.
+The WM still handles local desktop shortcuts, pointer-coordinate normalization and legacy window interactions. The supervised `zik-inputd` process publishes physical keyboard, pointer and touch events over authenticated ZIN1 IPC; ZDS validates source generations and routes app-facing events. During migration the WM retains parallel evdev readers for its local UI, while independent app surfaces enter through the authenticated ZDS bridge. Apps never receive framebuffer pointers or direct compositor access.
 
 ## Surface storage and ownership
 
@@ -29,7 +29,7 @@ ZDM records region count, repainted pixels, scanout bytes, elapsed milliseconds 
 
 Host-side CI covers rectangle clipping, shadow expansion, damage coalescing/overflow, surface allocation and movement, fixed-slot bounds, app lease ownership and generation safety, pixel-write bounds, buffer zeroization, global z-order, framebuffer clip isolation, surface blitting and region-only scanout copies.
 
-Earlier integrated BIOS, UEFI and GUI QEMU smoke runs verified three overlapping ZDS app surfaces, bounded partial damage, keyboard input and successful probe exit. Those runs are historical acceptance evidence. Current main-branch CI intentionally skips kernel/ISO and QEMU jobs until ZDM/ZDS development is complete; do not treat the earlier runs as validation of later commits.
+Earlier integrated BIOS, UEFI and GUI QEMU smoke runs verified three overlapping ZDS app surfaces, bounded partial damage, keyboard input and successful probe exit. Main-branch CI now rebuilds the checkout's kernel/ISO and runs BIOS, UEFI and GUI QEMU smoke tests on every update; each result applies only to the exact commit it tested.
 
 ## Remaining work before ZDM is considered complete
 
