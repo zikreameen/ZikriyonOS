@@ -107,6 +107,14 @@ impl InputProducerServer {
         }
     }
 
+    /// Stop the producer endpoint and retire all device generations.
+    pub unsafe fn stop(&mut self) {
+        self.disconnect();
+        if self.listener_fd >= 0 { let _ = sys::close(self.listener_fd); }
+        self.listener_fd = -1;
+        let _ = sys::unlink(SOCKET_PATH.as_ptr());
+    }
+
     unsafe fn disconnect(&mut self) {
         if self.client_fd >= 0 { let _ = sys::close(self.client_fd); }
         self.client_fd = -1;
