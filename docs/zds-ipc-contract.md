@@ -21,7 +21,7 @@ Still incomplete:
 - The probe is an integration test client, not a full interactive desktop application or app SDK.
 - Multi-monitor hotplug and display migration are not implemented.
 - A bounded ZIN1 v1 wire codec now defines source-connect, source-disconnect and normalized-event frames with strict lengths, generations, device kinds, timestamps and reserved-byte validation. Host tests cover valid round trips and malformed frames. This is a codec contract only, not a live socket or running daemon.
-- `zik-inputd` is not yet an executable service: the WM still owns evdev discovery, file descriptors and reads. The input-service process identity is reserved and the app endpoint rejects it. The ZIN1 event wire codec exists, but the dedicated producer socket, kernel peer-role validation on that socket, PID 1 launch/restart and WM ownership migration remain to be implemented.
+- `zik-inputd` is not yet an executable service: the WM still owns evdev discovery, file descriptors and reads. The input-service process identity is reserved, a dedicated peer-role authenticator now accepts only that identity, and the app endpoint rejects it. The ZIN1 event wire codec exists, but the dedicated producer socket, kernel peer-role validation on that socket, PID 1 launch/restart and WM ownership migration remain to be implemented.
 - Broader adversarial protocol fuzzing and additional disconnect/process-exit race coverage remain necessary.
 - Interactive rendering/input across multiple real applications and sustained runtime load need validation beyond the probe.
 - Physical hardware coverage and repeatable compositor performance benchmarks remain outstanding.
@@ -52,7 +52,7 @@ Still incomplete:
 
 ## ZIN1 input-producer wire model
 
-ZIN1 is a separate, fixed-size codec contract for the future input-service producer channel. It is not multiplexed into the app-surface socket. Frames use a 12-byte header (`ZIN1`, version, opcode, exact frame length). Source lifecycle frames are 20 bytes; normalized input event frames are 40 bytes. Source ID, device kind, nonzero source generation, timestamps and reserved bytes are validated. The codec performs no socket I/O and does not itself authenticate a sender. A dedicated endpoint must authenticate the PID 1-managed input-service process role before accepting any ZIN1 frame.
+ZIN1 is a separate, fixed-size codec contract for the future input-service producer channel. It is not multiplexed into the app-surface socket. Frames use a 12-byte header (`ZIN1`, version, opcode, exact frame length). Source lifecycle frames are 20 bytes; normalized input event frames are 40 bytes. Source ID, device kind, nonzero source generation, timestamps and reserved bytes are validated. The codec performs no socket I/O and does not itself authenticate a sender. A dedicated endpoint must authenticate the PID 1-managed input-service process role before accepting any ZIN1 frame. A separate `authenticate_input_service_peer` policy helper now verifies root credentials, active PID 1 process registration and the reserved input-service app identity; the ordinary app authenticator continues to reject that role. The dedicated socket and frame dispatch are still pending.
 
 Defined ZIN1 opcodes: `SOURCE_CONNECTED`, `SOURCE_DISCONNECTED`, and `INPUT_EVENT`.
 
