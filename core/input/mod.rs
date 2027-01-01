@@ -4,6 +4,7 @@
 //! hardware, own file descriptors, or claim to be a standalone input service.
 
 pub mod service;
+pub mod protocol;
 
 pub const EVDEV_EVENT64_SIZE: usize = 24;
 
