@@ -38,6 +38,7 @@ const SOURCE_GENERATION: u32 = 1;
 #[repr(C)]
 struct SockAddrUn { family: u16, path: [u8; 108] }
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct PollFd { fd: i32, events: i16, revents: i16 }
 #[repr(C)]
 struct Timespec { seconds: i64, nanoseconds: i64 }
@@ -90,7 +91,7 @@ unsafe fn write(fd: isize, bytes: *const u8, len: usize) -> isize {
 unsafe fn close(fd: isize) { let _ = syscall3(SYS_CLOSE, fd as usize, 0, 0); }
 unsafe fn sleep_ms(ms: u64) {
     let ts = Timespec { seconds: (ms / 1000) as i64, nanoseconds: ((ms % 1000) * 1_000_000) as i64 };
-    let _ = syscall2(SYS_NANOSLEEP, &ts as *const Timespec as usize);
+    let _ = syscall2(SYS_NANOSLEEP, &ts as *const Timespec as usize, 0);
 }
 fn exit(code: i32) -> ! {
     unsafe {
