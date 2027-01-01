@@ -171,14 +171,15 @@ unsafe fn discover_devices(fds: &mut [isize; 3]) {
                         || (contains_ascii(bytes, b"touch")
                             && !contains_ascii(bytes, b"touchpad")
                             && !contains_ascii(bytes, b"trackpad"))
-                        || contains_ascii(bytes, b"tablet") {
+                        || contains_ascii(bytes, b"digitizer") {
                         2
                     } else if contains_ascii(bytes, b"mouse")
                         || contains_ascii(bytes, b"touchpad")
                         || contains_ascii(bytes, b"trackpad")
                         || contains_ascii(bytes, b"trackpoint")
                         || contains_ascii(bytes, b"pointing stick")
-                        || contains_ascii(bytes, b"pointer") {
+                        || contains_ascii(bytes, b"pointer")
+                        || contains_ascii(bytes, b"tablet") {
                         1
                     } else { 3 };
                     if kind < 3 && fds[kind] < 0 {
