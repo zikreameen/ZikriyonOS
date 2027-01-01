@@ -138,45 +138,63 @@ fn contains_ascii(haystack: &[u8], needle: &[u8]) -> bool {
     false
 }
 
+fn append_event_path(out: &mut [u8], prefix: &[u8], index: u8, suffix: &[u8]) -> bool {
+    let mut at = prefix.len();
+    if at + 2 + suffix.len() > out.len() { return false; }
+    out[..at].copy_from_slice(prefix);
+    if index >= 10 {
+        out[at] = b'0' + index / 10;
+        out[at + 1] = b'0' + index % 10;
+        at += 2;
+    } else {
+        out[at] = b'0' + index;
+        at += 1;
+    }
+    out[at..at + suffix.len()].copy_from_slice(suffix);
+    true
+}
+
 unsafe fn discover_devices(fds: &mut [isize; 3]) {
     let mut index = 0u8;
-    while index < 8 {
-        let digit = [b'0' + index];
+    while index < 32 {
         let mut name_path = [0u8; 64];
-        let prefix = b"/sys/class/input/event";
-        name_path[..prefix.len()].copy_from_slice(prefix);
-        name_path[prefix.len()] = digit[0];
-        let suffix = b"/device/name\0";
-        name_path[prefix.len() + 1..prefix.len() + 1 + suffix.len()].copy_from_slice(suffix);
-        let name_fd = openat(name_path.as_ptr(), O_RDONLY);
-        if name_fd >= 0 {
-            let mut name = [0u8; 128];
-            let count = read(name_fd, name.as_mut_ptr(), name.len());
-            close(name_fd);
-            if count > 0 {
-                let bytes = &name[..count as usize];
-                let kind = if contains_ascii(bytes, b"keyboard") || contains_ascii(bytes, b"kbd") {
-                    0
-                } else if contains_ascii(bytes, b"mouse") {
-                    1
-                } else if contains_ascii(bytes, b"touch") || contains_ascii(bytes, b"tablet") {
-                    2
-                } else { 3 };
-                if kind < 3 && fds[kind] < 0 {
-                    let mut device_path = [0u8; 32];
-                    let device_prefix = b"/dev/input/event";
-                    device_path[..device_prefix.len()].copy_from_slice(device_prefix);
-                    device_path[device_prefix.len()] = digit[0];
-                    device_path[device_prefix.len() + 1] = 0;
-                    let fd = openat(device_path.as_ptr(), O_RDONLY | O_NONBLOCK);
-                    if fd >= 0 { fds[kind] = fd; }
+        if append_event_path(&mut name_path, b"/sys/class/input/event", index, b"/device/name\0") {
+            let name_fd = openat(name_path.as_ptr(), O_RDONLY);
+            if name_fd >= 0 {
+                let mut name = [0u8; 128];
+                let count = read(name_fd, name.as_mut_ptr(), name.len());
+                close(name_fd);
+                if count > 0 {
+                    let bytes = &name[..count as usize];
+                    // Classify touch devices before generic pointer-like names.
+                    let kind = if contains_ascii(bytes, b"keyboard") || contains_ascii(bytes, b"kbd") {
+                        0
+                    } else if contains_ascii(bytes, b"touchscreen")
+                        || contains_ascii(bytes, b"touch screen")
+                        || contains_ascii(bytes, b"touch")
+                        || contains_ascii(bytes, b"tablet") {
+                        2
+                    } else if contains_ascii(bytes, b"mouse")
+                        || contains_ascii(bytes, b"touchpad")
+                        || contains_ascii(bytes, b"trackpad")
+                        || contains_ascii(bytes, b"trackpoint")
+                        || contains_ascii(bytes, b"pointing stick")
+                        || contains_ascii(bytes, b"pointer") {
+                        1
+                    } else { 3 };
+                    if kind < 3 && fds[kind] < 0 {
+                        let mut device_path = [0u8; 32];
+                        if append_event_path(&mut device_path, b"/dev/input/event", index, b"\0") {
+                            let fd = openat(device_path.as_ptr(), O_RDONLY | O_NONBLOCK);
+                            if fd >= 0 { fds[kind] = fd; }
+                        }
+                    }
                 }
             }
         }
         index += 1;
     }
 }
-
 unsafe fn open_wm_fifo(index: usize) -> isize {
     openat(WM_FIFO_PATHS[index].as_ptr(), 1 | O_NONBLOCK)
 }
