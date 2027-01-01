@@ -182,8 +182,19 @@ unsafe fn open_wm_fifo(index: usize) -> isize {
 }
 
 unsafe fn write_wm_event(fd: isize, record: &[u8; 24]) -> bool {
-    let written = write(fd, record.as_ptr(), record.len());
-    written == record.len() as isize || written == -EAGAIN
+    let is_critical = u16::from_ne_bytes([record[16], record[17]]) == EV_KEY;
+    let mut attempts = 0usize;
+    loop {
+        let written = write(fd, record.as_ptr(), record.len());
+        if written == record.len() as isize { return true; }
+        if written == -EAGAIN && !is_critical { return true; } // coalesce/drop motion under backpressure
+        if written == -EAGAIN && attempts < 8 {
+            attempts += 1;
+            sleep_ms(1);
+            continue;
+        }
+        return false;
+    }
 }
 
 unsafe fn connect_server() -> isize {
