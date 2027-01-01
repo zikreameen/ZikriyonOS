@@ -2541,6 +2541,23 @@ unsafe fn draw_all() {
     DRAW_PENDING = true;
 }
 
+const WM_KEYBOARD_FIFO: &[u8] = b"/tmp/zikriyon-keyboard.events\0";
+const WM_POINTER_FIFO: &[u8] = b"/tmp/zikriyon-pointer.events\0";
+
+unsafe fn create_wm_input_fifo(path: &[u8]) -> isize {
+    let _ = crate::sys::unlink(path.as_ptr());
+    if crate::sys::mknodat(path.as_ptr(), 0o010600, 0) < 0 { return -1; }
+    if crate::sys::chmod(path.as_ptr(), 0o600) < 0 {
+        let _ = crate::sys::unlink(path.as_ptr());
+        return -1;
+    }
+    crate::sys::openat(path.as_ptr(), O_RDWR | O_NONBLOCK, 0)
+}
+
+unsafe fn reopen_wm_input_fifo(path: &[u8]) -> isize {
+    crate::sys::openat(path.as_ptr(), O_RDWR | O_NONBLOCK, 0)
+}
+
 fn evdev_open() -> isize {
     // pick the keyboard: /sys/class/input/eventN/device/name contains "keyboard"
     let mut i = 0u8;
@@ -2673,6 +2690,17 @@ fn touch_open() -> isize {
 /// Retire an evdev source after EOF or a terminal device error. EAGAIN is
 /// deliberately excluded because nonblocking reads use it to end a drain cycle.
 unsafe fn retire_evdev_source(device_id: u8) {
+    // Keyboard and pointer descriptors are FIFO bridges, not physical devices.
+    if device_id == 0 {
+        if KFD >= 0 { let _ = close(KFD); }
+        KFD = -1;
+        return;
+    }
+    if device_id == 1 {
+        if MFD >= 0 { let _ = close(MFD); }
+        MFD = -1;
+        return;
+    }
     let (kind, fd) = match device_id {
         0 => (crate::zds::ZdsInputDeviceKind::Keyboard, KFD),
         1 => (crate::zds::ZdsInputDeviceKind::Pointer, MFD),
@@ -2717,26 +2745,10 @@ unsafe fn rescan_evdev_sources(now_ms: u64) {
     LAST_INPUT_RESCAN_MS = now_ms;
 
     if KFD < 0 {
-        let fd = evdev_open();
-        if fd >= 0 {
-            KFD = fd;
-            let _ = crate::zds::ZDS.sync_input_device(
-                0, crate::zds::ZdsInputDeviceKind::Keyboard, true,
-            );
-            KGEN = crate::zds::ZDS.input_device(0)
-                .map(|device| device.generation).unwrap_or(0);
-        }
+        KFD = reopen_wm_input_fifo(WM_KEYBOARD_FIFO);
     }
     if MFD < 0 {
-        let fd = mouse_open();
-        if fd >= 0 {
-            MFD = fd;
-            let _ = crate::zds::ZDS.sync_input_device(
-                1, crate::zds::ZdsInputDeviceKind::Pointer, true,
-            );
-            MGEN = crate::zds::ZDS.input_device(1)
-                .map(|device| device.generation).unwrap_or(0);
-        }
+        MFD = reopen_wm_input_fifo(WM_POINTER_FIFO);
     }
     if TFD < 0 {
         let fd = touch_open();
@@ -2932,10 +2944,10 @@ pub fn gui_run() {
         }
         // boot splash (logo) — right before the desktop draws, so it is always visible
         splash();
-        // Start separate authenticated app and physical-input producer endpoints.
+        // Start authenticated app and producer endpoints. FIFO readers are
+        // created below before zik-inputd opens physical keyboard/mouse devices.
         let _ = crate::zds::ipc::SERVER.start();
         let _ = crate::zds::input_ipc::SERVER.start();
-        ensure_inputd_started();
         if !crate::ZDS_PROBE_LAUNCHED {
             if crate::PROCESS_MANAGER.spawn(
                 1,
@@ -2967,18 +2979,15 @@ pub fn gui_run() {
                 }
             }
         }
-        KFD = evdev_open();
-        MFD = mouse_open();
+        KFD = create_wm_input_fifo(WM_KEYBOARD_FIFO);
+        MFD = create_wm_input_fifo(WM_POINTER_FIFO);
         TFD = touch_open();
-        let _ = crate::zds::ZDS.sync_input_device(
-            0, crate::zds::ZdsInputDeviceKind::Keyboard, KFD >= 0,
-        );
-        let _ = crate::zds::ZDS.sync_input_device(
-            1, crate::zds::ZdsInputDeviceKind::Pointer, MFD >= 0,
-        );
+        // Keyboard and pointer availability/generations are owned by zik-inputd.
+        // The WM retains a direct reader only for absolute touch calibration.
         let _ = crate::zds::ZDS.sync_input_device(
             2, crate::zds::ZdsInputDeviceKind::Touch, TFD >= 0,
         );
+        ensure_inputd_started();
         KGEN = crate::zds::ZDS.input_device(0).map(|device| device.generation).unwrap_or(0);
         MGEN = crate::zds::ZDS.input_device(1).map(|device| device.generation).unwrap_or(0);
         TGEN = crate::zds::ZDS.input_device(2).map(|device| device.generation).unwrap_or(0);
@@ -4044,6 +4053,8 @@ pub fn gui_run() {
         if KFD >= 0 { let _ = close(KFD); KFD = -1; }
         if MFD >= 0 { let _ = close(MFD); MFD = -1; }
         if TFD >= 0 { let _ = close(TFD); TFD = -1; }
+        let _ = crate::sys::unlink(WM_KEYBOARD_FIFO.as_ptr());
+        let _ = crate::sys::unlink(WM_POINTER_FIFO.as_ptr());
         // Tear down GUI-owned transports and child services before returning
         // to the shell; PID 1 must not leave an orphan producer or probe behind.
         crate::zds::input_ipc::SERVER.stop();
