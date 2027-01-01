@@ -177,10 +177,16 @@ impl InputProducerServer {
                     crate::input::service::InputDeviceKind::Pointer => ZdsInputDeviceKind::Pointer,
                     crate::input::service::InputDeviceKind::Touch => ZdsInputDeviceKind::Touch,
                 };
-                if !unsafe { ZDS.sync_input_device(source_id, device_kind, true) } { return false; }
-                self.zds_generations[source_id as usize] = unsafe {
-                    ZDS.input_device(source_id as usize).map(|device| device.generation).unwrap_or(0)
-                };
+                let existing = unsafe { ZDS.input_device(source_id as usize).copied() };
+                if let Some(device) = existing {
+                    if device.kind != device_kind { return false; }
+                    self.zds_generations[source_id as usize] = device.generation;
+                } else {
+                    if !unsafe { ZDS.sync_input_device(source_id, device_kind, true) } { return false; }
+                    self.zds_generations[source_id as usize] = unsafe {
+                        ZDS.input_device(source_id as usize).map(|device| device.generation).unwrap_or(0)
+                    };
+                }
                 self.zds_generations[source_id as usize] != 0
             }
             InputWireMessage::SourceDisconnected { source_id, kind, .. } => {
@@ -236,6 +242,20 @@ impl InputProducerServer {
                     self.protocol_errors = self.protocol_errors.saturating_add(1);
                     self.disconnect();
                     return;
+                }
+            }
+        }
+
+        // The input daemon is the app-facing keyboard event producer. The WM
+        // keeps its legacy local reader temporarily for desktop shortcuts.
+        while let Some(event) = self.hub.pop_event() {
+            if event.kind == crate::input::service::InputDeviceKind::Keyboard
+                && event.event_type == crate::input::EV_KEY
+            {
+                if let Some(generation) = self.zds_generation(event.source_id) {
+                    let _ = ZDS.route_key_from_device(
+                        event.source_id, generation, event.code, event.value != 0,
+                    );
                 }
             }
         }
