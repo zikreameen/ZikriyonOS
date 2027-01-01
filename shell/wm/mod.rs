@@ -2902,12 +2902,12 @@ unsafe fn ensure_inputd_started() {
     let now = mono_ms();
     if crate::PROCESS_MANAGER.spawn(
         crate::process::PROCESS_APP_ID_INPUT_SERVICE,
-        b"/usr/bin/zik-inputd\\0",
+        b"/usr/bin/zik-inputd\0",
         &ZIK_INPUTD_ARGV,
         &ZIK_INPUTD_ENVP,
     ).is_ok() {
         crate::INPUTD_LAUNCHED = true;
-        crate::diag("zik-inputd: supervised producer started\\n");
+        crate::diag("zik-inputd: supervised producer started\n");
     } else {
         INPUTD_RESTART_AFTER_MS = now.saturating_add(1000);
     }
