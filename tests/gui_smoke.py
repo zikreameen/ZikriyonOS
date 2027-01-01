@@ -179,9 +179,8 @@ def main() -> int:
         if now >= next_key:
             mcmd("sendkey a", 0.2)
             if not pointer_sent:
-                # Initial WM cursor is centered; move into the top app surface,
-                # then inject a real left-button press/release through evdev.
-                mcmd("mouse_move -520 -320", 0.2)
+                # The probe creates a centered input target; inject a real
+                # left-button press/release through the physical input daemon.
                 mcmd("mouse_button 1", 0.2)
                 mcmd("mouse_button 0", 0.2)
                 pointer_sent = True
