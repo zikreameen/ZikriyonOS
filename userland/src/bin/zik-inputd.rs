@@ -34,7 +34,7 @@ const EV_REL: u16 = 2;
 const EV_ABS: u16 = 3;
 const SOURCE_IDS: [u8; 3] = [0, 1, 2];
 const SOURCE_KINDS: [u8; 3] = [1, 2, 3];
-const WM_FIFO_PATHS: [&[u8]; 2] = [b"/tmp/zikriyon-keyboard.events\\0", b"/tmp/zikriyon-pointer.events\\0"];
+const WM_FIFO_PATHS: [&[u8]; 2] = [b"/tmp/zikriyon-keyboard.events\0", b"/tmp/zikriyon-pointer.events\0"];
 
 #[repr(C)]
 struct SockAddrUn { family: u16, path: [u8; 108] }
