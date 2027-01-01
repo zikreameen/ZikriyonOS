@@ -65,25 +65,25 @@ they must not be forwarded as raw untrusted coordinates without validation.
 1. Add integration tests for the live socket server: unauthorized and
    duplicate producers, fragmented/coalesced streams, malformed frames,
    source-generation replay, producer exit and restart races.
-2. Move desktop shortcut and local WM input handling onto the normalized
-   producer event stream, then remove the WM's direct evdev readers.
-3. Add exclusive device ownership and hotplug recovery tests before enabling
-   EVIOCGRAB; prove that no input is lost during daemon restart or WM recovery.
+2. Replace the transitional raw-event FIFO bridge with a versioned WM input
+   event channel, preserving the current keyboard shortcut and pointer policy.
+3. Add live-socket integration coverage for pointer capture, touch release,
+   source-generation replay, producer exit and restart races.
 4. Extend the BIOS/UEFI/QEMU GUI smoke probe to verify daemon-originated keyboard,
    pointer and touch event delivery to authenticated app surfaces.
-5. Add live-socket integration coverage for pointer capture, touch release,
-   source-generation replay, producer exit and restart races.
+5. Add device capability discovery for multi-keyboard, multi-pointer and
+   multitouch devices instead of the current one-source-per-kind limit.
 
 The `InputProducerHub`, authenticated input socket, supervised `zik-inputd`
-process and keyboard/pointer/touch-to-ZDS dispatch paths are now implemented.
-The remaining gates above are still required before claiming exclusive hardware
-ownership or full live-socket acceptance; host-side codec tests alone are not
-boot acceptance.
+process, exclusive physical evdev ownership, WM FIFO bridges and
+keyboard/pointer/touch-to-ZDS dispatch paths are now implemented. The remaining
+gates above are still required for a versioned WM event channel and full
+live-socket/boot acceptance; host-side codec tests alone are not boot acceptance.
 
 ## Deliberate limitations
 
 - The live WM still registers only its active framebuffer as display 0. ZDS now supports a second display record and primary migration/failover at the topology-service layer, but physical multi-monitor enumeration, hotplug detection, independent scanout and window migration between real outputs are not implemented.
-- The WM and `zik-inputd` currently read the same physical evdev nodes in parallel. The daemon is not yet the exclusive hardware owner, while desktop interaction still depends on the WM's parallel readers.
+- The WM currently supports one keyboard, one pointer and one touch source. Additional simultaneous devices and richer multitouch gestures are not yet implemented.
 - The probe is an integration client, not a complete interactive desktop application. Full application runtime integration, adversarial fuzzing and broader process-exit/disconnect race coverage remain.
 - QEMU boot and framebuffer checks pass, but physical hardware and broad GPU/display-driver coverage remain unverified.
 
