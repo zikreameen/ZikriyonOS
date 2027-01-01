@@ -220,9 +220,6 @@ static mut FOCUS: usize = 0;
 static mut KFD: isize = -1;
 static mut MFD: isize = -1;
 static mut TFD: isize = -1;
-static mut KGEN: u32 = 0;
-static mut MGEN: u32 = 0;
-static mut TGEN: u32 = 0;
 static mut LAST_INPUT_RESCAN_MS: u64 = 0;
 static mut T_MINX: i32 = 0;
 static mut T_MAXX: i32 = 1;
@@ -2952,9 +2949,6 @@ pub fn gui_run() {
         // zik-inputd exclusively owns physical evdev descriptors. The WM
         // consumes raw input_event records from local FIFO bridges.
         ensure_inputd_started();
-        KGEN = crate::zds::ZDS.input_device(0).map(|device| device.generation).unwrap_or(0);
-        MGEN = crate::zds::ZDS.input_device(1).map(|device| device.generation).unwrap_or(0);
-        TGEN = crate::zds::ZDS.input_device(2).map(|device| device.generation).unwrap_or(0);
         FOCUS = 0;
         CUR_X = FB_W / 2;
         CUR_Y = FB_H / 2;
