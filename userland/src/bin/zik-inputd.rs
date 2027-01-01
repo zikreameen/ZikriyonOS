@@ -34,6 +34,7 @@ const EV_REL: u16 = 2;
 const EV_ABS: u16 = 3;
 const SOURCE_IDS: [u8; 3] = [0, 1, 2];
 const SOURCE_KINDS: [u8; 3] = [1, 2, 3];
+const WM_FIFO_PATHS: [&[u8]; 2] = [b"/tmp/zikriyon-keyboard.events\\0", b"/tmp/zikriyon-pointer.events\\0"];
 
 #[repr(C)]
 struct SockAddrUn { family: u16, path: [u8; 108] }
@@ -176,6 +177,15 @@ unsafe fn discover_devices(fds: &mut [isize; 3]) {
     }
 }
 
+unsafe fn open_wm_fifo(index: usize) -> isize {
+    openat(WM_FIFO_PATHS[index].as_ptr(), 1 | O_NONBLOCK, 0)
+}
+
+unsafe fn write_wm_event(fd: isize, record: &[u8; 24]) -> bool {
+    let written = write(fd, record.as_ptr(), record.len());
+    written == record.len() as isize || written == -EAGAIN
+}
+
 unsafe fn connect_server() -> isize {
     let fd = syscall3(SYS_SOCKET, AF_UNIX, SOCK_STREAM, 0);
     if fd < 0 { return fd; }
@@ -269,6 +279,13 @@ pub extern "C" fn zik_inputd_main() -> ! {
             i += 1;
         }
 
+        let mut wm_fds = [open_wm_fifo(0), open_wm_fifo(1)];
+        while wm_fds[0] < 0 || wm_fds[1] < 0 {
+            if wm_fds[0] < 0 { wm_fds[0] = open_wm_fifo(0); }
+            if wm_fds[1] < 0 { wm_fds[1] = open_wm_fifo(1); }
+            if wm_fds[0] < 0 || wm_fds[1] < 0 { sleep_ms(50); }
+        }
+
         let mut pollfds = [PollFd { fd: -1, events: 1, revents: 0 }; 3];
         let mut records = [[0u8; 24]; 3];
         let mut used = [0usize; 3];
@@ -314,6 +331,13 @@ pub extern "C" fn zik_inputd_main() -> ! {
                     }
                     used[slot] += n as usize;
                     if used[slot] == 24 {
+                        if slot < 2 {
+                            if wm_fds[slot] < 0 { wm_fds[slot] = open_wm_fifo(slot); }
+                            if wm_fds[slot] >= 0 && !write_wm_event(wm_fds[slot], &records[slot]) {
+                                close(wm_fds[slot]);
+                                wm_fds[slot] = -1;
+                            }
+                        }
                         if !send_event(socket, SOURCE_IDS[slot], SOURCE_KINDS[slot], generations[slot], &records[slot]) {
                             close(socket); exit(7);
                         }
