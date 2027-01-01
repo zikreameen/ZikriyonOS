@@ -1,0 +1,295 @@
+//! zik-inputd — standalone physical input producer for ZikriyonOS.
+//!
+//! The daemon discovers the first keyboard, pointer and touch evdev nodes,
+//! publishes normalized Linux input_event records over authenticated ZIN1 IPC,
+//! and exits on a lost server/device so PID 1 can restart it. During this
+//! integration phase the WM retains its local readers for desktop shortcuts;
+//! the daemon is the sole source of app-facing ZDS keyboard events.
+
+#![no_std]
+#![no_main]
+
+use core::arch::asm;
+use core::panic::PanicInfo;
+
+const SYS_READ: usize = 0;
+const SYS_WRITE: usize = 1;
+const SYS_CLOSE: usize = 3;
+const SYS_OPENAT: usize = 257;
+const SYS_SOCKET: usize = 41;
+const SYS_CONNECT: usize = 42;
+const SYS_POLL: usize = 7;
+const SYS_NANOSLEEP: usize = 35;
+const SYS_EXIT_GROUP: usize = 231;
+const AT_FDCWD: isize = -100;
+const O_RDONLY: usize = 0;
+const O_NONBLOCK: usize = 0x800;
+const AF_UNIX: usize = 1;
+const SOCK_STREAM: usize = 1;
+const EINTR: isize = -4;
+const EAGAIN: isize = -11;
+const EV_KEY: u16 = 1;
+const EV_REL: u16 = 2;
+const EV_ABS: u16 = 3;
+const SOURCE_IDS: [u8; 3] = [0, 1, 2];
+const SOURCE_KINDS: [u8; 3] = [1, 2, 3];
+const SOURCE_GENERATION: u32 = 1;
+
+#[repr(C)]
+struct SockAddrUn { family: u16, path: [u8; 108] }
+#[repr(C)]
+struct PollFd { fd: i32, events: i16, revents: i16 }
+#[repr(C)]
+struct Timespec { seconds: i64, nanoseconds: i64 }
+
+#[inline(always)]
+unsafe fn syscall3(number: usize, a1: usize, a2: usize, a3: usize) -> isize {
+    let result: isize;
+    asm!(
+        "syscall",
+        inlateout("rax") number as isize => result,
+        in("rdi") a1, in("rsi") a2, in("rdx") a3,
+        lateout("rcx") _, lateout("r11") _, options(nostack)
+    );
+    result
+}
+
+#[inline(always)]
+unsafe fn syscall2(number: usize, a1: usize, a2: usize) -> isize {
+    let result: isize;
+    asm!(
+        "syscall",
+        inlateout("rax") number as isize => result,
+        in("rdi") a1, in("rsi") a2,
+        lateout("rcx") _, lateout("r11") _, options(nostack)
+    );
+    result
+}
+
+unsafe fn openat(path: *const u8, flags: usize) -> isize {
+    syscall3(SYS_OPENAT, AT_FDCWD as usize, path as usize, flags)
+}
+unsafe fn read(fd: isize, out: *mut u8, len: usize) -> isize {
+    syscall3(SYS_READ, fd as usize, out as usize, len)
+}
+unsafe fn write(fd: isize, bytes: *const u8, len: usize) -> isize {
+    syscall3(SYS_WRITE, fd as usize, bytes as usize, len)
+}
+unsafe fn close(fd: isize) { let _ = syscall3(SYS_CLOSE, fd as usize, 0, 0); }
+unsafe fn sleep_ms(ms: u64) {
+    let ts = Timespec { seconds: (ms / 1000) as i64, nanoseconds: ((ms % 1000) * 1_000_000) as i64 };
+    let _ = syscall2(SYS_NANOSLEEP, &ts as *const Timespec as usize);
+}
+fn exit(code: i32) -> ! {
+    unsafe {
+        syscall3(SYS_EXIT_GROUP, code as usize, 0, 0);
+        loop { asm!("ud2", options(noreturn)); }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn memset(dst: *mut u8, value: i32, len: usize) -> *mut u8 {
+    let mut i = 0; while i < len { core::ptr::write_volatile(dst.add(i), value as u8); i += 1; } dst
+}
+#[no_mangle]
+pub unsafe extern "C" fn memcpy(dst: *mut u8, src: *const u8, len: usize) -> *mut u8 {
+    let mut i = 0; while i < len { core::ptr::write_volatile(dst.add(i), core::ptr::read_volatile(src.add(i))); i += 1; } dst
+}
+
+fn contains_ascii(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() || needle.len() > haystack.len() { return false; }
+    let mut i = 0;
+    while i + needle.len() <= haystack.len() {
+        let mut j = 0;
+        while j < needle.len() {
+            let a = haystack[i + j].to_ascii_lowercase();
+            let b = needle[j].to_ascii_lowercase();
+            if a != b { break; }
+            j += 1;
+        }
+        if j == needle.len() { return true; }
+        i += 1;
+    }
+    false
+}
+
+unsafe fn discover_devices(fds: &mut [isize; 3]) {
+    let mut index = 0u8;
+    while index < 8 {
+        let digit = [b'0' + index];
+        let mut name_path = [0u8; 64];
+        let prefix = b"/sys/class/input/event";
+        name_path[..prefix.len()].copy_from_slice(prefix);
+        name_path[prefix.len()] = digit[0];
+        let suffix = b"/device/name\0";
+        name_path[prefix.len() + 1..prefix.len() + 1 + suffix.len()].copy_from_slice(suffix);
+        let name_fd = openat(name_path.as_ptr(), O_RDONLY);
+        if name_fd >= 0 {
+            let mut name = [0u8; 128];
+            let count = read(name_fd, name.as_mut_ptr(), name.len());
+            close(name_fd);
+            if count > 0 {
+                let bytes = &name[..count as usize];
+                let kind = if contains_ascii(bytes, b"keyboard") || contains_ascii(bytes, b"kbd") {
+                    0
+                } else if contains_ascii(bytes, b"mouse") {
+                    1
+                } else if contains_ascii(bytes, b"touch") || contains_ascii(bytes, b"tablet") {
+                    2
+                } else { 3 };
+                if kind < 3 && fds[kind] < 0 {
+                    let mut device_path = [0u8; 32];
+                    let device_prefix = b"/dev/input/event";
+                    device_path[..device_prefix.len()].copy_from_slice(device_prefix);
+                    device_path[device_prefix.len()] = digit[0];
+                    device_path[device_prefix.len() + 1] = 0;
+                    let fd = openat(device_path.as_ptr(), O_RDONLY | O_NONBLOCK);
+                    if fd >= 0 { fds[kind] = fd; }
+                }
+            }
+        }
+        index += 1;
+    }
+}
+
+unsafe fn connect_server() -> isize {
+    let fd = syscall3(SYS_SOCKET, AF_UNIX, SOCK_STREAM, 0);
+    if fd < 0 { return fd; }
+    let path = b"/tmp/zikriyon-input.sock\0";
+    let mut address = SockAddrUn { family: AF_UNIX as u16, path: [0; 108] };
+    address.path[..path.len()].copy_from_slice(path);
+    let length = core::mem::size_of::<u16>() + path.len();
+    let connected = syscall3(SYS_CONNECT, fd as usize, &address as *const SockAddrUn as usize, length);
+    if connected < 0 { close(fd); return connected; }
+    fd
+}
+
+unsafe fn write_all(fd: isize, bytes: &[u8]) -> bool {
+    let mut offset = 0;
+    while offset < bytes.len() {
+        let n = write(fd, bytes[offset..].as_ptr(), bytes.len() - offset);
+        if n == -EINTR { continue; }
+        if n <= 0 { return false; }
+        offset += n as usize;
+    }
+    true
+}
+
+fn put_u16(out: &mut [u8], at: usize, value: u16) { out[at..at+2].copy_from_slice(&value.to_le_bytes()); }
+fn put_u32(out: &mut [u8], at: usize, value: u32) { out[at..at+4].copy_from_slice(&value.to_le_bytes()); }
+fn put_i32(out: &mut [u8], at: usize, value: i32) { out[at..at+4].copy_from_slice(&value.to_le_bytes()); }
+fn put_i64(out: &mut [u8], at: usize, value: i64) { out[at..at+8].copy_from_slice(&value.to_le_bytes()); }
+
+unsafe fn send_source(fd: isize, id: u8, kind: u8, connected: bool) -> bool {
+    let mut frame = [0u8; 40];
+    frame[0..4].copy_from_slice(b"ZIN1");
+    put_u16(&mut frame, 4, 1);
+    put_u16(&mut frame, 6, if connected { 1 } else { 2 });
+    put_u32(&mut frame, 8, 20);
+    frame[12] = id;
+    frame[13] = kind;
+    put_u32(&mut frame, 16, SOURCE_GENERATION);
+    write_all(fd, &frame[..20])
+}
+
+unsafe fn send_event(fd: isize, id: u8, kind: u8, bytes: &[u8; 24]) -> bool {
+    let seconds = i64::from_ne_bytes(bytes[0..8].try_into().unwrap());
+    let micros = i64::from_ne_bytes(bytes[8..16].try_into().unwrap());
+    let event_type = u16::from_ne_bytes([bytes[16], bytes[17]]);
+    let code = u16::from_ne_bytes([bytes[18], bytes[19]]);
+    let value = i32::from_ne_bytes(bytes[20..24].try_into().unwrap());
+    if seconds < 0 || !(0..1_000_000).contains(&micros) { return true; }
+    if event_type != EV_KEY && event_type != EV_REL && event_type != EV_ABS { return true; }
+
+    let mut frame = [0u8; 40];
+    frame[0..4].copy_from_slice(b"ZIN1");
+    put_u16(&mut frame, 4, 1);
+    put_u16(&mut frame, 6, 3);
+    put_u32(&mut frame, 8, 40);
+    frame[12] = id;
+    frame[13] = kind;
+    put_u32(&mut frame, 16, SOURCE_GENERATION);
+    put_i64(&mut frame, 20, seconds);
+    put_i32(&mut frame, 28, micros as i32);
+    put_u16(&mut frame, 32, event_type);
+    put_u16(&mut frame, 34, code);
+    put_i32(&mut frame, 36, value);
+    write_all(fd, &frame)
+}
+
+#[no_mangle]
+pub extern "C" fn zik_inputd_main() -> ! {
+    unsafe {
+        let mut fds = [-1isize; 3];
+        discover_devices(&mut fds);
+        if fds.iter().all(|fd| *fd < 0) {
+            let _ = write(2, b"zik-inputd: no supported evdev devices found\n".as_ptr(), 41);
+            exit(2);
+        }
+        let socket = connect_server();
+        if socket < 0 {
+            let _ = write(2, b"zik-inputd: cannot connect to ZDS input socket\n".as_ptr(), 47);
+            exit(3);
+        }
+        let mut i = 0usize;
+        while i < 3 {
+            if fds[i] >= 0 && !send_source(socket, SOURCE_IDS[i], SOURCE_KINDS[i], true) {
+                close(socket); exit(4);
+            }
+            i += 1;
+        }
+
+        let mut pollfds = [PollFd { fd: -1, events: 1, revents: 0 }; 3];
+        let mut records = [[0u8; 24]; 3];
+        let mut used = [0usize; 3];
+        loop {
+            let mut active = 0usize;
+            let mut k = 0usize;
+            while k < 3 {
+                pollfds[k] = PollFd { fd: fds[k] as i32, events: 1, revents: 0 };
+                if fds[k] >= 0 { active += 1; }
+                k += 1;
+            }
+            if active == 0 { close(socket); exit(5); }
+            let ready = syscall3(SYS_POLL, pollfds.as_mut_ptr() as usize, 3, 1000);
+            if ready == -EINTR { continue; }
+            if ready < 0 { close(socket); exit(6); }
+
+            let mut slot = 0usize;
+            while slot < 3 {
+                if fds[slot] >= 0 && pollfds[slot].revents & (1 | 8 | 16) != 0 {
+                    let n = read(fds[slot], records[slot][used[slot]..].as_mut_ptr(), 24 - used[slot]);
+                    if n == -EAGAIN || n == -EINTR {
+                        slot += 1; continue;
+                    }
+                    if n <= 0 {
+                        let _ = send_source(socket, SOURCE_IDS[slot], SOURCE_KINDS[slot], false);
+                        close(fds[slot]); fds[slot] = -1;
+                        slot += 1; continue;
+                    }
+                    used[slot] += n as usize;
+                    if used[slot] == 24 {
+                        if !send_event(socket, SOURCE_IDS[slot], SOURCE_KINDS[slot], &records[slot]) {
+                            close(socket); exit(7);
+                        }
+                        used[slot] = 0;
+                    }
+                }
+                slot += 1;
+            }
+        }
+    }
+}
+
+core::arch::global_asm!(
+    ".section .text.start, \"ax\"",
+    ".globl _start",
+    "_start:",
+    "xor ebp, ebp",
+    "and rsp, -16",
+    "call zik_inputd_main",
+    "ud2",
+);
+
+#[panic_handler]
+fn panic(_: &PanicInfo) -> ! { exit(127) }
