@@ -73,12 +73,12 @@ impl InputProducerHub {
 
     /// Consume up to one complete frame. The caller retains input[consumed..]
     /// and calls again for coalesced frames; partial frames remain buffered.
-    pub fn receive(&mut self, input: &[u8]) -> Result<(usize, bool), InputProducerError> {
+    pub fn receive(&mut self, input: &[u8]) -> Result<(usize, Option<InputWireMessage>), InputProducerError> {
         if self.peer.is_none() { return Err(InputProducerError::NotConnected); }
         let mut frame = [0u8; ZIN_MAX_FRAME_LEN];
         let (consumed, complete) = self.decoder.feed(input, &mut frame)
             .map_err(InputProducerError::Stream)?;
-        let Some(length) = complete else { return Ok((consumed, false)); };
+        let Some(length) = complete else { return Ok((consumed, None)); };
         let message = decode(&frame[..length]).map_err(|_| InputProducerError::InvalidFrame)?;
         match message {
             InputWireMessage::SourceConnected { source_id, kind, generation } => {
@@ -110,7 +110,7 @@ impl InputProducerHub {
                 ).map_err(InputProducerError::Source)?;
             }
         }
-        Ok((consumed, true))
+        Ok((consumed, Some(message)))
     }
 
     pub fn pop_event(&mut self) -> Option<NormalizedInputEvent> { self.sources.pop() }
