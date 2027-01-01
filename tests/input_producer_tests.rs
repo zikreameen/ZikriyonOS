@@ -9,7 +9,7 @@ fn trusted_peer(pid: i32, generation: u32) -> InputProducerPeer {
 fn send(hub: &mut InputProducerHub, message: InputWireMessage) {
     let (frame, len) = encode(message).unwrap();
     let (consumed, complete) = hub.receive(&frame[..len]).unwrap();
-    assert_eq!(consumed, len); assert!(complete);
+    assert_eq!(consumed, len); assert!(complete.is_some());
 }
 #[test]
 fn only_reserved_root_managed_producer_role_can_connect() {
