@@ -96,3 +96,87 @@ fn event_decoder_rejects_invalid_timestamp_and_nonzero_reserved_bytes() {
     bytes[14] = 1;
     assert_eq!(decode(&bytes[..len]), Err(InputWireError::ReservedBytes));
 }
+
+
+#[test]
+fn stream_decoder_handles_fragmented_frames_without_losing_boundaries() {
+    use input::protocol::{InputStreamDecoder, InputStreamError};
+
+    let message = InputWireMessage::SourceConnected {
+        source_id: 1, kind: InputDeviceKind::Pointer, generation: 77,
+    };
+    let (frame, len) = encode(message).unwrap();
+    let mut decoder = InputStreamDecoder::new();
+    let mut output = [0u8; 40];
+
+    let (used, complete) = decoder.feed(&frame[..7], &mut output).unwrap();
+    assert_eq!(used, 7);
+    assert_eq!(complete, None);
+    assert_eq!(decoder.buffered_len(), 7);
+
+    let (used, complete) = decoder.feed(&frame[7..len], &mut output).unwrap();
+    assert_eq!(used, len - 7);
+    assert_eq!(complete, Some(len));
+    assert_eq!(decode(&output[..len]), Ok(message));
+    assert_eq!(decoder.buffered_len(), 0);
+
+    assert_eq!(
+        decoder.feed(&frame[..len], &mut [0u8; 8]),
+        Err(InputStreamError::OutputBufferTooSmall)
+    );
+    assert_eq!(decoder.buffered_len(), 0);
+}
+
+#[test]
+fn stream_decoder_preserves_coalesced_frame_boundaries() {
+    use input::protocol::InputStreamDecoder;
+
+    let first = InputWireMessage::SourceConnected {
+        source_id: 0, kind: InputDeviceKind::Keyboard, generation: 8,
+    };
+    let second = InputWireMessage::Event(NormalizedInputEvent {
+        source_id: 0, source_generation: 8, kind: InputDeviceKind::Keyboard,
+        seconds: 2, microseconds: 3, event_type: 1, code: 30, value: 1,
+    });
+    let (a, alen) = encode(first).unwrap();
+    let (b, blen) = encode(second).unwrap();
+    let mut combined = [0u8; 60];
+    combined[..alen].copy_from_slice(&a[..alen]);
+    combined[alen..alen + blen].copy_from_slice(&b[..blen]);
+
+    let mut decoder = InputStreamDecoder::new();
+    let mut output = [0u8; 40];
+    let (consumed_a, frame_a) = decoder.feed(&combined[..alen + blen], &mut output).unwrap();
+    assert_eq!(consumed_a, alen);
+    assert_eq!(frame_a, Some(alen));
+    assert_eq!(decode(&output[..alen]), Ok(first));
+
+    let (consumed_b, frame_b) = decoder.feed(&combined[consumed_a..alen + blen], &mut output).unwrap();
+    assert_eq!(consumed_b, blen);
+    assert_eq!(frame_b, Some(blen));
+    assert_eq!(decode(&output[..blen]), Ok(second));
+}
+
+#[test]
+fn stream_decoder_rejects_impossible_length_and_recovers_cleanly() {
+    use input::protocol::{InputStreamDecoder, InputStreamError};
+
+    let mut decoder = InputStreamDecoder::new();
+    let mut invalid = [0u8; 12];
+    invalid[..4].copy_from_slice(b"ZIN1");
+    invalid[4..6].copy_from_slice(&1u16.to_le_bytes());
+    invalid[8..12].copy_from_slice(&999u32.to_le_bytes());
+    assert_eq!(
+        decoder.feed(&invalid, &mut [0u8; 40]),
+        Err(InputStreamError::InvalidFrameLength)
+    );
+    assert_eq!(decoder.buffered_len(), 0);
+
+    let valid = InputWireMessage::SourceConnected {
+        source_id: 2, kind: InputDeviceKind::Touch, generation: 99,
+    };
+    let (frame, len) = encode(valid).unwrap();
+    let (consumed, complete) = decoder.feed(&frame[..len], &mut [0u8; 40]).unwrap();
+    assert_eq!(consumed, len);
+    assert_eq!(complete, Some(len));
+}
