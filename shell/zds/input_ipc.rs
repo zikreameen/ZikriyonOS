@@ -57,6 +57,7 @@ impl InputProducerServer {
     }
 
     pub const fn is_connected(&self) -> bool { self.client_fd >= 0 }
+    pub const fn is_listening(&self) -> bool { self.listener_fd >= 0 }
     pub const fn rejected_peers(&self) -> u32 { self.rejected_peers }
     pub const fn protocol_errors(&self) -> u32 { self.protocol_errors }
 
