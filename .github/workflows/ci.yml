@@ -230,6 +230,17 @@ jobs:
           rustc --edition=2021 --test tests/input_service_tests.rs -o /tmp/zikriyon-input-service-tests
           /tmp/zikriyon-input-service-tests
 
+  input-producer-tests:
+    name: Authenticated input producer dispatch tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test producer authorization, ZIN1 dispatch and replay protection
+        run: |
+          rustc --edition=2021 --test tests/input_producer_tests.rs -o /tmp/zikriyon-input-producer-tests
+          /tmp/zikriyon-input-producer-tests
+
   input-protocol-tests:
     name: ZIN1 input producer protocol tests
     runs-on: ubuntu-latest
