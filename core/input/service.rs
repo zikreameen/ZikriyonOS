@@ -79,7 +79,7 @@ impl InputServiceState {
         if generation == 0 { return Err(InputServiceError::InvalidGeneration); }
         let slot = self.sources.get_mut(id as usize).ok_or(InputServiceError::InvalidSource)?;
         if slot.connected { return Err(InputServiceError::SourceAlreadyConnected); }
-        if slot.generation == generation { return Err(InputServiceError::StaleGeneration); }
+        if generation.wrapping_sub(slot.generation) == 0\n            || generation.wrapping_sub(slot.generation) >= 0x8000_0000\n        { return Err(InputServiceError::StaleGeneration); }
         *slot = InputSource { id, kind, generation, connected: true };
         Ok(())
     }
