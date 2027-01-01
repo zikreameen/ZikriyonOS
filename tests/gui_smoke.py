@@ -171,12 +171,20 @@ def main() -> int:
     # The probe keeps its surface focused until it receives this real key event.
     # Repeat injection while it starts: UEFI and BIOS framebuffer startup times differ.
     probe_marker = b"ZDS probe exit code: 0"
-    probe_deadline = time.time() + 20
+    probe_deadline = time.time() + 25
     next_key = 0.0
+    pointer_sent = False
     while time.time() < probe_deadline and probe_marker not in buf:
         now = time.time()
         if now >= next_key:
             mcmd("sendkey a", 0.2)
+            if not pointer_sent:
+                # Initial WM cursor is centered; move into the top app surface,
+                # then inject a real left-button press/release through evdev.
+                mcmd("mouse_move -520 -320", 0.2)
+                mcmd("mouse_button 1", 0.2)
+                mcmd("mouse_button 0", 0.2)
+                pointer_sent = True
             next_key = time.time() + 1.0
         drain(0.2)
     if probe_marker not in buf:
