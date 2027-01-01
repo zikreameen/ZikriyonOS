@@ -25,8 +25,15 @@ fi
 cd "$SRC"
 for p in "$ROOT"/kernel/patches/*.patch; do
   [ -e "$p" ] || continue
-  echo "==> Applying $(basename "$p")"
-  patch -p1 --forward < "$p" || true
+  echo "==> Checking $(basename "$p")"
+  if patch -p1 --dry-run --forward < "$p" >/dev/null 2>&1; then
+    patch -p1 --forward < "$p"
+  elif patch -p1 --dry-run --reverse < "$p" >/dev/null 2>&1; then
+    echo "==> Already applied: $(basename "$p")"
+  else
+    echo "ERROR: branding patch neither applies cleanly nor appears already applied: $p" >&2
+    exit 1
+  fi
 done
 
 # 3. Configure with the ZIKOS defconfig.
