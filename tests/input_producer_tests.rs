@@ -60,3 +60,61 @@ fn source_generation_must_advance_across_reconnects() {
     send(&mut hub, InputWireMessage::SourceConnected { source_id: 0, kind: InputDeviceKind::Keyboard, generation: 101 });
     assert_eq!(hub.source_generation(0), Some(101));
 }
+
+
+#[test]
+fn producer_stream_accepts_fragmented_and_coalesced_frames() {
+    let mut hub = InputProducerHub::new();
+    hub.connect(trusted_peer(42, 12)).unwrap();
+    let connected = InputWireMessage::SourceConnected {
+        source_id: 0, kind: InputDeviceKind::Keyboard, generation: 500,
+    };
+    let event = NormalizedInputEvent {
+        source_id: 0, source_generation: 500, kind: InputDeviceKind::Keyboard,
+        seconds: 8, microseconds: 9, event_type: input::EV_KEY, code: 30, value: 1,
+    };
+    let (a, alen) = encode(connected).unwrap();
+    let (b, blen) = encode(InputWireMessage::Event(event)).unwrap();
+
+    let (used, decoded) = hub.receive(&a[..5]).unwrap();
+    assert_eq!(used, 5);
+    assert_eq!(decoded, None);
+    let mut joined = [0u8; 80];
+    joined[..alen - 5].copy_from_slice(&a[5..alen]);
+    joined[alen - 5..alen - 5 + blen].copy_from_slice(&b[..blen]);
+
+    let (used_first, first) = hub.receive(&joined).unwrap();
+    assert_eq!(used_first, alen - 5);
+    assert_eq!(first, Some(connected));
+    let (used_second, second) = hub.receive(&joined[used_first..alen - 5 + blen]).unwrap();
+    assert_eq!(used_second, blen);
+    assert_eq!(second, Some(InputWireMessage::Event(event)));
+    assert_eq!(hub.pop_event(), Some(event));
+}
+
+#[test]
+fn producer_generation_comparison_handles_u32_wraparound() {
+    let mut hub = InputProducerHub::new();
+    hub.connect(trusted_peer(42, 13)).unwrap();
+    send(&mut hub, InputWireMessage::SourceConnected {
+        source_id: 0, kind: InputDeviceKind::Keyboard, generation: u32::MAX,
+    });
+    send(&mut hub, InputWireMessage::SourceDisconnected {
+        source_id: 0, kind: InputDeviceKind::Keyboard, generation: u32::MAX,
+    });
+    send(&mut hub, InputWireMessage::SourceConnected {
+        source_id: 0, kind: InputDeviceKind::Keyboard, generation: 1,
+    });
+    assert_eq!(hub.source_generation(0), Some(1));
+    send(&mut hub, InputWireMessage::SourceDisconnected {
+        source_id: 0, kind: InputDeviceKind::Keyboard, generation: 1,
+    });
+    let replay = InputWireMessage::SourceConnected {
+        source_id: 0, kind: InputDeviceKind::Keyboard, generation: u32::MAX,
+    };
+    let (frame, len) = encode(replay).unwrap();
+    assert_eq!(
+        hub.receive(&frame[..len]),
+        Err(InputProducerError::Source(input::service::InputServiceError::StaleGeneration))
+    );
+}
