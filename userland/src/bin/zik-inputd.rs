@@ -273,11 +273,9 @@ pub extern "C" fn zik_inputd_main() -> ! {
         let mut records = [[0u8; 24]; 3];
         let mut used = [0usize; 3];
         loop {
-            let mut active = 0usize;
             let mut k = 0usize;
             while k < 3 {
                 pollfds[k] = PollFd { fd: fds[k] as i32, events: 1, revents: 0 };
-                if fds[k] >= 0 { active += 1; }
                 k += 1;
             }
             let ready = syscall3(SYS_POLL, pollfds.as_mut_ptr() as usize, 3, 1000);
@@ -304,7 +302,7 @@ pub extern "C" fn zik_inputd_main() -> ! {
 
             let mut slot = 0usize;
             while slot < 3 {
-                if fds[slot] >= 0 && pollfds[slot].revents & (1 | 8 | 16) != 0 {
+                if fds[slot] >= 0 && pollfds[slot].revents & (1 | 8 | 16 | 32) != 0 {
                     let n = read(fds[slot], records[slot][used[slot]..].as_mut_ptr(), 24 - used[slot]);
                     if n == -EAGAIN || n == -EINTR {
                         slot += 1; continue;
