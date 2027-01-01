@@ -25,6 +25,8 @@ cp "$ROOT/initramfs/init" "$STAGE/init"
 chmod 755 "$STAGE/init"
 cp "$ROOT/initramfs/usr/bin/zds-probe" "$STAGE/usr/bin/zds-probe"
 chmod 755 "$STAGE/usr/bin/zds-probe"
+cp "$ROOT/initramfs/usr/bin/zik-inputd" "$STAGE/usr/bin/zik-inputd"
+chmod 755 "$STAGE/usr/bin/zik-inputd"
 # zik-sh is compiled into the same static binary as zik-init; ship it as /bin/zik-sh too.
 cp "$ROOT/initramfs/init" "$STAGE/bin/zik-sh"
 chmod 755 "$STAGE/bin/zik-sh"
