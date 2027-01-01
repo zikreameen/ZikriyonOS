@@ -47,3 +47,43 @@ fn disconnect_discards_only_events_from_that_source() {
     s.disconnect(0,kg).unwrap(); let e=s.pop().unwrap();
     assert_eq!((e.source_id,e.source_generation),(1,pg)); assert_eq!(s.pop(),None);
 }
+
+
+#[test]
+fn producer_generations_are_preserved_and_old_incarnations_cannot_reconnect() {
+    use input::service::{InputDeviceKind, InputServiceError, InputServiceState};
+
+    let mut state = InputServiceState::new();
+    assert_eq!(
+        state.connect_with_generation(1, InputDeviceKind::Pointer, 0),
+        Err(InputServiceError::InvalidGeneration)
+    );
+    assert_eq!(state.connect_with_generation(1, InputDeviceKind::Pointer, 41), Ok(()));
+    assert_eq!(state.source(1).unwrap().generation, 41);
+    assert_eq!(
+        state.connect_with_generation(1, InputDeviceKind::Pointer, 42),
+        Err(InputServiceError::SourceAlreadyConnected)
+    );
+    state.disconnect(1, 41).unwrap();
+    assert_eq!(
+        state.connect_with_generation(1, InputDeviceKind::Pointer, 41),
+        Err(InputServiceError::StaleGeneration)
+    );
+    assert_eq!(state.connect_with_generation(1, InputDeviceKind::Pointer, 42), Ok(()));
+    assert_eq!(state.source(1).unwrap().generation, 42);
+}
+
+#[test]
+fn producer_event_frames_are_rejected_after_source_generation_changes() {
+    use input::service::{EvdevRecord, InputDeviceKind, InputServiceError, InputServiceState};
+
+    let mut state = InputServiceState::new();
+    state.connect_with_generation(0, InputDeviceKind::Keyboard, 7).unwrap();
+    let event = EvdevRecord {
+        seconds: 1, microseconds: 2, event_type: 1, code: 30, value: 1,
+    };
+    state.disconnect(0, 7).unwrap();
+    state.connect_with_generation(0, InputDeviceKind::Keyboard, 8).unwrap();
+    assert_eq!(state.publish(0, 7, event), Err(InputServiceError::StaleGeneration));
+    assert_eq!(state.publish(0, 8, event), Ok(()));
+}
