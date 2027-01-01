@@ -12,6 +12,8 @@ use crate::sys::*;
 
 static ZDS_PROBE_ARGV: [&[u8]; 1] = [b"zds-probe\0"];
 static ZDS_PROBE_ENVP: [&[u8]; 0] = [];
+static ZIK_INPUTD_ARGV: [&[u8]; 1] = [b"zik-inputd\\0"];
+static ZIK_INPUTD_ENVP: [&[u8]; 0] = [];
 
 type Rgb = (u8, u8, u8);
 
@@ -2906,6 +2908,16 @@ pub fn gui_run() {
         // Start separate authenticated app and physical-input producer endpoints.
         let _ = crate::zds::ipc::SERVER.start();
         let _ = crate::zds::input_ipc::SERVER.start();
+        if !crate::INPUTD_LAUNCHED {
+            if crate::PROCESS_MANAGER.spawn(
+                crate::process::PROCESS_APP_ID_INPUT_SERVICE,
+                b"/usr/bin/zik-inputd\\0",
+                &ZIK_INPUTD_ARGV,
+                &ZIK_INPUTD_ENVP,
+            ).is_ok() {
+                crate::INPUTD_LAUNCHED = true;
+            }
+        }
         if !crate::ZDS_PROBE_LAUNCHED {
             if crate::PROCESS_MANAGER.spawn(
                 1,
@@ -2974,6 +2986,10 @@ pub fn gui_run() {
             let mut exited_index = 0usize;
             while exited_index < exited_count {
                 let process = exited[exited_index];
+                if process.app_id == crate::process::PROCESS_APP_ID_INPUT_SERVICE {
+                    crate::INPUTD_LAUNCHED = false;
+                    crate::diag_code("zik-inputd exited; supervisor will restart it, status: ", process.status as isize);
+                }
                 if process.app_id == 1 {
                     // Allow a later GUI session to rerun the probe after this
                     // process has exited (including a failed first boot attempt).
@@ -2993,6 +3009,17 @@ pub fn gui_run() {
                 crate::zds::ipc::SERVER.process_exited(process.pid, process.generation);
                 crate::zds::input_ipc::SERVER.process_exited(process.pid, process.generation);
                 exited_index += 1;
+            }
+            if !crate::INPUTD_LAUNCHED {
+                if crate::PROCESS_MANAGER.spawn(
+                    crate::process::PROCESS_APP_ID_INPUT_SERVICE,
+                    b"/usr/bin/zik-inputd\\0",
+                    &ZIK_INPUTD_ARGV,
+                    &ZIK_INPUTD_ENVP,
+                ).is_ok() {
+                    crate::INPUTD_LAUNCHED = true;
+                    crate::diag("zik-inputd: supervised producer started\\n");
+                }
             }
             crate::zds::ipc::SERVER.poll(crate::PROCESS_MANAGER.registry());
             crate::zds::input_ipc::SERVER.poll(crate::PROCESS_MANAGER.registry());
@@ -3074,7 +3101,7 @@ pub fn gui_run() {
                     let system_shortcut = code == 59 || code == 61 || code == 64
                         || code == 65 || code == 88 || (ALT_DOWN && code == 15);
                     if etype == 1 && !overlay_focused && !system_shortcut {
-                        let _ = crate::zds::ZDS.route_key_from_device(0, KGEN, code, value != 0);
+                        // App-facing key delivery now comes from authenticated zik-inputd/ZIN1.
                     }
                     let app_focused = crate::zds::ZDS.focused_surface_slot()
                         .map(|slot| slot >= crate::zds::MAX_ZDS_WM_SURFACES)
