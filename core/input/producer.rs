@@ -29,6 +29,44 @@ pub enum InputProducerError {
     KindMismatch,
 }
 
+/// WM/ZDS action derived from a validated producer event. Coordinates are
+/// intentionally omitted: the WM applies its established pointer/touch
+/// normalization before these actions are committed to ZDS.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InputRouteAction {
+    Key { source_id: u8, code: u16, pressed: bool },
+    PointerMove { source_id: u8 },
+    PointerButton { source_id: u8, button: u16, pressed: bool },
+    TouchMove { source_id: u8 },
+    TouchButton { source_id: u8, pressed: bool },
+}
+
+pub fn classify_input_event(event: NormalizedInputEvent) -> Option<InputRouteAction> {
+    use super::service::InputDeviceKind;
+    match event.kind {
+        InputDeviceKind::Keyboard if event.event_type == super::EV_KEY =>
+            Some(InputRouteAction::Key {
+                source_id: event.source_id, code: event.code, pressed: event.value != 0,
+            }),
+        InputDeviceKind::Pointer if event.event_type == super::EV_REL
+            && (event.code == 0 || event.code == 1) =>
+            Some(InputRouteAction::PointerMove { source_id: event.source_id }),
+        InputDeviceKind::Pointer if event.event_type == super::EV_KEY
+            && (272..=276).contains(&event.code) =>
+            Some(InputRouteAction::PointerButton {
+                source_id: event.source_id, button: event.code, pressed: event.value != 0,
+            }),
+        InputDeviceKind::Touch if event.event_type == super::EV_ABS
+            && event.code == 1 =>
+            Some(InputRouteAction::TouchMove { source_id: event.source_id }),
+        InputDeviceKind::Touch if event.event_type == super::EV_KEY && event.code == 330 =>
+            Some(InputRouteAction::TouchButton {
+                source_id: event.source_id, pressed: event.value != 0,
+            }),
+        _ => None,
+    }
+}
+
 pub struct InputProducerHub {
     peer: Option<InputProducerPeer>,
     decoder: InputStreamDecoder,
