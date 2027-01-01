@@ -18,7 +18,7 @@ ZDM owns per-window pixel buffers, composition, global z-order rendering, damage
 - Display registration validates dimensions, pixel format, bits-per-pixel and minimum stride. Disconnect is idempotence-safe: an absent output cannot emit a duplicate removal; removing a secondary leaves the primary generation untouched; reconnecting the same slot receives a fresh generation. Both fixed-capacity display records are usable; clients receive connect/change/disconnect notifications. The first connected output becomes primary even when discovery does not nominate one, metadata refreshes preserve the current primary, explicit primary migration emits demotion/promotion events, and disconnecting the primary promotes the lowest-ID remaining connected output.
 - Surface registration validates unique IDs and stable slots. Geometry, z-order, focus, visibility and lifecycle changes update the registry.
 - Newly authenticated app clients receive the connected display and input-device snapshot; display connection events include the current primary flag so clients can reconstruct the topology without waiting for a later migration event.
-- The WM currently owns evdev discovery, file descriptors and reads. Raw Linux x86_64 input_event records pass through the shared core/input decoder, which validates the exact 24-byte ABI record and timestamp range. The allocation-free input-service state machine defines three source identities, generation-safe connect/disconnect, normalized event records and a bounded 64-event FIFO; on pressure it evicts pointer-motion records before rejecting critical key/button events. This is a tested service core, not yet a separately running hardware daemon. The WM registers keyboard, pointer and touch-device availability and forwards input into ZDS with a registration generation; ZDS rejects stale generations after disconnect/reconnect. EOF and terminal read errors now retire the affected source, close its descriptor, advance its ZDS lifecycle generation and clear pointer capture through the normal disconnect path. The WM retries discovery for missing keyboard, pointer and touch sources every two seconds; a reopened source is registered as a fresh ZDS generation, so events associated with the old descriptor remain invalid. The physical input reader still lives in the WM rather than a standalone input service.
+- A standalone freestanding `zik-inputd` binary now discovers keyboard, pointer and touch evdev nodes under `/sys/class/input`, reads the Linux x86_64 24-byte input_event ABI, and publishes normalized ZIN1 source/event frames over a dedicated local stream socket. It retries initial device discovery and server connection, rescans missing devices on a one-second poll timeout, and advances nonzero source generations on reconnect. PID 1 launches it under the reserved `PROCESS_APP_ID_INPUT_SERVICE` identity and restarts an exited instance with a one-second backoff. The dedicated listener uses a root-only socket, checks SO_PEERCRED against the live PID 1 process registry before decoding, permits one producer, and retires exact source generations on disconnect/process exit. ZDS translates producer generations into its own device generations and forwards authenticated producer keyboard events to the focused app client. During this migration stage the WM still retains its own evdev readers for desktop shortcuts and local pointer/touch interaction; the daemon is currently a parallel producer rather than the exclusive hardware owner. Pointer/touch frames are decoded and drained but are not yet routed from the daemon. Exclusive descriptor ownership and complete pointer/touch migration remain open work.
 - Pointer routing selects the highest z-index visible surface under the pointer; button presses update focus. Key events route to the focused surface.
 - Queue pressure coalesces stale pointer motion without crossing intervening critical events, enforces a per-client quota, and evicts motion before rejecting critical key/button/lifecycle events.
 - Per-client event draining is allocation-free and preserves other clients' relative event order.
@@ -62,29 +62,27 @@ they must not be forwarded as raw untrusted coordinates without validation.
 
 ### Integration gates
 
-1. Add the dedicated listener and single-producer connection state machine;
-   test credential rejection, duplicate producer rejection, fragmented and
-   coalesced frames, malformed input, and exact-incarnation disconnect cleanup.
-2. Integrate keyboard event routing and source lifecycle translation into the
-   WM/ZDS loop; prove a producer-originated key reaches only the focused client.
-3. Add pointer and touch translation with regression coverage for capture and
-   disconnect cleanup.
-4. Build and launch the standalone `zik-inputd` process from PID 1, with bounded
-   restart/backoff behavior. Only after that is proven should physical evdev
-   descriptor ownership move out of the WM.
-5. Keep the old WM reader as the fallback until the daemon has passed the full
-   transport and boot acceptance suite; avoid two readers consuming the same
-   physical devices during migration.
+1. Add integration tests for the live socket server: unauthorized and
+   duplicate producers, fragmented/coalesced streams, malformed frames,
+   source-generation replay, producer exit and restart races.
+2. Route pointer and touch events from ZIN1 into ZDS with the WM's existing
+   coordinate normalization, pointer capture, button-release and focus policy.
+3. Move desktop shortcut and local WM input handling onto the normalized
+   producer event stream, then remove the WM's direct evdev readers.
+4. Add exclusive device ownership and hotplug recovery tests before enabling
+   EVIOCGRAB; prove that no input is lost during daemon restart or WM recovery.
+5. Extend the BIOS/UEFI/QEMU GUI smoke probe to verify daemon-originated keyboard,
+   pointer and touch event delivery to authenticated app surfaces.
 
-The existing `InputProducerHub` and `authenticate_input_service_peer()` are
-foundational components only. They do not constitute a live socket server or a
-running `zik-inputd` process. The gates above are intentionally separate so that
-an authenticated codec test cannot be mistaken for end-to-end input delivery.
+The `InputProducerHub`, authenticated input socket, supervised `zik-inputd`
+process and keyboard-to-ZDS path are now implemented. The remaining gates above
+are still required before claiming exclusive hardware ownership or complete
+pointer/touch delivery; host-side codec tests alone are not boot acceptance.
 
 ## Deliberate limitations
 
 - The live WM still registers only its active framebuffer as display 0. ZDS now supports a second display record and primary migration/failover at the topology-service layer, but physical multi-monitor enumeration, hotplug detection, independent scanout and window migration between real outputs are not implemented.
-- The WM remains the physical evdev reader and event producer. The new service state machine is not yet wired into a standalone daemon or authenticated ZDS producer transport; driver-owned hotplug discovery remains outstanding.
+- The WM and `zik-inputd` currently read the same physical evdev nodes in parallel. The daemon is not yet the exclusive hardware owner, and daemon-originated pointer/touch events are not yet delivered into ZDS.
 - The probe is an integration client, not a complete interactive desktop application. Full application runtime integration, adversarial fuzzing and broader process-exit/disconnect race coverage remain.
 - QEMU boot and framebuffer checks pass, but physical hardware and broad GPU/display-driver coverage remain unverified.
 
