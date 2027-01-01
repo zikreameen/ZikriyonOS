@@ -1,6 +1,6 @@
 //! ZikD — ZikriyonOS ka apna display server + window manager ("Noor" design language).
 //!
-//! Sab kuch apna: framebuffer (/dev/fb0), evdev input (/dev/input/event*), compositor,
+//! Sab kuch apna: framebuffer (/dev/fb0), zik-inputd mediated input, compositor,
 //! window frames, panel. Koi X11, Wayland, KDE, GTK nahi.
 //!
 //! Design "Paper Glass": bright layered wallpaper, frosted panels, and crisp native
@@ -2538,6 +2538,8 @@ unsafe fn draw_all() {
     DRAW_PENDING = true;
 }
 
+// Transitional versioned-channel migration point: zik-inputd currently writes
+// fixed Linux input_event records to these root-only FIFOs; ZDS receives ZIN1.
 const WM_KEYBOARD_FIFO: &[u8] = b"/tmp/zikriyon-keyboard.events\0";
 const WM_POINTER_FIFO: &[u8] = b"/tmp/zikriyon-pointer.events\0";
 const WM_TOUCH_FIFO: &[u8] = b"/tmp/zikriyon-touch.events\0";
