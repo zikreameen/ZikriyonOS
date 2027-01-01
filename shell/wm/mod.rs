@@ -2543,6 +2543,7 @@ unsafe fn draw_all() {
 
 const WM_KEYBOARD_FIFO: &[u8] = b"/tmp/zikriyon-keyboard.events\0";
 const WM_POINTER_FIFO: &[u8] = b"/tmp/zikriyon-pointer.events\0";
+const WM_TOUCH_FIFO: &[u8] = b"/tmp/zikriyon-touch.events\0";
 
 unsafe fn create_wm_input_fifo(path: &[u8]) -> isize {
     let _ = crate::sys::unlink(path.as_ptr());
@@ -2690,44 +2691,15 @@ fn touch_open() -> isize {
 /// Retire an evdev source after EOF or a terminal device error. EAGAIN is
 /// deliberately excluded because nonblocking reads use it to end a drain cycle.
 unsafe fn retire_evdev_source(device_id: u8) {
-    // Keyboard and pointer descriptors are FIFO bridges, not physical devices.
-    if device_id == 0 {
-        if KFD >= 0 { let _ = close(KFD); }
-        KFD = -1;
-        return;
-    }
-    if device_id == 1 {
-        if MFD >= 0 { let _ = close(MFD); }
-        MFD = -1;
-        return;
-    }
-    let (kind, fd) = match device_id {
-        0 => (crate::zds::ZdsInputDeviceKind::Keyboard, KFD),
-        1 => (crate::zds::ZdsInputDeviceKind::Pointer, MFD),
-        2 => (crate::zds::ZdsInputDeviceKind::Touch, TFD),
-        _ => return,
-    };
-    if fd >= 0 {
-        close(fd);
-    }
+    // All GUI input descriptors are FIFO bridges. Physical source lifecycle
+    // and ZDS generations are owned exclusively by zik-inputd.
     match device_id {
-        0 => { KFD = -1; }
-        1 => { MFD = -1; }
-        2 => { TFD = -1; }
+        0 => { if KFD >= 0 { let _ = close(KFD); } KFD = -1; }
+        1 => { if MFD >= 0 { let _ = close(MFD); } MFD = -1; }
+        2 => { if TFD >= 0 { let _ = close(TFD); } TFD = -1; }
         _ => {}
     }
-    let _ = crate::zds::ZDS.sync_input_device(device_id, kind, false);
-    let generation = crate::zds::ZDS.input_device(device_id as usize)
-        .map(|device| device.generation).unwrap_or(0);
-    match device_id {
-        0 => KGEN = generation,
-        1 => MGEN = generation,
-        2 => TGEN = generation,
-        _ => {}
-    }
-    if device_id == 1 || device_id == 2 {
-        CURSOR_DIRTY = true;
-    }
+    if device_id == 1 || device_id == 2 { CURSOR_DIRTY = true; }
     draw_all();
 }
 
@@ -2744,23 +2716,9 @@ unsafe fn rescan_evdev_sources(now_ms: u64) {
     }
     LAST_INPUT_RESCAN_MS = now_ms;
 
-    if KFD < 0 {
-        KFD = reopen_wm_input_fifo(WM_KEYBOARD_FIFO);
-    }
-    if MFD < 0 {
-        MFD = reopen_wm_input_fifo(WM_POINTER_FIFO);
-    }
-    if TFD < 0 {
-        let fd = touch_open();
-        if fd >= 0 {
-            TFD = fd;
-            let _ = crate::zds::ZDS.sync_input_device(
-                2, crate::zds::ZdsInputDeviceKind::Touch, true,
-            );
-            TGEN = crate::zds::ZDS.input_device(2)
-                .map(|device| device.generation).unwrap_or(0);
-        }
-    }
+    if KFD < 0 { KFD = reopen_wm_input_fifo(WM_KEYBOARD_FIFO); }
+    if MFD < 0 { MFD = reopen_wm_input_fifo(WM_POINTER_FIFO); }
+    if TFD < 0 { TFD = reopen_wm_input_fifo(WM_TOUCH_FIFO); }
 }
 
 // ---------- v5.4.0: ZikDM — the ZikriyonOS login screen ----------
@@ -2914,7 +2872,7 @@ unsafe fn draw_dm_card(user: &str, pwlen: usize, msg: &str) {
 unsafe fn ensure_inputd_started() {
     let now = mono_ms();
     if now < INPUTD_RESTART_AFTER_MS { return; }
-    if KFD < 0 || MFD < 0 {
+    if KFD < 0 || MFD < 0 || TFD < 0 {
         INPUTD_RESTART_AFTER_MS = now.saturating_add(1000);
         crate::diag("zik-inputd: WM input FIFO bridge unavailable; retrying\n");
         return;
@@ -2988,12 +2946,11 @@ pub fn gui_run() {
         }
         KFD = create_wm_input_fifo(WM_KEYBOARD_FIFO);
         MFD = create_wm_input_fifo(WM_POINTER_FIFO);
-        TFD = touch_open();
-        // Keyboard and pointer availability/generations are owned by zik-inputd.
-        // The WM retains a direct reader only for absolute touch calibration.
-        let _ = crate::zds::ZDS.sync_input_device(
-            2, crate::zds::ZdsInputDeviceKind::Touch, TFD >= 0,
-        );
+        let touch_calibration_fd = touch_open();
+        if touch_calibration_fd >= 0 { let _ = close(touch_calibration_fd); }
+        TFD = create_wm_input_fifo(WM_TOUCH_FIFO);
+        // zik-inputd exclusively owns physical evdev descriptors. The WM
+        // consumes raw input_event records from local FIFO bridges.
         ensure_inputd_started();
         KGEN = crate::zds::ZDS.input_device(0).map(|device| device.generation).unwrap_or(0);
         MGEN = crate::zds::ZDS.input_device(1).map(|device| device.generation).unwrap_or(0);
@@ -4062,6 +4019,7 @@ pub fn gui_run() {
         if TFD >= 0 { let _ = close(TFD); TFD = -1; }
         let _ = crate::sys::unlink(WM_KEYBOARD_FIFO.as_ptr());
         let _ = crate::sys::unlink(WM_POINTER_FIFO.as_ptr());
+        let _ = crate::sys::unlink(WM_TOUCH_FIFO.as_ptr());
         // Tear down GUI-owned transports and child services before returning
         // to the shell; PID 1 must not leave an orphan producer or probe behind.
         crate::zds::input_ipc::SERVER.stop();
