@@ -155,3 +155,40 @@ fn reserved_input_service_identity_cannot_authenticate_as_an_app_client() {
         Err(ipc::ZdsPeerAuthError::WrongProcessRole)
     );
 }
+
+#[test]
+fn dedicated_input_service_authenticator_accepts_only_reserved_managed_role() {
+    let mut registry = process::ProcessRegistry::new();
+    let record = registry.register(77, process::PROCESS_APP_ID_INPUT_SERVICE).unwrap();
+    let peer = ipc::authenticate_input_service_peer(
+        ipc::ZdsPeerCredentials { pid: 77, uid: 0, gid: 0 },
+        &registry,
+    ).unwrap();
+    assert_eq!(peer.pid, 77);
+    assert_eq!(peer.app_id, process::PROCESS_APP_ID_INPUT_SERVICE);
+    assert_eq!(peer.generation, record.generation);
+
+    assert_eq!(
+        ipc::authenticate_input_service_peer(
+            ipc::ZdsPeerCredentials { pid: 78, uid: 0, gid: 0 },
+            &registry,
+        ),
+        Err(ipc::ZdsPeerAuthError::UnmanagedProcess)
+    );
+    assert_eq!(
+        ipc::authenticate_input_service_peer(
+            ipc::ZdsPeerCredentials { pid: 77, uid: 1000, gid: 0 },
+            &registry,
+        ),
+        Err(ipc::ZdsPeerAuthError::UntrustedCredentials)
+    );
+
+    registry.register(79, 7).unwrap();
+    assert_eq!(
+        ipc::authenticate_input_service_peer(
+            ipc::ZdsPeerCredentials { pid: 79, uid: 0, gid: 0 },
+            &registry,
+        ),
+        Err(ipc::ZdsPeerAuthError::WrongProcessRole)
+    );
+}
