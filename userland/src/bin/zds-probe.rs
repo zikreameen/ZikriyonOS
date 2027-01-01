@@ -24,8 +24,6 @@ const EVENT_READ: u16 = 6;
 const SURFACE_PIXELS: u16 = 7;
 const WIDTH: usize = 64;
 const HEIGHT: usize = 40;
-const CENTER_WIDTH: usize = 192;
-const CENTER_HEIGHT: usize = 60;
 
 /// Minimal freestanding memory primitives required by compiler-generated copies.
 #[no_mangle]
@@ -258,10 +256,20 @@ pub extern "C" fn zds_probe_main() -> ! {
         let mut surface_index = 0usize;
         let mut pixel_payload = [0u8; 8 + MAX_PIXEL_CHUNK];
         while surface_index < handles.len() {
-            let (x, y, width, height) = if surface_index == 3 {
-                (480u32, 360u32, CENTER_WIDTH, CENTER_HEIGHT)
+            // Reserve the first surface as a transparent input target covering
+            // the center pointer position across common QEMU VGA modes. The
+            // three small colored surfaces are created afterward for z-order tests.
+            let (x, y, width, height, color_index) = if surface_index == 0 {
+                (1u32, 0u32, 640usize, 480usize, 0usize)
             } else {
-                (40 + surface_index as u32 * 20, 40 + surface_index as u32 * 10, WIDTH, HEIGHT)
+                let sample_index = surface_index - 1;
+                (
+                    40 + sample_index as u32 * 20,
+                    40 + sample_index as u32 * 10,
+                    WIDTH,
+                    HEIGHT,
+                    sample_index,
+                )
             };
             let pixel_bytes = width * height * 4;
             let mut create = [0u8; 20];
@@ -293,7 +301,9 @@ pub extern "C" fn zds_probe_main() -> ! {
             handles[surface_index] = handle;
             request_id += 1;
 
-            // Paint each surface with a distinct red channel through bounded IPC chunks.
+            // The first full-screen input target remains transparent. Paint
+            // only the three compact test surfaces through bounded IPC chunks.
+            if surface_index != 0 {
             put_u32(&mut pixel_payload, 0, handle);
             let mut offset = 0usize;
             while offset < pixel_bytes {
@@ -309,7 +319,7 @@ pub extern "C" fn zds_probe_main() -> ! {
                     let global_pixel = (offset + pixel) / 4;
                     pixel_payload[8 + pixel] = 190u8.wrapping_add((global_pixel % 40) as u8); // B
                     pixel_payload[9 + pixel] = 120u8.wrapping_add((global_pixel % 60) as u8); // G
-                    pixel_payload[10 + pixel] = 35u8.wrapping_add((surface_index * 40) as u8); // R
+                    pixel_payload[10 + pixel] = 35u8.wrapping_add((color_index * 40) as u8); // R
                     pixel_payload[11 + pixel] = 255; // A
                     pixel += 4;
                 }
@@ -325,12 +335,13 @@ pub extern "C" fn zds_probe_main() -> ! {
                 offset += chunk;
                 request_id += 1;
             }
+            }
             surface_index += 1;
         }
 
         // Exercise focus and event delivery through the same authenticated session.
         let mut handle_payload = [0u8; 4];
-        let handle = handles[handles.len() - 1];
+        let handle = handles[0];
         put_u32(&mut handle_payload, 0, handle);
         if !send_request(fd, FOCUS_REQUEST, request_id, &handle_payload)
             || !response_ok(fd, request_id, 22, &mut response)
