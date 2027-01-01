@@ -80,7 +80,7 @@ impl InputServiceState {
         let slot = self.sources.get_mut(id as usize).ok_or(InputServiceError::InvalidSource)?;
         if slot.connected { return Err(InputServiceError::SourceAlreadyConnected); }
         let generation_delta = generation.wrapping_sub(slot.generation);
-        if generation_delta == 0 || generation_delta >= 0x8000_0000 {
+        if slot.generation != 0 && (generation_delta == 0 || generation_delta >= 0x8000_0000) {
             return Err(InputServiceError::StaleGeneration);
         }
         *slot = InputSource { id, kind, generation, connected: true };
