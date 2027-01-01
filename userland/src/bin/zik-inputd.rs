@@ -178,7 +178,7 @@ unsafe fn discover_devices(fds: &mut [isize; 3]) {
 }
 
 unsafe fn open_wm_fifo(index: usize) -> isize {
-    openat(WM_FIFO_PATHS[index].as_ptr(), 1 | O_NONBLOCK, 0)
+    openat(WM_FIFO_PATHS[index].as_ptr(), 1 | O_NONBLOCK)
 }
 
 unsafe fn write_wm_event(fd: isize, record: &[u8; 24]) -> bool {
