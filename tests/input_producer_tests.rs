@@ -118,3 +118,45 @@ fn producer_generation_comparison_handles_u32_wraparound() {
         Err(InputProducerError::Source(input::service::InputServiceError::StaleGeneration))
     );
 }
+
+
+#[test]
+fn new_authenticated_process_incarnation_resets_source_generation_namespace() {
+    let mut hub = InputProducerHub::new();
+    hub.connect(trusted_peer(42, 9)).unwrap();
+    send(&mut hub, InputWireMessage::SourceConnected {
+        source_id: 0, kind: InputDeviceKind::Keyboard, generation: 100,
+    });
+    hub.disconnect(42, 9).unwrap();
+
+    // A different PID 1 process generation is a new trusted producer instance.
+    hub.connect(trusted_peer(43, 10)).unwrap();
+    send(&mut hub, InputWireMessage::SourceConnected {
+        source_id: 0, kind: InputDeviceKind::Keyboard, generation: 1,
+    });
+    assert_eq!(hub.source_generation(0), Some(1));
+}
+
+#[test]
+fn same_authenticated_process_reconnect_must_advance_source_generation() {
+    let mut hub = InputProducerHub::new();
+    hub.connect(trusted_peer(42, 9)).unwrap();
+    send(&mut hub, InputWireMessage::SourceConnected {
+        source_id: 0, kind: InputDeviceKind::Keyboard, generation: 100,
+    });
+    hub.disconnect(42, 9).unwrap();
+    hub.connect(trusted_peer(42, 9)).unwrap();
+
+    let replay = InputWireMessage::SourceConnected {
+        source_id: 0, kind: InputDeviceKind::Keyboard, generation: 100,
+    };
+    let (frame, len) = encode(replay).unwrap();
+    assert_eq!(
+        hub.receive(&frame[..len]),
+        Err(InputProducerError::Source(input::service::InputServiceError::StaleGeneration))
+    );
+    send(&mut hub, InputWireMessage::SourceConnected {
+        source_id: 0, kind: InputDeviceKind::Keyboard, generation: 101,
+    });
+    assert_eq!(hub.source_generation(0), Some(101));
+}
