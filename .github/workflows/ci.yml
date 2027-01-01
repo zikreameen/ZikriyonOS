@@ -106,10 +106,8 @@ jobs:
             grep -qx "$opt" kernel/zikos_defconfig || { echo "missing $opt"; exit 1; }
           done
 
-  # Kernel/ISO/QEMU builds stay disabled while ZDM and ZDS are under development.
-  # Enable the repository Actions variable only for the final acceptance cycle.
+  # Build and boot-test every integrated main-branch revision while ZDM/ZDS mature.
   build-iso:
-    if: ${{ vars.ZIKRIYONOS_ENABLE_KERNEL_ISO_BUILDS == 'true' }}
     name: Build checkout ISO and initramfs
     runs-on: ubuntu-24.04
     steps:
@@ -153,7 +151,6 @@ jobs:
           if-no-files-found: error
 
   qemu-smoke:
-    if: ${{ vars.ZIKRIYONOS_ENABLE_KERNEL_ISO_BUILDS == 'true' }}
     name: BIOS, UEFI and GUI smoke tests (checkout artifact)
     needs: build-iso
     runs-on: ubuntu-24.04
