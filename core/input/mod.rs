@@ -5,6 +5,7 @@
 
 pub mod service;
 pub mod protocol;
+pub mod producer;
 
 pub const EVDEV_EVENT64_SIZE: usize = 24;
 
