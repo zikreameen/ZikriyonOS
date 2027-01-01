@@ -275,11 +275,12 @@ unsafe fn discover_devices(fds: &mut [isize; 3]) {
                         || contains_ascii(bytes, b"tablet") {
                         1
                     } else { 3 };
-                    if kind < 3 && fds[kind] < 0 {
+                    let slot = kind as usize;
+                    if slot < 3 && fds[slot] < 0 {
                         let mut device_path = [0u8; 32];
                         if append_event_path(&mut device_path, b"/dev/input/event", index, b"\0") {
                             let fd = openat(device_path.as_ptr(), O_RDONLY | O_NONBLOCK);
-                            if fd >= 0 { fds[kind] = fd; }
+                            if fd >= 0 { fds[slot] = fd; }
                         }
                     }
                 }
