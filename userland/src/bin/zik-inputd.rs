@@ -33,7 +33,6 @@ const EV_REL: u16 = 2;
 const EV_ABS: u16 = 3;
 const SOURCE_IDS: [u8; 3] = [0, 1, 2];
 const SOURCE_KINDS: [u8; 3] = [1, 2, 3];
-const SOURCE_GENERATION: u32 = 1;
 
 #[repr(C)]
 struct SockAddrUn { family: u16, path: [u8; 108] }
@@ -193,7 +192,7 @@ fn put_u32(out: &mut [u8], at: usize, value: u32) { out[at..at+4].copy_from_slic
 fn put_i32(out: &mut [u8], at: usize, value: i32) { out[at..at+4].copy_from_slice(&value.to_le_bytes()); }
 fn put_i64(out: &mut [u8], at: usize, value: i64) { out[at..at+8].copy_from_slice(&value.to_le_bytes()); }
 
-unsafe fn send_source(fd: isize, id: u8, kind: u8, connected: bool) -> bool {
+unsafe fn send_source(fd: isize, id: u8, kind: u8, generation: u32, connected: bool) -> bool {
     let mut frame = [0u8; 40];
     frame[0..4].copy_from_slice(b"ZIN1");
     put_u16(&mut frame, 4, 1);
@@ -201,11 +200,11 @@ unsafe fn send_source(fd: isize, id: u8, kind: u8, connected: bool) -> bool {
     put_u32(&mut frame, 8, 20);
     frame[12] = id;
     frame[13] = kind;
-    put_u32(&mut frame, 16, SOURCE_GENERATION);
+    put_u32(&mut frame, 16, generation);
     write_all(fd, &frame[..20])
 }
 
-unsafe fn send_event(fd: isize, id: u8, kind: u8, bytes: &[u8; 24]) -> bool {
+unsafe fn send_event(fd: isize, id: u8, kind: u8, generation: u32, bytes: &[u8; 24]) -> bool {
     let seconds = i64::from_ne_bytes(bytes[0..8].try_into().unwrap());
     let micros = i64::from_ne_bytes(bytes[8..16].try_into().unwrap());
     let event_type = u16::from_ne_bytes([bytes[16], bytes[17]]);
@@ -221,7 +220,7 @@ unsafe fn send_event(fd: isize, id: u8, kind: u8, bytes: &[u8; 24]) -> bool {
     put_u32(&mut frame, 8, 40);
     frame[12] = id;
     frame[13] = kind;
-    put_u32(&mut frame, 16, SOURCE_GENERATION);
+    put_u32(&mut frame, 16, generation);
     put_i64(&mut frame, 20, seconds);
     put_i32(&mut frame, 28, micros as i32);
     put_u16(&mut frame, 32, event_type);
@@ -234,6 +233,7 @@ unsafe fn send_event(fd: isize, id: u8, kind: u8, bytes: &[u8; 24]) -> bool {
 pub extern "C" fn zik_inputd_main() -> ! {
     unsafe {
         let mut fds = [-1isize; 3];
+        let mut generations = [0u32; 3];
         while fds.iter().all(|fd| *fd < 0) {
             discover_devices(&mut fds);
             if fds.iter().all(|fd| *fd < 0) { sleep_ms(1000); }
@@ -245,8 +245,11 @@ pub extern "C" fn zik_inputd_main() -> ! {
         }
         let mut i = 0usize;
         while i < 3 {
-            if fds[i] >= 0 && !send_source(socket, SOURCE_IDS[i], SOURCE_KINDS[i], true) {
-                close(socket); exit(4);
+            if fds[i] >= 0 {
+                generations[i] = 1;
+                if !send_source(socket, SOURCE_IDS[i], SOURCE_KINDS[i], generations[i], true) {
+                    close(socket); exit(4);
+                }
             }
             i += 1;
         }
@@ -262,10 +265,27 @@ pub extern "C" fn zik_inputd_main() -> ! {
                 if fds[k] >= 0 { active += 1; }
                 k += 1;
             }
-            if active == 0 { close(socket); exit(5); }
             let ready = syscall3(SYS_POLL, pollfds.as_mut_ptr() as usize, 3, 1000);
             if ready == -EINTR { continue; }
             if ready < 0 { close(socket); exit(6); }
+            if ready == 0 {
+                let mut before = [false; 3];
+                let mut s = 0usize;
+                while s < 3 { before[s] = fds[s] >= 0; s += 1; }
+                discover_devices(&mut fds);
+                s = 0;
+                while s < 3 {
+                    if !before[s] && fds[s] >= 0 {
+                        generations[s] = generations[s].wrapping_add(1);
+                        if generations[s] == 0 { generations[s] = 1; }
+                        if !send_source(socket, SOURCE_IDS[s], SOURCE_KINDS[s], generations[s], true) {
+                            close(socket); exit(8);
+                        }
+                    }
+                    s += 1;
+                }
+                continue;
+            }
 
             let mut slot = 0usize;
             while slot < 3 {
@@ -275,13 +295,13 @@ pub extern "C" fn zik_inputd_main() -> ! {
                         slot += 1; continue;
                     }
                     if n <= 0 {
-                        let _ = send_source(socket, SOURCE_IDS[slot], SOURCE_KINDS[slot], false);
+                        let _ = send_source(socket, SOURCE_IDS[slot], SOURCE_KINDS[slot], generations[slot], false);
                         close(fds[slot]); fds[slot] = -1;
                         slot += 1; continue;
                     }
                     used[slot] += n as usize;
                     if used[slot] == 24 {
-                        if !send_event(socket, SOURCE_IDS[slot], SOURCE_KINDS[slot], &records[slot]) {
+                        if !send_event(socket, SOURCE_IDS[slot], SOURCE_KINDS[slot], generations[slot], &records[slot]) {
                             close(socket); exit(7);
                         }
                         used[slot] = 0;
