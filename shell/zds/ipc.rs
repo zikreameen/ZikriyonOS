@@ -164,6 +164,30 @@ pub fn authenticate_peer(
     })
 }
 
+/// Authenticate the dedicated physical input-service role. This is intentionally
+/// separate from app-surface authentication: only the reserved PID 1-managed
+/// process identity may produce hardware input frames.
+pub fn authenticate_input_service_peer(
+    credentials: ZdsPeerCredentials,
+    registry: &ProcessRegistry,
+) -> Result<ZdsAuthenticatedPeer, ZdsPeerAuthError> {
+    if credentials.pid <= 1 || credentials.uid != 0 || credentials.gid != 0 {
+        return Err(ZdsPeerAuthError::UntrustedCredentials);
+    }
+    let record = registry.lookup(credentials.pid).ok_or(ZdsPeerAuthError::UnmanagedProcess)?;
+    if record.app_id != crate::process::PROCESS_APP_ID_INPUT_SERVICE {
+        return Err(ZdsPeerAuthError::WrongProcessRole);
+    }
+    Ok(ZdsAuthenticatedPeer {
+        pid: credentials.pid,
+        uid: credentials.uid,
+        gid: credentials.gid,
+        app_id: record.app_id,
+        generation: record.generation,
+        client_id: record.generation,
+    })
+}
+
 /// Complete authentication helper for an accepted local stream socket.
 pub unsafe fn authenticate_socket(
     fd: isize,
