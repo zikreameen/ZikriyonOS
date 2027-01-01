@@ -250,7 +250,7 @@ impl InputProducerServer {
 
     /// Dispatch validated producer events after the WM has applied its existing
     /// cursor/touch coordinate normalization for this iteration.
-    pub fn dispatch_events(&mut self) {
+    pub unsafe fn dispatch_events(&mut self) {
         while let Some(event) = self.hub.pop_event() {
             let Some(generation) = self.zds_generation(event.source_id) else { continue; };
             match event.kind {
