@@ -326,6 +326,18 @@ impl ZdsIpcServer {
         Ok(())
     }
 
+    /// Stop the listener and retire every connected app session.
+    pub unsafe fn stop(&mut self) {
+        let mut index = 0usize;
+        while index < MAX_ZDS_IPC_CLIENTS {
+            self.disconnect(index);
+            index += 1;
+        }
+        if self.listener_fd >= 0 { let _ = sys::close(self.listener_fd); }
+        self.listener_fd = -1;
+        let _ = sys::unlink(SOCKET_PATH.as_ptr());
+    }
+
     fn disconnect(&mut self, index: usize) {
         if index >= MAX_ZDS_IPC_CLIENTS { return; }
         let client = self.clients[index];
