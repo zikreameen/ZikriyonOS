@@ -10,8 +10,11 @@ import sys
 SOCKET_PATH = "/tmp/zikriyon-zds.sock"
 HEADER_SIZE = 20
 MAX_PIXEL_CHUNK = 228
-SURFACE_HANDLES = [0x80001234, 0x80001235, 0x80001236]
+SURFACE_HANDLES = [0x80001234, 0x80001235, 0x80001236, 0x80001237]
 PIXEL_BYTES = 64 * 40 * 4
+CENTER_WIDTH = 192
+CENTER_HEIGHT = 60
+CENTER_PIXEL_BYTES = CENTER_WIDTH * CENTER_HEIGHT * 4
 
 
 def recv_exact(connection: socket.socket, count: int) -> bytes:
@@ -70,19 +73,23 @@ def main() -> int:
 
             request_id = 2
             handles = []
-            for surface_index in range(3):
+            for surface_index in range(4):
                 opcode, payload = recv_request(connection, request_id)
                 assert opcode == 2 and len(payload) == 20, "expected SURFACE_CREATE"
                 x, y, width, height, pixel_format, flags, reserved_a, reserved_b = struct.unpack("<IIII4B", payload)
-                assert (x, y, width, height) == (40 + surface_index * 20, 40 + surface_index * 10, 64, 40)
+                expected_geometry = (480, 360, CENTER_WIDTH, CENTER_HEIGHT) if surface_index == 3 else (
+                    40 + surface_index * 20, 40 + surface_index * 10, 64, 40
+                )
+                assert (x, y, width, height) == expected_geometry
                 assert pixel_format == 0 and flags == 1 and reserved_a == reserved_b == 0
                 handle = SURFACE_HANDLES[surface_index]
                 handles.append(handle)
                 send_response(connection, request_id, struct.pack("<I", handle))
                 request_id += 1
 
+                surface_pixel_bytes = CENTER_PIXEL_BYTES if surface_index == 3 else PIXEL_BYTES
                 expected_offset = 0
-                while expected_offset < PIXEL_BYTES:
+                while expected_offset < surface_pixel_bytes:
                     opcode, payload = recv_request(connection, request_id)
                     assert opcode == 7 and len(payload) >= 9, "expected SURFACE_PIXELS"
                     received_handle, offset = struct.unpack("<II", payload[:8])
@@ -109,8 +116,14 @@ def main() -> int:
 
             opcode, payload = recv_request(connection, request_id)
             assert opcode == 6 and payload == struct.pack("<H", 8), "expected bounded EVENT_READ"
-            event = struct.pack("<BBHiiiII", 7, 0, 30, 1, 0, 0, 0x12345678, handles[-1])  # KEY press; nontrivial sequence
+            event = struct.pack("<BBHiiiII", 7, 0, 30, 1, 0, 0, 0x12345678, handles[-1])  # KEY press
             send_response(connection, request_id, struct.pack("<H", 1) + event)
+            request_id += 1
+
+            opcode, payload = recv_request(connection, request_id)
+            assert opcode == 6 and payload == struct.pack("<H", 8), "expected second bounded EVENT_READ"
+            pointer_event = struct.pack("<BBHiiiII", 9, 0, 272, 1, 512, 384, 0x12345679, handles[-1])
+            send_response(connection, request_id, struct.pack("<H", 1) + pointer_event)
             request_id += 1
 
             for handle in handles:
@@ -121,10 +134,14 @@ def main() -> int:
 
         stdout, stderr = process.communicate(timeout=10)
         assert process.returncode == 0, f"probe exit={process.returncode}; stdout={stdout!r}; stderr={stderr!r}"
-        assert "three surfaces, pixels, z-order, focus, keyboard event and destroy passed" in stdout
-        assert uploaded == PIXEL_BYTES * 3
-        assert chunks == 3 * ((PIXEL_BYTES + MAX_PIXEL_CHUNK - 1) // MAX_PIXEL_CHUNK)
-        print(f"ZDS static client lifecycle passed: 3 surfaces, {chunks} pixel frames, {uploaded} BGRA32 bytes")
+        assert "four surfaces, pixels, z-order, focus, keyboard/pointer events and destroy passed" in stdout
+        expected_uploaded = PIXEL_BYTES * 3 + CENTER_PIXEL_BYTES
+        expected_chunks = 3 * ((PIXEL_BYTES + MAX_PIXEL_CHUNK - 1) // MAX_PIXEL_CHUNK) + (
+            (CENTER_PIXEL_BYTES + MAX_PIXEL_CHUNK - 1) // MAX_PIXEL_CHUNK
+        )
+        assert uploaded == expected_uploaded
+        assert chunks == expected_chunks
+        print(f"ZDS static client lifecycle passed: 4 surfaces, {chunks} pixel frames, {uploaded} BGRA32 bytes")
         return 0
     finally:
         if process is not None and process.poll() is None:
