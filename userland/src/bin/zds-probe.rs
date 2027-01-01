@@ -334,12 +334,13 @@ pub extern "C" fn zds_probe_main() -> ! {
         }
         request_id += 1;
 
-        // Wait for a real keyboard press routed to this focused app surface.
-        // The boot smoke test injects one key through the QEMU monitor.
+        // Wait for real keyboard and pointer-button events routed to this focused app.
+        // BIOS/UEFI GUI smoke injects both through the QEMU monitor.
         let event_limit = 8u16;
         let mut key_seen = false;
+        let mut pointer_seen = false;
         let mut attempts = 0usize;
-        while attempts < 200 && !key_seen {
+        while attempts < 400 && (!key_seen || !pointer_seen) {
             if !send_request(fd, EVENT_READ, request_id, &event_limit.to_le_bytes()) {
                 close_and_exit(fd, 18);
             }
@@ -370,15 +371,18 @@ pub extern "C" fn zds_probe_main() -> ! {
                 if kind == 7 && key_code == 30 && pressed == 1 && event_surface == handle {
                     key_seen = true;
                 }
+                if kind == 9 && key_code == 272 && pressed == 1 && event_surface == handle {
+                    pointer_seen = true;
+                }
                 event_index += 1;
             }
             request_id += 1;
             attempts += 1;
-            if !key_seen {
+            if !key_seen || !pointer_seen {
                 sleep_ms(50);
             }
         }
-        if !key_seen {
+        if !key_seen || !pointer_seen {
             close_and_exit(fd, 22);
         }
 
@@ -397,7 +401,7 @@ pub extern "C" fn zds_probe_main() -> ! {
 
         let _ = write_all(
             1,
-            b"ZDS probe: three surfaces, pixels, z-order, focus, keyboard event and destroy passed\n",
+            b"ZDS probe: three surfaces, pixels, z-order, focus, keyboard/pointer events and destroy passed\n",
         );
         close_and_exit(fd, 0);
     }
