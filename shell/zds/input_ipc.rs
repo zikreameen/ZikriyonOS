@@ -246,24 +246,57 @@ impl InputProducerServer {
             }
         }
 
-        // The input daemon is the app-facing keyboard event producer. The WM
-        // keeps its legacy local reader temporarily for desktop shortcuts.
+    }
+
+    /// Dispatch validated producer events after the WM has applied its existing
+    /// cursor/touch coordinate normalization for this iteration.
+    pub fn dispatch_events(&mut self) {
         while let Some(event) = self.hub.pop_event() {
-            if event.kind == crate::input::service::InputDeviceKind::Keyboard
-                && event.event_type == crate::input::EV_KEY
-            {
-                if let Some(generation) = self.zds_generation(event.source_id) {
-                    let _ = ZDS.route_key_from_device(
-                        event.source_id, generation, event.code, event.value != 0,
-                    );
+            let Some(generation) = self.zds_generation(event.source_id) else { continue; };
+            match event.kind {
+                crate::input::service::InputDeviceKind::Keyboard => {
+                    if event.event_type == crate::input::EV_KEY {
+                        let _ = ZDS.route_key_from_device(
+                            event.source_id, generation, event.code, event.value != 0,
+                        );
+                    }
+                }
+                crate::input::service::InputDeviceKind::Pointer => {
+                    if event.event_type == crate::input::EV_REL && (event.code == 0 || event.code == 1) {
+                        let _ = ZDS.route_pointer_from_device(
+                            event.source_id, generation,
+                            crate::wm::pointer_position().0, crate::wm::pointer_position().1,
+                            0, false,
+                        );
+                    } else if event.event_type == crate::input::EV_KEY && (272..=276).contains(&event.code) {
+                        if ZDS.route_pointer_from_device(
+                            event.source_id, generation,
+                            crate::wm::pointer_position().0, crate::wm::pointer_position().1,
+                            event.code, event.value != 0,
+                        ) && event.value != 0 {
+                            let _ = crate::zds::ipc::SERVER.sync_focus_to_zdm();
+                        }
+                    }
+                }
+                crate::input::service::InputDeviceKind::Touch => {
+                    if event.event_type == crate::input::EV_ABS && (event.code == 0 || event.code == 1) {
+                        if event.code == 1 {
+                            let position = crate::wm::pointer_position();
+                            let _ = ZDS.route_pointer_from_device(
+                                event.source_id, generation, position.0, position.1, 0, false,
+                            );
+                        }
+                    } else if event.event_type == crate::input::EV_KEY && event.code == 330 {
+                        let position = crate::wm::pointer_position();
+                        if ZDS.route_pointer_from_device(
+                            event.source_id, generation, position.0, position.1, 272, event.value != 0,
+                        ) && event.value != 0 {
+                            let _ = crate::zds::ipc::SERVER.sync_focus_to_zdm();
+                        }
+                    }
                 }
             }
         }
-    }
-
-    /// Dequeue a validated event for the WM's existing input policy/routing.
-    pub fn pop_event(&mut self) -> Option<crate::input::service::NormalizedInputEvent> {
-        self.hub.pop_event()
     }
 
     pub fn zds_generation(&self, source_id: u8) -> Option<u32> {
