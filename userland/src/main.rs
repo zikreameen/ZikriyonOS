@@ -27,6 +27,7 @@ mod tls;
 
 pub static mut PROCESS_MANAGER: process::ProcessManager = process::ProcessManager::new();
 pub static mut ZDS_PROBE_LAUNCHED: bool = false;
+pub static mut INPUTD_LAUNCHED: bool = false;
 
 use core::panic::PanicInfo;
 use shell::*;
