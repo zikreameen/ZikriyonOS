@@ -146,24 +146,31 @@ def main() -> int:
     os.write(master, b"gui\r")
     drain(4.0)
 
-    # Inspect visible, overlapping app surfaces before sending the key.
+    # Surface creation and pixel writes are streamed over several bounded IPC
+    # frames. Wait for the compositor to present all three samples instead of
+    # taking a race-prone screenshot immediately after the GUI command returns.
     app_shot = os.path.join(tmp, "app-surface.ppm")
-    mcmd("screendump " + app_shot, 1.0)
-    try:
-        app_w, app_h, app_px = read_ppm(app_shot)
-        samples = [
-            pixel_at(app_px, app_w, 50, 50),  # surface 0, uncovered area
-            pixel_at(app_px, app_w, 70, 55),  # surface 1 above surface 0
-            pixel_at(app_px, app_w, 90, 70),  # surface 2 above both lower surfaces
-        ]
-        expected = [(35, 170, 200), (75, 150, 200), (115, 170, 200)]
-        app_ok = app_w > 90 and app_h > 70 and all(
-            len(sample) == 3 and all(abs(a - b) <= 8 for a, b in zip(sample, target))
-            for sample, target in zip(samples, expected)
-        )
-    except Exception:  # noqa: BLE001
-        samples = None
-        app_ok = False
+    expected = [(35, 170, 200), (75, 150, 200), (115, 170, 200)]
+    samples = None
+    app_ok = False
+    app_deadline = time.time() + 18
+    while time.time() < app_deadline and not app_ok:
+        mcmd("screendump " + app_shot, 0.35)
+        try:
+            app_w, app_h, app_px = read_ppm(app_shot)
+            samples = [
+                pixel_at(app_px, app_w, 50, 50),  # surface 0, uncovered area
+                pixel_at(app_px, app_w, 70, 55),  # surface 1 above surface 0
+                pixel_at(app_px, app_w, 90, 70),  # surface 2 above both lower surfaces
+            ]
+            app_ok = app_w > 90 and app_h > 70 and all(
+                len(sample) == 3 and all(abs(a - b) <= 8 for a, b in zip(sample, target))
+                for sample, target in zip(samples, expected)
+            )
+        except Exception:  # noqa: BLE001
+            samples = None
+        if not app_ok:
+            drain(0.25)
     print("%s  ZDM multi-surface pixels and z-order: %s" % ("PASS" if app_ok else "FAIL", samples))
     if not app_ok:
         failed += 1
@@ -218,17 +225,25 @@ def main() -> int:
     if not perf_ok:
         failed += 1
 
-    # F1 opens the launcher -> the screen must change
-    mcmd("sendkey f1", 0.8)
+    # F1 opens the launcher. QEMU input delivery can lag the compositor's
+    # polling cycle, so retry the idempotent open shortcut and compare complete
+    # frames rather than a sparse sample that can miss a small overlay.
     shot2 = os.path.join(tmp, "s2.ppm")
-    mcmd("screendump " + shot2, 1.0)
-    try:
-        _, _, px2 = read_ppm(shot2)
-        changed = sum(1 for a, b in zip(px[::97], px2[::97]) if a != b)
-        ok2 = changed > 0
-    except Exception:  # noqa: BLE001
-        ok2 = False
-    print("%s  F1 opens the launcher (screen changed)" % ("PASS" if ok2 else "FAIL"))
+    ok2 = False
+    changed = 0
+    key_deadline = time.time() + 8
+    while time.time() < key_deadline and not ok2:
+        mcmd("sendkey f1", 0.35)
+        mcmd("screendump " + shot2, 0.5)
+        try:
+            _, _, px2 = read_ppm(shot2)
+            changed = sum(1 for a, b in zip(px, px2) if a != b)
+            ok2 = changed > 0
+        except Exception:  # noqa: BLE001
+            ok2 = False
+        if not ok2:
+            drain(0.2)
+    print("%s  F1 opens the launcher (%d changed channel bytes)" % ("PASS" if ok2 else "FAIL", changed))
     if not ok2:
         failed += 1
 
