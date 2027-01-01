@@ -160,3 +160,51 @@ fn same_authenticated_process_reconnect_must_advance_source_generation() {
     });
     assert_eq!(hub.source_generation(0), Some(101));
 }
+
+
+#[test]
+fn normalized_producer_events_map_to_explicit_zds_actions() {
+    use input::producer::{classify_input_event, InputRouteAction};
+    let base = NormalizedInputEvent {
+        source_id: 0, source_generation: 7, kind: InputDeviceKind::Keyboard,
+        seconds: 1, microseconds: 0, event_type: input::EV_KEY, code: 30, value: 1,
+    };
+    assert_eq!(
+        classify_input_event(base),
+        Some(InputRouteAction::Key { source_id: 0, code: 30, pressed: true })
+    );
+    let pointer_move = NormalizedInputEvent {
+        source_id: 1, kind: InputDeviceKind::Pointer, event_type: input::EV_REL,
+        code: 0, value: 4, ..base
+    };
+    assert_eq!(
+        classify_input_event(pointer_move),
+        Some(InputRouteAction::PointerMove { source_id: 1 })
+    );
+    let pointer_button = NormalizedInputEvent {
+        source_id: 1, kind: InputDeviceKind::Pointer, event_type: input::EV_KEY,
+        code: 273, value: 0, ..base
+    };
+    assert_eq!(
+        classify_input_event(pointer_button),
+        Some(InputRouteAction::PointerButton { source_id: 1, button: 273, pressed: false })
+    );
+    let touch_move = NormalizedInputEvent {
+        source_id: 2, kind: InputDeviceKind::Touch, event_type: input::EV_ABS,
+        code: 1, value: 500, ..base
+    };
+    assert_eq!(
+        classify_input_event(touch_move),
+        Some(InputRouteAction::TouchMove { source_id: 2 })
+    );
+    let touch_button = NormalizedInputEvent {
+        source_id: 2, kind: InputDeviceKind::Touch, event_type: input::EV_KEY,
+        code: 330, value: 1, ..base
+    };
+    assert_eq!(
+        classify_input_event(touch_button),
+        Some(InputRouteAction::TouchButton { source_id: 2, pressed: true })
+    );
+    let unsupported = NormalizedInputEvent { event_type: input::EV_REL, ..base };
+    assert_eq!(classify_input_event(unsupported), None);
+}
