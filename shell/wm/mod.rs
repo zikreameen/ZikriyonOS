@@ -4032,6 +4032,16 @@ pub fn gui_run() {
                 break;
             }
         }
+        // Tear down GUI-owned transports and child services before returning
+        // to the shell; PID 1 must not leave an orphan producer or probe behind.
+        crate::zds::input_ipc::SERVER.stop();
+        crate::zds::ipc::SERVER.stop();
+        let _ = crate::PROCESS_MANAGER.terminate_app(
+            crate::process::PROCESS_APP_ID_INPUT_SERVICE, 15,
+        );
+        let _ = crate::PROCESS_MANAGER.terminate_app(1, 15);
+        crate::INPUTD_LAUNCHED = false;
+        crate::ZDS_PROBE_LAUNCHED = false;
         ioctl(0, 0x4B3A, 0);
     }
 }
