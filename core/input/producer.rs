@@ -33,11 +33,12 @@ pub struct InputProducerHub {
     peer: Option<InputProducerPeer>,
     decoder: InputStreamDecoder,
     sources: InputServiceState,
+    last_process_generation: u32,
 }
 
 impl InputProducerHub {
     pub const fn new() -> Self {
-        Self { peer: None, decoder: InputStreamDecoder::new(), sources: InputServiceState::new() }
+        Self { peer: None, decoder: InputStreamDecoder::new(), sources: InputServiceState::new(), last_process_generation: 0 }
     }
 
     pub fn connect(&mut self, peer: InputProducerPeer) -> Result<(), InputProducerError> {
@@ -48,6 +49,13 @@ impl InputProducerHub {
         }
         if self.peer.is_some() { return Err(InputProducerError::AlreadyConnected); }
         self.decoder.reset();
+        // PID 1's process generation authenticates a fresh daemon incarnation.
+        // A new incarnation starts a fresh source-generation namespace; a
+        // reconnect by the same process must continue advancing old generations.
+        if self.last_process_generation != peer.process_generation {
+            self.sources = InputServiceState::new();
+            self.last_process_generation = peer.process_generation;
+        }
         self.peer = Some(peer);
         Ok(())
     }
