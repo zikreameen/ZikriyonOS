@@ -3595,7 +3595,6 @@ pub fn gui_run() {
                 loop {
                     let src = if m_ready { MFD } else { TFD };
                     let pointer_device_id = if m_ready { 1 } else { 2 };
-                    let pointer_generation = if m_ready { MGEN } else { TGEN };
                     let n = read(src, ev.as_mut_ptr(), 24);
                     if n < 24 {
                         if evdev_read_is_terminal(n) {
