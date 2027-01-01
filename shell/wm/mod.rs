@@ -12,7 +12,7 @@ use crate::sys::*;
 
 static ZDS_PROBE_ARGV: [&[u8]; 1] = [b"zds-probe\0"];
 static ZDS_PROBE_ENVP: [&[u8]; 0] = [];
-static ZIK_INPUTD_ARGV: [&[u8]; 1] = [b"zik-inputd\\0"];
+static ZIK_INPUTD_ARGV: [&[u8]; 1] = [b"zik-inputd\0"];
 static ZIK_INPUTD_ENVP: [&[u8]; 0] = [];
 
 type Rgb = (u8, u8, u8);
@@ -2911,7 +2911,7 @@ pub fn gui_run() {
         if !crate::INPUTD_LAUNCHED {
             if crate::PROCESS_MANAGER.spawn(
                 crate::process::PROCESS_APP_ID_INPUT_SERVICE,
-                b"/usr/bin/zik-inputd\\0",
+                b"/usr/bin/zik-inputd\0",
                 &ZIK_INPUTD_ARGV,
                 &ZIK_INPUTD_ENVP,
             ).is_ok() {
@@ -3013,7 +3013,7 @@ pub fn gui_run() {
             if !crate::INPUTD_LAUNCHED {
                 if crate::PROCESS_MANAGER.spawn(
                     crate::process::PROCESS_APP_ID_INPUT_SERVICE,
-                    b"/usr/bin/zik-inputd\\0",
+                    b"/usr/bin/zik-inputd\0",
                     &ZIK_INPUTD_ARGV,
                     &ZIK_INPUTD_ENVP,
                 ).is_ok() {
