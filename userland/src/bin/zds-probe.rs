@@ -24,7 +24,8 @@ const EVENT_READ: u16 = 6;
 const SURFACE_PIXELS: u16 = 7;
 const WIDTH: usize = 64;
 const HEIGHT: usize = 40;
-const PIXEL_BYTES: usize = WIDTH * HEIGHT * 4;
+const CENTER_WIDTH: usize = 192;
+const CENTER_HEIGHT: usize = 60;
 
 /// Minimal freestanding memory primitives required by compiler-generated copies.
 #[no_mangle]
@@ -251,19 +252,23 @@ pub extern "C" fn zds_probe_main() -> ! {
             close_and_exit(fd, 12);
         }
 
-        // Create three overlapping app surfaces to exercise shared ZDM z-order.
-        let mut handles = [0u32; 3];
+        // Create three overlapping app surfaces and a center input target to exercise shared ZDM z-order.
+        let mut handles = [0u32; 4];
         let mut request_id = 2u32;
         let mut surface_index = 0usize;
         let mut pixel_payload = [0u8; 8 + MAX_PIXEL_CHUNK];
         while surface_index < handles.len() {
-            let x = 40 + surface_index as u32 * 20;
-            let y = 40 + surface_index as u32 * 10;
+            let (x, y, width, height) = if surface_index == 3 {
+                (480u32, 360u32, CENTER_WIDTH, CENTER_HEIGHT)
+            } else {
+                (40 + surface_index as u32 * 20, 40 + surface_index as u32 * 10, WIDTH, HEIGHT)
+            };
+            let pixel_bytes = width * height * 4;
             let mut create = [0u8; 20];
             put_u32(&mut create, 0, x);
             put_u32(&mut create, 4, y);
-            put_u32(&mut create, 8, WIDTH as u32);
-            put_u32(&mut create, 12, HEIGHT as u32);
+            put_u32(&mut create, 8, width as u32);
+            put_u32(&mut create, 12, height as u32);
             create[16] = 0; // BGRA32
             create[17] = 1; // visible
             if !send_request(fd, SURFACE_CREATE, request_id, &create) {
@@ -291,8 +296,8 @@ pub extern "C" fn zds_probe_main() -> ! {
             // Paint each surface with a distinct red channel through bounded IPC chunks.
             put_u32(&mut pixel_payload, 0, handle);
             let mut offset = 0usize;
-            while offset < PIXEL_BYTES {
-                let remaining = PIXEL_BYTES - offset;
+            while offset < pixel_bytes {
+                let remaining = pixel_bytes - offset;
                 let chunk = if remaining < MAX_PIXEL_CHUNK {
                     remaining
                 } else {
@@ -401,7 +406,7 @@ pub extern "C" fn zds_probe_main() -> ! {
 
         let _ = write_all(
             1,
-            b"ZDS probe: three surfaces, pixels, z-order, focus, keyboard/pointer events and destroy passed\n",
+            b"ZDS probe: four surfaces, pixels, z-order, focus, keyboard/pointer events and destroy passed\n",
         );
         close_and_exit(fd, 0);
     }
