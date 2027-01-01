@@ -2914,6 +2914,11 @@ unsafe fn draw_dm_card(user: &str, pwlen: usize, msg: &str) {
 unsafe fn ensure_inputd_started() {
     let now = mono_ms();
     if now < INPUTD_RESTART_AFTER_MS { return; }
+    if KFD < 0 || MFD < 0 {
+        INPUTD_RESTART_AFTER_MS = now.saturating_add(1000);
+        crate::diag("zik-inputd: WM input FIFO bridge unavailable; retrying\n");
+        return;
+    }
     if !crate::zds::input_ipc::SERVER.is_listening() {
         if crate::zds::input_ipc::SERVER.start().is_err() {
             INPUTD_RESTART_AFTER_MS = now.saturating_add(1000);
