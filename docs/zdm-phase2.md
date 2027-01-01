@@ -29,7 +29,7 @@ ZDM records region count, repainted pixels, scanout bytes, elapsed milliseconds 
 
 Host-side CI covers rectangle clipping, shadow expansion, damage coalescing/overflow, surface allocation and movement, fixed-slot bounds, app lease ownership and generation safety, pixel-write bounds, buffer zeroization, global z-order, framebuffer clip isolation, surface blitting and region-only scanout copies.
 
-Earlier integrated BIOS, UEFI and GUI QEMU smoke runs verified three overlapping ZDS app surfaces, bounded partial damage, keyboard input and successful probe exit. Main-branch CI now rebuilds the checkout's kernel/ISO and runs BIOS, UEFI and GUI QEMU smoke tests on every update; each result applies only to the exact commit it tested.
+The current BIOS, UEFI and GUI QEMU acceptance suite verifies three overlapping ZDS app surfaces, a centered pointer target, bounded partial damage, keyboard and pointer-button delivery, and successful probe exit. Main-branch CI now rebuilds the checkout's kernel/ISO and runs BIOS, UEFI and GUI QEMU smoke tests on every update; each result applies only to the exact commit it tested.
 
 ## Remaining work before ZDM is considered complete
 
