@@ -59,7 +59,8 @@ pub fn classify_input_event(event: NormalizedInputEvent) -> Option<InputRouteAct
         InputDeviceKind::Touch if event.event_type == super::EV_ABS
             && event.code == 1 =>
             Some(InputRouteAction::TouchMove { source_id: event.source_id }),
-        InputDeviceKind::Touch if event.event_type == super::EV_KEY && event.code == 330 =>
+        InputDeviceKind::Touch if event.event_type == super::EV_KEY
+            && (event.code == 330 || (272..=276).contains(&event.code)) =>
             Some(InputRouteAction::TouchButton {
                 source_id: event.source_id, pressed: event.value != 0,
             }),
