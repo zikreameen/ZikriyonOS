@@ -8,6 +8,8 @@ pub mod capability;
 pub mod protocol;
 #[cfg(not(test))]
 pub mod ipc;
+#[cfg(not(test))]
+pub mod input_ipc;
 
 use crate::compositor::Rect;
 
