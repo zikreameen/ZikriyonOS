@@ -173,3 +173,82 @@ pub fn decode(frame: &[u8]) -> Result<InputWireMessage, InputWireError> {
         _ => Err(InputWireError::UnknownOpcode),
     }
 }
+
+
+/// Incremental decoder for a nonblocking byte-stream transport.
+///
+/// One call emits at most one frame. Bytes after that frame remain with the
+/// caller (the returned consumed count identifies the exact boundary), which
+/// lets a poll loop handle fragmented and coalesced AF_UNIX stream writes
+/// without allocation or silently dropping a second message.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InputStreamError {
+    InvalidFrameLength,
+    InvalidFrame(InputWireError),
+    OutputBufferTooSmall,
+}
+
+pub struct InputStreamDecoder {
+    buffer: [u8; ZIN_MAX_FRAME_LEN],
+    used: usize,
+    expected: usize,
+}
+
+impl InputStreamDecoder {
+    pub const fn new() -> Self {
+        Self { buffer: [0; ZIN_MAX_FRAME_LEN], used: 0, expected: 0 }
+    }
+
+    pub const fn buffered_len(&self) -> usize { self.used }
+
+    pub fn reset(&mut self) {
+        self.buffer = [0; ZIN_MAX_FRAME_LEN];
+        self.used = 0;
+        self.expected = 0;
+    }
+
+    /// Consume bytes until one complete frame is available or input is exhausted.
+    /// Returns (bytes_consumed, Some(frame_len)) for a completed frame, or
+    /// (bytes_consumed, None) when more bytes are needed.
+    pub fn feed(
+        &mut self,
+        input: &[u8],
+        output: &mut [u8],
+    ) -> Result<(usize, Option<usize>), InputStreamError> {
+        let mut consumed = 0usize;
+        while consumed < input.len() {
+            if self.used == self.buffer.len() {
+                self.reset();
+                return Err(InputStreamError::InvalidFrameLength);
+            }
+            self.buffer[self.used] = input[consumed];
+            self.used += 1;
+            consumed += 1;
+
+            if self.used == ZIN_HEADER_LEN {
+                let declared = get_u32(&self.buffer, 8) as usize;
+                if declared != ZIN_SOURCE_FRAME_LEN && declared != ZIN_EVENT_FRAME_LEN {
+                    self.reset();
+                    return Err(InputStreamError::InvalidFrameLength);
+                }
+                self.expected = declared;
+            }
+
+            if self.expected != 0 && self.used == self.expected {
+                if output.len() < self.expected {
+                    self.reset();
+                    return Err(InputStreamError::OutputBufferTooSmall);
+                }
+                if let Err(error) = decode(&self.buffer[..self.expected]) {
+                    self.reset();
+                    return Err(InputStreamError::InvalidFrame(error));
+                }
+                output[..self.expected].copy_from_slice(&self.buffer[..self.expected]);
+                let frame_len = self.expected;
+                self.reset();
+                return Ok((consumed, Some(frame_len)));
+            }
+        }
+        Ok((consumed, None))
+    }
+}
