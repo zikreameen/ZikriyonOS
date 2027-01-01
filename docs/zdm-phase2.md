@@ -9,7 +9,7 @@ ZDM owns per-window pixel storage and composition policy:
 - BGRA32 off-screen storage, geometry, stride, origin, visibility, focus and z-order;
 - fixed-capacity damage tracking and clipped repaint policy.
 
-The WM still handles local desktop shortcuts, pointer-coordinate normalization and legacy window interactions. The supervised `zik-inputd` process publishes physical keyboard, pointer and touch events over authenticated ZIN1 IPC; ZDS validates source generations and routes app-facing events. During migration the WM retains parallel evdev readers for its local UI, while independent app surfaces enter through the authenticated ZDS bridge. Apps never receive framebuffer pointers or direct compositor access.
+The WM still handles local desktop shortcuts, pointer-coordinate normalization and legacy window interactions. The supervised `zik-inputd` process publishes physical keyboard, pointer and touch events over authenticated ZIN1 IPC; ZDS validates source generations and routes app-facing events. The supervised input daemon owns physical evdev descriptors and forwards records to WM FIFO bridges for local UI handling; independent app surfaces receive authenticated ZDS events. Apps never receive framebuffer pointers or direct compositor access.
 
 ## Surface storage and ownership
 
