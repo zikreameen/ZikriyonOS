@@ -205,6 +205,14 @@ fn normalized_producer_events_map_to_explicit_zds_actions() {
         classify_input_event(touch_button),
         Some(InputRouteAction::TouchButton { source_id: 2, pressed: true })
     );
+    let tablet_button = NormalizedInputEvent {
+        source_id: 2, kind: InputDeviceKind::Touch, event_type: input::EV_KEY,
+        code: 272, value: 1, ..base
+    };
+    assert_eq!(
+        classify_input_event(tablet_button),
+        Some(InputRouteAction::TouchButton { source_id: 2, pressed: true })
+    );
     let unsupported = NormalizedInputEvent { event_type: input::EV_REL, ..base };
     assert_eq!(classify_input_event(unsupported), None);
 }
