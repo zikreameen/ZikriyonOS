@@ -1,10 +1,7 @@
 //! zik-inputd — standalone physical input producer for ZikriyonOS.
 //!
-//! The daemon discovers the first keyboard, pointer and touch evdev nodes,
-//! publishes normalized Linux input_event records over authenticated ZIN1 IPC,
-//! and exits on a lost server/device so PID 1 can restart it. During this
-//! integration phase the WM retains its local readers for desktop shortcuts;
-//! the daemon is the sole source of app-facing ZDS keyboard events.
+//! The daemon scans 32 evdev event nodes, classifies keyboard/pointer/touch
+//! devices, and bridges records to ZDS and WM input FIFOs. PID 1 supervises it.
 
 #![no_std]
 #![no_main]
@@ -171,7 +168,9 @@ unsafe fn discover_devices(fds: &mut [isize; 3]) {
                         0
                     } else if contains_ascii(bytes, b"touchscreen")
                         || contains_ascii(bytes, b"touch screen")
-                        || contains_ascii(bytes, b"touch")
+                        || (contains_ascii(bytes, b"touch")
+                            && !contains_ascii(bytes, b"touchpad")
+                            && !contains_ascii(bytes, b"trackpad"))
                         || contains_ascii(bytes, b"tablet") {
                         2
                     } else if contains_ascii(bytes, b"mouse")
