@@ -143,7 +143,6 @@ def main() -> int:
         if now >= next_key:
             mcmd("sendkey a", 0.2)
             if not pointer_sent:
-                mcmd("mouse_move -520 -320", 0.2)
                 mcmd("mouse_button 1", 0.2)
                 mcmd("mouse_button 0", 0.2)
                 pointer_sent = True
