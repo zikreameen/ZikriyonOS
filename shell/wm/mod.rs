@@ -2601,39 +2601,8 @@ fn evdev_open() -> isize {
     -1
 }
 
-/// Open the mouse device: the input device whose name contains "mouse".
-fn mouse_open() -> isize {
-    let mut i = 0u8;
-    while i < 8 {
-        let mut np = PathBuf::from("/sys/class/input/event");
-        let d = [b'0' + i];
-        if let Ok(s) = core::str::from_utf8(&d) {
-            np.push(s);
-        }
-        np.push("/device/name");
-        let mut nb = [0u8; 128];
-        let n = crate::shell::read_file(np.as_str(), &mut nb);
-        if n > 0 {
-            let name = core::str::from_utf8(&nb[..n as usize]).unwrap_or("");
-            if name.contains("mouse") || name.contains("Mouse") {
-                let mut p = PathBuf::from("/dev/input/event");
-                if let Ok(s) = core::str::from_utf8(&d) {
-                    p.push(s);
-                }
-                let fd = unsafe { openat(p.as_ptr(), O_RDONLY | O_NONBLOCK, 0) };
-                if fd >= 0 {
-                    return fd;
-                }
-            }
-        }
-        i += 1;
-    }
-    -1
-}
-
-
-/// Open the touchscreen / absolute pointer (name contains touch / tablet).
-/// Reads the ABS_X / ABS_Y ranges (EVIOCGABS) so raw coordinates can be scaled to the screen.
+/// Query touchscreen ABS_X / ABS_Y calibration before zik-inputd takes ownership.
+/// The returned physical descriptor must be closed before the daemon starts.
 fn touch_open() -> isize {
     let mut i = 0u8;
     while i < 8 {
@@ -2704,9 +2673,8 @@ fn evdev_read_is_terminal(n: isize) -> bool {
     n == 0 || n == -5 || n == -9 || n == -19
 }
 
-/// Retry discovery for sources that were absent at startup or later unplugged.
-/// A successful reopen is a new ZDS generation, so queued events from the
-/// previous descriptor cannot be mistaken for events from the replacement.
+/// Reopen WM FIFO readers after local descriptor errors. Physical device
+/// discovery and ZDS source generations are exclusively managed by zik-inputd.
 unsafe fn rescan_evdev_sources(now_ms: u64) {
     if now_ms.saturating_sub(LAST_INPUT_RESCAN_MS) < 2000 {
         return;
