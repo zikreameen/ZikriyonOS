@@ -20,7 +20,8 @@ Implemented:
 Still incomplete:
 - The probe is an integration test client, not a full interactive desktop application or app SDK.
 - Multi-monitor hotplug and display migration are not implemented.
-- `zik-inputd` is not yet an executable service: the WM still owns evdev discovery, file descriptors and reads. The input-service process identity is reserved and the app endpoint rejects it, but the dedicated producer socket, event protocol, PID 1 launch/restart and WM ownership migration remain to be implemented.
+- A bounded ZIN1 v1 wire codec now defines source-connect, source-disconnect and normalized-event frames with strict lengths, generations, device kinds, timestamps and reserved-byte validation. Host tests cover valid round trips and malformed frames. This is a codec contract only, not a live socket or running daemon.
+- `zik-inputd` is not yet an executable service: the WM still owns evdev discovery, file descriptors and reads. The input-service process identity is reserved and the app endpoint rejects it. The ZIN1 event wire codec exists, but the dedicated producer socket, kernel peer-role validation on that socket, PID 1 launch/restart and WM ownership migration remain to be implemented.
 - Broader adversarial protocol fuzzing and additional disconnect/process-exit race coverage remain necessary.
 - Interactive rendering/input across multiple real applications and sustained runtime load need validation beyond the probe.
 - Physical hardware coverage and repeatable compositor performance benchmarks remain outstanding.
@@ -48,6 +49,12 @@ Still incomplete:
 - The fixed-capacity capability registry binds logical surface IDs and compositor slots to authenticated process generations. Grants carry both capability and allocator generations.
 - Disconnect and managed-process-exit cleanup retire exact leases, unregister surfaces, clear pixel storage and discard only the retired client's queued events. PID 1 force-closes a session by exact PID plus process generation after wait4, even if an inherited socket descriptor remains open.
 - Host validation includes multi-client socket framing, malformed-frame isolation, bounded event queues, generation-bound handles, disconnect cleanup and forced session revocation after managed process exit, including PID reuse protection.
+
+## ZIN1 input-producer wire model
+
+ZIN1 is a separate, fixed-size codec contract for the future input-service producer channel. It is not multiplexed into the app-surface socket. Frames use a 12-byte header (`ZIN1`, version, opcode, exact frame length). Source lifecycle frames are 20 bytes; normalized input event frames are 40 bytes. Source ID, device kind, nonzero source generation, timestamps and reserved bytes are validated. The codec performs no socket I/O and does not itself authenticate a sender. A dedicated endpoint must authenticate the PID 1-managed input-service process role before accepting any ZIN1 frame.
+
+Defined ZIN1 opcodes: `SOURCE_CONNECTED`, `SOURCE_DISCONNECTED`, and `INPUT_EVENT`.
 
 ## Version 1 wire model
 
@@ -87,4 +94,5 @@ The live endpoint dispatches the operations above through the authenticated brid
 10. [x] Exercise the static client lifecycle in the BIOS/UEFI GUI QEMU smoke workflow.
 11. [ ] Complete an interactive app runtime and SDK on top of this transport.
 12. [ ] Expand adversarial fuzzing and physical hardware/runtime validation.
-13. [ ] Implement `zik-inputd` as a PID 1-managed process with a dedicated authenticated input-producer transport; move evdev discovery/read ownership out of the WM only after end-to-end producer delivery and disconnect tests pass.
+13. [x] Define the bounded ZIN1 source lifecycle and normalized event wire codec with malformed-frame tests.
+14. [ ] Implement `zik-inputd` as a PID 1-managed process with a dedicated authenticated input-producer transport; move evdev discovery/read ownership out of the WM only after end-to-end producer delivery and disconnect tests pass.
