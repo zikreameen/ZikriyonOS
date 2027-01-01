@@ -21,6 +21,7 @@ const SYS_CONNECT: usize = 42;
 const SYS_POLL: usize = 7;
 const SYS_NANOSLEEP: usize = 35;
 const SYS_EXIT_GROUP: usize = 231;
+const SYS_GETPID: usize = 39;
 const AT_FDCWD: isize = -100;
 const O_RDONLY: usize = 0;
 const O_NONBLOCK: usize = 0x800;
@@ -61,6 +62,17 @@ unsafe fn syscall4(number: usize, a1: usize, a2: usize, a3: usize, a4: usize) ->
         "syscall",
         inlateout("rax") number as isize => result,
         in("rdi") a1, in("rsi") a2, in("rdx") a3, in("r10") a4,
+        lateout("rcx") _, lateout("r11") _, options(nostack)
+    );
+    result
+}
+
+#[inline(always)]
+unsafe fn syscall0(number: usize) -> isize {
+    let result: isize;
+    asm!(
+        "syscall",
+        inlateout("rax") number as isize => result,
         lateout("rcx") _, lateout("r11") _, options(nostack)
     );
     result
@@ -233,7 +245,11 @@ unsafe fn send_event(fd: isize, id: u8, kind: u8, generation: u32, bytes: &[u8; 
 pub extern "C" fn zik_inputd_main() -> ! {
     unsafe {
         let mut fds = [-1isize; 3];
-        let mut generations = [0u32; 3];
+        // PID-derived generations advance across supervised process restarts;
+        // per-device reconnects increment this seed within the same process.
+        let mut generation_seed = syscall0(SYS_GETPID) as u32;
+        if generation_seed == 0 { generation_seed = 1; }
+        let mut generations = [generation_seed; 3];
         while fds.iter().all(|fd| *fd < 0) {
             discover_devices(&mut fds);
             if fds.iter().all(|fd| *fd < 0) { sleep_ms(1000); }
@@ -246,7 +262,6 @@ pub extern "C" fn zik_inputd_main() -> ! {
         let mut i = 0usize;
         while i < 3 {
             if fds[i] >= 0 {
-                generations[i] = 1;
                 if !send_source(socket, SOURCE_IDS[i], SOURCE_KINDS[i], generations[i], true) {
                     close(socket); exit(4);
                 }
