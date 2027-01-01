@@ -2903,8 +2903,10 @@ pub fn gui_run() {
         }
         // boot splash (logo) — right before the desktop draws, so it is always visible
         splash();
-        // Start authenticated ZDS transport before launching the separate probe ELF.
-        if crate::zds::ipc::SERVER.start().is_ok() && !crate::ZDS_PROBE_LAUNCHED {
+        // Start separate authenticated app and physical-input producer endpoints.
+        let _ = crate::zds::ipc::SERVER.start();
+        let _ = crate::zds::input_ipc::SERVER.start();
+        if !crate::ZDS_PROBE_LAUNCHED {
             if crate::PROCESS_MANAGER.spawn(
                 1,
                 b"/usr/bin/zds-probe\0",
@@ -2989,9 +2991,11 @@ pub fn gui_run() {
                     }
                 }
                 crate::zds::ipc::SERVER.process_exited(process.pid, process.generation);
+                crate::zds::input_ipc::SERVER.process_exited(process.pid, process.generation);
                 exited_index += 1;
             }
             crate::zds::ipc::SERVER.poll(crate::PROCESS_MANAGER.registry());
+            crate::zds::input_ipc::SERVER.poll(crate::PROCESS_MANAGER.registry());
             // ZDS surface/pixel/focus operations enqueue ZDM damage independently
             // of evdev input; schedule a compositor pass even on an idle desktop.
             if crate::zdm::ZDM.damage_len() != 0 {
