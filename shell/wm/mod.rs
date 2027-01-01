@@ -2810,6 +2810,7 @@ pub fn login_screen() -> bool {
                     continue;
                 }
                 if code == 1 {
+                    let _ = close(kfd);
                     ioctl(0, 0x4B3A, 0);
                     return false;
                 }
@@ -2824,6 +2825,7 @@ pub fn login_screen() -> bool {
                     let p = core::str::from_utf8(&pw[..pwlen]).unwrap_or("");
                     if crate::shell::passwd_check(u, p) {
                         crate::shell::login_as(u);
+                        let _ = close(kfd);
                         ioctl(0, 0x4B3A, 0);
                         return true;
                     }
