@@ -250,3 +250,33 @@ fn pointer_motion_coalescing_never_reorders_input_transitions() {
     assert_eq!(queue.pop().unwrap().x, 5);
     assert_eq!(queue.pop().unwrap().client_id, 8);
 }
+
+#[test]
+fn center_pointer_is_routed_to_full_vga_input_surface() {
+    let mut server = ZdsServer::new();
+    assert!(server.sync_surface(
+        44,
+        404,
+        zds::MAX_ZDS_WM_SURFACES,
+        Rect::new(1, 0, 640, 480),
+        zds::MAX_ZDS_WM_SURFACES,
+        ZdsPixelFormat::Bgra32,
+        true,
+        true,
+    ));
+
+    // QEMU initializes the WM pointer at the framebuffer center. This
+    // transparent input surface must cover that point in common VGA modes.
+    assert!(server.route_pointer(320, 240, 272, true));
+
+    let mut events = [zds::ZdsEvent::EMPTY; 8];
+    let count = server.drain_client_events(44, &mut events);
+    assert!(events.iter().take(count).any(|event| {
+        event.kind == zds::ZdsEventKind::PointerButton
+            && event.surface_id == 404
+            && event.code == 272
+            && event.value == 1
+            && event.x == 320
+            && event.y == 240
+    }));
+}
