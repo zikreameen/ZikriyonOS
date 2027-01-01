@@ -30,7 +30,7 @@ impl NormalizedInputEvent {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum InputServiceError { InvalidSource, SourceAlreadyConnected, SourceNotConnected, StaleGeneration, QueueFull }
+pub enum InputServiceError { InvalidSource, InvalidGeneration, SourceAlreadyConnected, SourceNotConnected, StaleGeneration, QueueFull }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EvdevRecord {
@@ -65,6 +65,23 @@ impl InputServiceState {
         if self.next_generation == 0 { self.next_generation = 1; }
         *slot = InputSource { id, kind, generation: self.next_generation, connected: true };
         Ok(slot.generation)
+    }
+    /// Register a source using the generation authenticated and assigned by
+    /// the external input producer. A disconnected slot cannot be reopened with
+    /// its previous generation, preventing delayed frames from a prior device
+    /// incarnation from becoming valid after reconnect.
+    pub fn connect_with_generation(
+        &mut self,
+        id: u8,
+        kind: InputDeviceKind,
+        generation: u32,
+    ) -> Result<(), InputServiceError> {
+        if generation == 0 { return Err(InputServiceError::InvalidGeneration); }
+        let slot = self.sources.get_mut(id as usize).ok_or(InputServiceError::InvalidSource)?;
+        if slot.connected { return Err(InputServiceError::SourceAlreadyConnected); }
+        if slot.generation == generation { return Err(InputServiceError::StaleGeneration); }
+        *slot = InputSource { id, kind, generation, connected: true };
+        Ok(())
     }
     pub fn disconnect(&mut self, id: u8, generation: u32) -> Result<(), InputServiceError> {
         let slot = self.sources.get_mut(id as usize).ok_or(InputServiceError::InvalidSource)?;
