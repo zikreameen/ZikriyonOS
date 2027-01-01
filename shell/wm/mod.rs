@@ -2898,8 +2898,16 @@ unsafe fn draw_dm_card(user: &str, pwlen: usize, msg: &str) {
 }
 
 unsafe fn ensure_inputd_started() {
-    if crate::INPUTD_LAUNCHED || mono_ms() < INPUTD_RESTART_AFTER_MS { return; }
     let now = mono_ms();
+    if now < INPUTD_RESTART_AFTER_MS { return; }
+    if !crate::zds::input_ipc::SERVER.is_listening() {
+        if crate::zds::input_ipc::SERVER.start().is_err() {
+            INPUTD_RESTART_AFTER_MS = now.saturating_add(1000);
+            crate::diag("zik-inputd: input socket unavailable; retrying\\n");
+            return;
+        }
+    }
+    if crate::INPUTD_LAUNCHED { return; }
     if crate::PROCESS_MANAGER.spawn(
         crate::process::PROCESS_APP_ID_INPUT_SERVICE,
         b"/usr/bin/zik-inputd\0",
