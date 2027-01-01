@@ -3078,6 +3078,9 @@ pub fn gui_run() {
                 }
             }
             if pr <= 0 {
+                // The producer socket may become readable just after its poll;
+                // the WM evdev reader can already have advanced CUR_X/CUR_Y.
+                crate::zds::input_ipc::SERVER.dispatch_events();
                 continue;
             }
             // ---- keyboard ----
