@@ -254,6 +254,38 @@ unsafe fn send_source(fd: isize, id: u8, kind: u8, generation: u32, connected: b
     write_all(fd, &frame[..20])
 }
 
+unsafe fn discover_and_announce(
+    socket: isize,
+    fds: &mut [isize; 3],
+    generations: &mut [u32; 3],
+) -> bool {
+    let mut before = [false; 3];
+    let mut index = 0usize;
+    while index < 3 {
+        before[index] = fds[index] >= 0;
+        index += 1;
+    }
+    discover_devices(fds);
+    index = 0;
+    while index < 3 {
+        if !before[index] && fds[index] >= 0 {
+            generations[index] = generations[index].wrapping_add(1);
+            if generations[index] == 0 { generations[index] = 1; }
+            if !send_source(
+                socket,
+                SOURCE_IDS[index],
+                SOURCE_KINDS[index],
+                generations[index],
+                true,
+            ) {
+                return false;
+            }
+        }
+        index += 1;
+    }
+    true
+}
+
 unsafe fn send_event(fd: isize, id: u8, kind: u8, generation: u32, bytes: &[u8; 24]) -> bool {
     let seconds = i64::from_ne_bytes(bytes[0..8].try_into().unwrap());
     let micros = i64::from_ne_bytes(bytes[8..16].try_into().unwrap());
@@ -318,6 +350,7 @@ pub extern "C" fn zik_inputd_main() -> ! {
         let mut pollfds = [PollFd { fd: -1, events: 1, revents: 0 }; 3];
         let mut records = [[0u8; 24]; 3];
         let mut used = [0usize; 3];
+        let mut discovery_cycles = 0u32;
         loop {
             let mut k = 0usize;
             while k < 3 {
@@ -328,21 +361,10 @@ pub extern "C" fn zik_inputd_main() -> ! {
             if ready == -EINTR { continue; }
             if ready < 0 { close(socket); exit(6); }
             if ready == 0 {
-                let mut before = [false; 3];
-                let mut s = 0usize;
-                while s < 3 { before[s] = fds[s] >= 0; s += 1; }
-                discover_devices(&mut fds);
-                s = 0;
-                while s < 3 {
-                    if !before[s] && fds[s] >= 0 {
-                        generations[s] = generations[s].wrapping_add(1);
-                        if generations[s] == 0 { generations[s] = 1; }
-                        if !send_source(socket, SOURCE_IDS[s], SOURCE_KINDS[s], generations[s], true) {
-                            close(socket); exit(8);
-                        }
-                    }
-                    s += 1;
+                if !discover_and_announce(socket, &mut fds, &mut generations) {
+                    close(socket); exit(8);
                 }
+                discovery_cycles = 0;
                 continue;
             }
 
@@ -374,6 +396,15 @@ pub extern "C" fn zik_inputd_main() -> ! {
                     }
                 }
                 slot += 1;
+            }
+            // A busy keyboard or mouse can keep poll() returning forever.
+            // Periodic scans ensure a newly attached device is still found.
+            discovery_cycles = discovery_cycles.saturating_add(1);
+            if discovery_cycles >= 64 {
+                if !discover_and_announce(socket, &mut fds, &mut generations) {
+                    close(socket); exit(8);
+                }
+                discovery_cycles = 0;
             }
         }
     }
