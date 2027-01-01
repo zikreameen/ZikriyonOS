@@ -4032,6 +4032,10 @@ pub fn gui_run() {
                 break;
             }
         }
+        // Close the WM's fallback readers as well as daemon-owned descriptors.
+        if KFD >= 0 { let _ = close(KFD); KFD = -1; }
+        if MFD >= 0 { let _ = close(MFD); MFD = -1; }
+        if TFD >= 0 { let _ = close(TFD); TFD = -1; }
         // Tear down GUI-owned transports and child services before returning
         // to the shell; PID 1 must not leave an orphan producer or probe behind.
         crate::zds::input_ipc::SERVER.stop();
