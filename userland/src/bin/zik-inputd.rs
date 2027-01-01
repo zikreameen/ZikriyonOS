@@ -135,6 +135,95 @@ fn contains_ascii(haystack: &[u8], needle: &[u8]) -> bool {
     false
 }
 
+/// Parse one Linux sysfs capability bitmap. Words are printed most-significant
+/// first, while event codes are numbered from the least-significant word.
+fn bitmap_has(bytes: &[u8], bit: usize) -> bool {
+    let wanted_word = bit / 32;
+    let mut words = [0u32; 16];
+    let mut count = 0usize;
+    let mut cursor = 0usize;
+    while cursor < bytes.len() && count < words.len() {
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        if cursor >= bytes.len() { break; }
+        let mut value = 0u32;
+        let mut digits = 0usize;
+        while cursor < bytes.len() {
+            let byte = bytes[cursor].to_ascii_lowercase();
+            let digit = match byte {
+                b'0'..=b'9' => (byte - b'0') as u32,
+                b'a'..=b'f' => (byte - b'a' + 10) as u32,
+                _ => break,
+            };
+            value = value.wrapping_shl(4) | digit;
+            digits += 1;
+            cursor += 1;
+        }
+        if digits == 0 { return false; }
+        words[count] = value;
+        count += 1;
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+    }
+    if wanted_word >= count { return false; }
+    let index = count - 1 - wanted_word;
+    (words[index] & (1u32 << (bit % 32))) != 0
+}
+
+unsafe fn read_capability(index: u8, name: &[u8], out: &mut [u8; 256]) -> usize {
+    let mut path = [0u8; 96];
+    if !append_event_path(&mut path, b"/sys/class/input/event", index, b"/device/capabilities/") {
+        return 0;
+    }
+    let prefix_len = b"/sys/class/input/event".len()
+        + if index >= 10 { 2 } else { 1 }
+        + b"/device/capabilities/".len();
+    if prefix_len + name.len() + 1 > path.len() { return 0; }
+    path[prefix_len..prefix_len + name.len()].copy_from_slice(name);
+    path[prefix_len + name.len()] = 0;
+    let fd = openat(path.as_ptr(), O_RDONLY);
+    if fd < 0 { return 0; }
+    let count = read(fd, out.as_mut_ptr(), out.len());
+    close(fd);
+    if count > 0 { count as usize } else { 0 }
+}
+
+/// Prefer the kernel's advertised event capabilities over human-readable names.
+/// Names remain a fallback for unusual devices with incomplete sysfs metadata.
+unsafe fn classify_capabilities(index: u8) -> u8 {
+    let mut key = [0u8; 256];
+    let mut rel = [0u8; 256];
+    let mut abs = [0u8; 256];
+    let key_len = read_capability(index, b"key", &mut key);
+    let rel_len = read_capability(index, b"rel", &mut rel);
+    let abs_len = read_capability(index, b"abs", &mut abs);
+    if key_len == 0 && rel_len == 0 && abs_len == 0 { return 3; }
+
+    let has_key = |code: usize| key_len != 0 && bitmap_has(&key[..key_len], code);
+    let has_rel = |code: usize| rel_len != 0 && bitmap_has(&rel[..rel_len], code);
+    let has_abs = |code: usize| abs_len != 0 && bitmap_has(&abs[..abs_len], code);
+    let touch_button = has_key(330);
+    let multitouch_axes = has_abs(53) && has_abs(54);
+    let absolute_axes = has_abs(0) && has_abs(1);
+
+    if multitouch_axes || (absolute_axes && touch_button) {
+        return 2;
+    }
+    if has_rel(0) && has_rel(1) {
+        return 1;
+    }
+    if has_key(30) && has_key(28) && has_key(57) {
+        return 0;
+    }
+    // Absolute pen/tablet devices are pointer-like unless they advertise touch.
+    if absolute_axes && (has_key(320) || has_key(321) || has_key(272)) {
+        return 1;
+    }
+    3
+}
+
 fn append_event_path(out: &mut [u8], prefix: &[u8], index: u8, suffix: &[u8]) -> bool {
     let mut at = prefix.len();
     if at + 2 + suffix.len() > out.len() { return false; }
@@ -163,8 +252,12 @@ unsafe fn discover_devices(fds: &mut [isize; 3]) {
                 close(name_fd);
                 if count > 0 {
                     let bytes = &name[..count as usize];
-                    // Classify touch devices before generic pointer-like names.
-                    let kind = if contains_ascii(bytes, b"keyboard") || contains_ascii(bytes, b"kbd") {
+                    // Kernel capability bitmaps are authoritative when present;
+                    // device names provide a compatibility fallback.
+                    let capability_kind = classify_capabilities(index);
+                    let kind = if capability_kind < 3 {
+                        capability_kind
+                    } else if contains_ascii(bytes, b"keyboard") || contains_ascii(bytes, b"kbd") {
                         0
                     } else if contains_ascii(bytes, b"touchscreen")
                         || contains_ascii(bytes, b"touch screen")
