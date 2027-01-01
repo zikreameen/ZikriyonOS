@@ -55,6 +55,18 @@ unsafe fn syscall3(number: usize, a1: usize, a2: usize, a3: usize) -> isize {
 }
 
 #[inline(always)]
+unsafe fn syscall4(number: usize, a1: usize, a2: usize, a3: usize, a4: usize) -> isize {
+    let result: isize;
+    asm!(
+        "syscall",
+        inlateout("rax") number as isize => result,
+        in("rdi") a1, in("rsi") a2, in("rdx") a3, in("r10") a4,
+        lateout("rcx") _, lateout("r11") _, options(nostack)
+    );
+    result
+}
+
+#[inline(always)]
 unsafe fn syscall2(number: usize, a1: usize, a2: usize) -> isize {
     let result: isize;
     asm!(
@@ -67,7 +79,7 @@ unsafe fn syscall2(number: usize, a1: usize, a2: usize) -> isize {
 }
 
 unsafe fn openat(path: *const u8, flags: usize) -> isize {
-    syscall3(SYS_OPENAT, AT_FDCWD as usize, path as usize, flags)
+    syscall4(SYS_OPENAT, AT_FDCWD as usize, path as usize, flags, 0)
 }
 unsafe fn read(fd: isize, out: *mut u8, len: usize) -> isize {
     syscall3(SYS_READ, fd as usize, out as usize, len)
@@ -221,15 +233,14 @@ unsafe fn send_event(fd: isize, id: u8, kind: u8, bytes: &[u8; 24]) -> bool {
 pub extern "C" fn zik_inputd_main() -> ! {
     unsafe {
         let mut fds = [-1isize; 3];
-        discover_devices(&mut fds);
-        if fds.iter().all(|fd| *fd < 0) {
-            let _ = write(2, b"zik-inputd: no supported evdev devices found\n".as_ptr(), 41);
-            exit(2);
+        while fds.iter().all(|fd| *fd < 0) {
+            discover_devices(&mut fds);
+            if fds.iter().all(|fd| *fd < 0) { sleep_ms(1000); }
         }
-        let socket = connect_server();
-        if socket < 0 {
-            let _ = write(2, b"zik-inputd: cannot connect to ZDS input socket\n".as_ptr(), 47);
-            exit(3);
+        let mut socket = connect_server();
+        while socket < 0 {
+            sleep_ms(500);
+            socket = connect_server();
         }
         let mut i = 0usize;
         while i < 3 {
