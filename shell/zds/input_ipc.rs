@@ -1,8 +1,8 @@
 //! Dedicated authenticated ZIN1 input-producer Unix socket.
 //!
 //! The listener is separate from app-surface IPC. Only the PID 1-managed
-//! reserved input-service role may connect. Physical device ownership remains
-//! with the WM until the producer event-consumption path is fully migrated.
+//! reserved input-service role may connect. Physical evdev ownership belongs to zik-inputd; WM FIFOs are a transitional
+//! compatibility bridge for legacy desktop interaction.
 
 use crate::input::producer::{InputProducerHub, InputProducerPeer};
 use crate::input::protocol::InputWireMessage;
