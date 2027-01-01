@@ -45,6 +45,15 @@ jobs:
           ! readelf -l "$PROBE" | grep -q INTERP
           ! readelf -d "$PROBE" | grep -q NEEDED
           echo "ZDS probe ELF size=$(stat -c%s "$PROBE") bytes"
+          INPUTD=target/release/zik-inputd
+          test -s "$INPUTD"
+          file "$INPUTD" | grep -q "statically linked"
+          ! readelf -l "$INPUTD" | grep -q INTERP
+          ! readelf -d "$INPUTD" | grep -q NEEDED
+          INPUTD_ENTRY=$(readelf -h "$INPUTD" | awk -F: '/Entry point address/ {gsub(/[[:space:]]/, "", $2); print $2}')
+          test -n "$INPUTD_ENTRY"
+          test "$((INPUTD_ENTRY))" -ne 0
+          echo "zik-inputd ELF entrypoint=$INPUTD_ENTRY size=$(stat -c%s "$INPUTD") bytes"
       - name: Exercise static ZDS surface lifecycle against protocol fixture
         working-directory: .
         run: python3 tests/zds_probe_mock_server.py userland/target/release/zds-probe
@@ -53,12 +62,15 @@ jobs:
           grep -q '#!\[no_std\]' userland/src/main.rs
           grep -q '#!\[no_main\]' userland/src/main.rs
           ! grep -rq 'extern crate libc\|use std::' userland/src/
+          grep -q '#!\[no_std\]' userland/src/bin/zik-inputd.rs
+          grep -q '#!\[no_main\]' userland/src/bin/zik-inputd.rs
       - uses: actions/upload-artifact@v4
         with:
           name: zik-init-static-elf
           path: |
             userland/target/release/zik-init
             userland/target/release/zds-probe
+            userland/target/release/zik-inputd
           if-no-files-found: error
 
   scripts:
