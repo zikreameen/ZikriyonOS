@@ -34,7 +34,7 @@ const EV_REL: u16 = 2;
 const EV_ABS: u16 = 3;
 const SOURCE_IDS: [u8; 3] = [0, 1, 2];
 const SOURCE_KINDS: [u8; 3] = [1, 2, 3];
-const WM_FIFO_PATHS: [&[u8]; 2] = [b"/tmp/zikriyon-keyboard.events\0", b"/tmp/zikriyon-pointer.events\0"];
+const WM_FIFO_PATHS: [&[u8]; 3] = [b"/tmp/zikriyon-keyboard.events\0", b"/tmp/zikriyon-pointer.events\0", b"/tmp/zikriyon-touch.events\0"];
 
 #[repr(C)]
 struct SockAddrUn { family: u16, path: [u8; 108] }
@@ -290,11 +290,12 @@ pub extern "C" fn zik_inputd_main() -> ! {
             i += 1;
         }
 
-        let mut wm_fds = [open_wm_fifo(0), open_wm_fifo(1)];
-        while wm_fds[0] < 0 || wm_fds[1] < 0 {
+        let mut wm_fds = [open_wm_fifo(0), open_wm_fifo(1), open_wm_fifo(2)];
+        while wm_fds[0] < 0 || wm_fds[1] < 0 || wm_fds[2] < 0 {
             if wm_fds[0] < 0 { wm_fds[0] = open_wm_fifo(0); }
             if wm_fds[1] < 0 { wm_fds[1] = open_wm_fifo(1); }
-            if wm_fds[0] < 0 || wm_fds[1] < 0 { sleep_ms(50); }
+            if wm_fds[2] < 0 { wm_fds[2] = open_wm_fifo(2); }
+            if wm_fds.iter().any(|fd| *fd < 0) { sleep_ms(50); }
         }
 
         let mut pollfds = [PollFd { fd: -1, events: 1, revents: 0 }; 3];
@@ -342,7 +343,7 @@ pub extern "C" fn zik_inputd_main() -> ! {
                     }
                     used[slot] += n as usize;
                     if used[slot] == 24 {
-                        if slot < 2 {
+                        if slot < 3 {
                             if wm_fds[slot] < 0 { wm_fds[slot] = open_wm_fifo(slot); }
                             if wm_fds[slot] >= 0 && !write_wm_event(wm_fds[slot], &records[slot]) {
                                 close(wm_fds[slot]);
