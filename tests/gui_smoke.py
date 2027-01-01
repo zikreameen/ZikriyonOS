@@ -173,17 +173,14 @@ def main() -> int:
     probe_marker = b"ZDS probe exit code: 0"
     probe_deadline = time.time() + 25
     next_key = 0.0
-    pointer_sent = False
     while time.time() < probe_deadline and probe_marker not in buf:
         now = time.time()
         if now >= next_key:
             mcmd("sendkey a", 0.2)
-            if not pointer_sent:
-                # The probe creates a centered input target; inject a real
-                # left-button press/release through the physical input daemon.
-                mcmd("mouse_button 1", 0.2)
-                mcmd("mouse_button 0", 0.2)
-                pointer_sent = True
+            # Repeated press/release keeps the pointer event available if
+            # the app surfaces finish initializing after the first key.
+            mcmd("mouse_button 1", 0.2)
+            mcmd("mouse_button 0", 0.2)
             next_key = time.time() + 1.0
         drain(0.2)
     if probe_marker not in buf:
