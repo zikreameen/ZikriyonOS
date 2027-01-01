@@ -181,6 +181,37 @@ impl ProcessManager {
         }
     }
 
+    /// Stop every managed child with the requested app identity and reap it
+    /// synchronously. Used when a GUI session shuts down its private services.
+    pub unsafe fn terminate_app(&mut self, app_id: u16, signal: i32) -> usize {
+        if app_id == 0 { return 0; }
+        let mut terminated = 0usize;
+        let mut index = 0usize;
+        while index < MAX_MANAGED_PROCESSES {
+            let Some(record) = self.registry.record_at(index) else {
+                index += 1;
+                continue;
+            };
+            if record.app_id != app_id {
+                index += 1;
+                continue;
+            }
+            let _ = sys::kill(record.pid as isize, signal);
+            let mut status = 0i32;
+            loop {
+                let waited = sys::wait4(record.pid as isize, &mut status, 0);
+                if waited == record.pid as isize {
+                    let _ = self.registry.remove(record.pid);
+                    terminated += 1;
+                    break;
+                }
+                if waited != -4 { break; } // retry only EINTR
+            }
+            index += 1;
+        }
+        terminated
+    }
+
     /// Reap exited managed children without blocking. Stops when out is full.
     pub unsafe fn reap_exited(&mut self, out: &mut [ProcessExit]) -> usize {
         let mut count = 0usize;
