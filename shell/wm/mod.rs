@@ -14,6 +14,7 @@ static ZDS_PROBE_ARGV: [&[u8]; 1] = [b"zds-probe\0"];
 static ZDS_PROBE_ENVP: [&[u8]; 0] = [];
 static ZIK_INPUTD_ARGV: [&[u8]; 1] = [b"zik-inputd\0"];
 static ZIK_INPUTD_ENVP: [&[u8]; 0] = [];
+static mut INPUTD_RESTART_AFTER_MS: u64 = 0;
 
 type Rgb = (u8, u8, u8);
 
@@ -2896,6 +2897,22 @@ unsafe fn draw_dm_card(user: &str, pwlen: usize, msg: &str) {
     fb_text((FB_W - 6 * 16) / 2, 104, core::str::from_utf8(&db[..6]).unwrap_or("-- ---"), 2, c_dim().0, c_dim().1, c_dim().2);
 }
 
+unsafe fn ensure_inputd_started() {
+    if crate::INPUTD_LAUNCHED || mono_ms() < INPUTD_RESTART_AFTER_MS { return; }
+    let now = mono_ms();
+    if crate::PROCESS_MANAGER.spawn(
+        crate::process::PROCESS_APP_ID_INPUT_SERVICE,
+        b"/usr/bin/zik-inputd\\0",
+        &ZIK_INPUTD_ARGV,
+        &ZIK_INPUTD_ENVP,
+    ).is_ok() {
+        crate::INPUTD_LAUNCHED = true;
+        crate::diag("zik-inputd: supervised producer started\\n");
+    } else {
+        INPUTD_RESTART_AFTER_MS = now.saturating_add(1000);
+    }
+}
+
 /// Run the ZikD display server. Returns when the user presses q or Esc.
 pub fn gui_run() {
     unsafe {
@@ -2908,16 +2925,7 @@ pub fn gui_run() {
         // Start separate authenticated app and physical-input producer endpoints.
         let _ = crate::zds::ipc::SERVER.start();
         let _ = crate::zds::input_ipc::SERVER.start();
-        if !crate::INPUTD_LAUNCHED {
-            if crate::PROCESS_MANAGER.spawn(
-                crate::process::PROCESS_APP_ID_INPUT_SERVICE,
-                b"/usr/bin/zik-inputd\0",
-                &ZIK_INPUTD_ARGV,
-                &ZIK_INPUTD_ENVP,
-            ).is_ok() {
-                crate::INPUTD_LAUNCHED = true;
-            }
-        }
+        ensure_inputd_started();
         if !crate::ZDS_PROBE_LAUNCHED {
             if crate::PROCESS_MANAGER.spawn(
                 1,
@@ -2988,6 +2996,7 @@ pub fn gui_run() {
                 let process = exited[exited_index];
                 if process.app_id == crate::process::PROCESS_APP_ID_INPUT_SERVICE {
                     crate::INPUTD_LAUNCHED = false;
+                    INPUTD_RESTART_AFTER_MS = mono_ms().saturating_add(1000);
                     crate::diag_code("zik-inputd exited; supervisor will restart it, status: ", process.status as isize);
                 }
                 if process.app_id == 1 {
@@ -3010,17 +3019,7 @@ pub fn gui_run() {
                 crate::zds::input_ipc::SERVER.process_exited(process.pid, process.generation);
                 exited_index += 1;
             }
-            if !crate::INPUTD_LAUNCHED {
-                if crate::PROCESS_MANAGER.spawn(
-                    crate::process::PROCESS_APP_ID_INPUT_SERVICE,
-                    b"/usr/bin/zik-inputd\0",
-                    &ZIK_INPUTD_ARGV,
-                    &ZIK_INPUTD_ENVP,
-                ).is_ok() {
-                    crate::INPUTD_LAUNCHED = true;
-                    crate::diag("zik-inputd: supervised producer started\\n");
-                }
-            }
+            ensure_inputd_started();
             crate::zds::ipc::SERVER.poll(crate::PROCESS_MANAGER.registry());
             crate::zds::input_ipc::SERVER.poll(crate::PROCESS_MANAGER.registry());
             // ZDS surface/pixel/focus operations enqueue ZDM damage independently
