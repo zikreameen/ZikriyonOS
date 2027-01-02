@@ -198,6 +198,7 @@ unsafe fn destroy(fd:isize,handle:u32,id:&mut u32,frame:&mut [u8;MAX_FRAME]) {
     if send(fd,SURFACE_DESTROY,*id,&p) { let _=ok(fd,*id,frame); }
     *id+=1; let _=syscall3(SYS_CLOSE,fd as usize,0,0);
 }
+#[derive(Clone, Copy)]
 pub enum AppKind { Files, Settings }
 pub fn run(kind:AppKind)->! {
     unsafe {
