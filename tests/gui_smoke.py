@@ -276,7 +276,34 @@ def main() -> int:
     print("%s  standalone Zikriyon Files process and ZDS surface" % ("PASS" if files_ok else "FAIL"))
     if not files_ok:
         failed += 1
+    files_nav_ok = False
+    files_preview_ok = False
     if files_ok:
+        # The initramfs includes one known Documents folder and Welcome.txt.
+        # Enter should navigate into the folder and then open the text preview.
+        mcmd("sendkey ret", 0.8)
+        files_dir_shot = os.path.join(tmp, "files-directory.ppm")
+        mcmd("screendump " + files_dir_shot, 0.4)
+        try:
+            _, _, dir_px = read_ppm(files_dir_shot)
+            files_nav_ok = sum(1 for a, b in zip(fpx, dir_px) if a != b) > 500
+        except Exception:  # noqa: BLE001
+            files_nav_ok = False
+        print("%s  Zikriyon Files opens a directory" % ("PASS" if files_nav_ok else "FAIL"))
+        if not files_nav_ok:
+            failed += 1
+        if files_nav_ok:
+            mcmd("sendkey ret", 0.8)
+            files_preview_shot = os.path.join(tmp, "files-preview.ppm")
+            mcmd("screendump " + files_preview_shot, 0.4)
+            try:
+                _, _, preview_px = read_ppm(files_preview_shot)
+                files_preview_ok = sum(1 for a, b in zip(dir_px, preview_px) if a != b) > 500
+            except Exception:  # noqa: BLE001
+                files_preview_ok = False
+            print("%s  Zikriyon Files previews a text file" % ("PASS" if files_preview_ok else "FAIL"))
+            if not files_preview_ok:
+                failed += 1
         mcmd("sendkey esc", 0.5)
         mcmd("sendkey f1", 0.4)
         for _ in range(3):

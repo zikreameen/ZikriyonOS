@@ -14,6 +14,14 @@ fi
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE"/{dev,proc,sys,tmp,etc,root,home,bin,mnt,var/log,usr/bin,var/lib/zos,zos,usr/share/zikos}
+# Ship a small welcome document so the first-run Files app has real content to browse.
+mkdir -p "$STAGE/home/Documents"
+cat > "$STAGE/home/Documents/Welcome.txt" <<'EOF'
+Welcome to ZikriyonOS.
+
+This is your home folder. Use Zikriyon Files to browse folders and preview text files.
+EOF
+chmod 644 "$STAGE/home/Documents/Welcome.txt"
 # Deterministically synthesize and embed the built-in Paper Glass PCM system cues.
 SOUND_OUT="$ROOT/build/paper-glass-sounds"
 python3 "$ROOT/assets/sounds/paper-glass/generate.py" --output-dir "$SOUND_OUT"
