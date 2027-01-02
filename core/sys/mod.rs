@@ -212,6 +212,7 @@ pub unsafe fn fd_rdev(fd: isize) -> u64 {
     u64::from_le_bytes([st[40], st[41], st[42], st[43], st[44], st[45], st[46], st[47]])
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct PollFd {
     pub fd: i32,
