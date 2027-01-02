@@ -2348,7 +2348,7 @@ unsafe fn draw_scene_region() {
                     }
                 }
             } else if surface.visible && surface.is_allocated() && !BACK.is_null() {
-                let _ = crate::fb::fb_blit_surface(
+                let blitted = crate::fb::fb_blit_surface(
                     surface.buffer,
                     surface.stride,
                     surface.buffer_width,
@@ -2356,6 +2356,22 @@ unsafe fn draw_scene_region() {
                     surface.origin_x,
                     surface.origin_y,
                 );
+                if slot == 8 && !APP_SCENE_PIXEL_DIAG_EMITTED
+                    && surface.bounds.x <= 50 && surface.bounds.y <= 50
+                    && surface.bounds.x.saturating_add(surface.bounds.width) > 50
+                    && surface.bounds.y.saturating_add(surface.bounds.height) > 50
+                {
+                    let sample = (50usize).saturating_mul(FB_STRIDE as usize)
+                        .saturating_add(50usize.saturating_mul((FB_BPP / 8) as usize));
+                    crate::diag_code("ZDM app blit returned: ", blitted as isize);
+                    crate::diag_code("ZDM app blit origin x: ", surface.origin_x as isize);
+                    crate::diag_code("ZDM app blit origin y: ", surface.origin_y as isize);
+                    if sample + 3 < FB_LEN {
+                        crate::diag_code("ZDM app blit scene B: ", *BACK.add(sample) as isize);
+                        crate::diag_code("ZDM app blit scene G: ", *BACK.add(sample + 1) as isize);
+                        crate::diag_code("ZDM app blit scene R: ", *BACK.add(sample + 2) as isize);
+                    }
+                }
                 crate::zdm::ZDM.mark_rendered(slot);
             }
         }
