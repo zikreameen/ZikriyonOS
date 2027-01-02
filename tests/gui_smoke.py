@@ -304,6 +304,19 @@ def main() -> int:
             print("%s  Zikriyon Files previews a text file" % ("PASS" if files_preview_ok else "FAIL"))
             if not files_preview_ok:
                 failed += 1
+            mcmd("sendkey backspace", 0.6)  # close preview
+            mcmd("sendkey backspace", 0.6)  # return to /home
+            files_home_shot = os.path.join(tmp, "files-home.ppm")
+            mcmd("screendump " + files_home_shot, 0.4)
+            _, _, home_px = read_ppm(files_home_shot)
+            mcmd("sendkey backspace", 0.6)  # /home is the Files app's navigation boundary
+            files_boundary_shot = os.path.join(tmp, "files-home-boundary.ppm")
+            mcmd("screendump " + files_boundary_shot, 0.4)
+            _, _, boundary_px = read_ppm(files_boundary_shot)
+            boundary_ok = home_px == boundary_px
+            print("%s  Zikriyon Files stays inside /home" % ("PASS" if boundary_ok else "FAIL"))
+            if not boundary_ok:
+                failed += 1
         mcmd("sendkey esc", 0.5)
         mcmd("sendkey f1", 0.4)
         for _ in range(3):

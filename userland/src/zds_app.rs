@@ -298,7 +298,7 @@ pub fn run(kind:AppKind)->! {
                                 108 => { if entry_count>0 { selected=(selected+1).min(entry_count-1); changed=true; } }
                                 14 => {
                                     if preview_len>0 { preview_len=0; preview_name_len=0; changed=true; }
-                                    else if current_len>1 {
+                                    else if current_len>5 {
                                         let mut slash=current_len;
                                         while slash>1 && current_path[slash-1]!=b'/' { slash-=1; }
                                         current_len=if slash>1 { slash-1 } else { 1 };
@@ -346,6 +346,15 @@ pub fn run(kind:AppKind)->! {
                         }
                         if event_kind==9 && code==272 && value==1 {
                             let ex=get32(&frame,at+8) as i32; let ey=get32(&frame,at+12) as i32;
+                            if matches!(kind,AppKind::Files) && ex>=422 && ex<858 && ey>=356 && ey<518 {
+                                let row=((ey-356)/27) as usize;
+                                if row<entry_count && row!=selected {
+                                    selected=row;
+                                    let label=core::str::from_utf8(&current_path[..current_len]).unwrap_or("/home");
+                                    paint(&mut pixels,false,&entries[..entry_len],&entry_kinds,selected,label,directory_ok,&preview[..preview_len],core::str::from_utf8(&preview_name[..preview_name_len]).unwrap_or(""));
+                                    if !submit_pixels(fd,handle,&mut id,&pixels,&mut frame) { destroy(fd,handle,&mut id,&mut frame); exit(21); }
+                                }
+                            }
                             if ex>=830 && ex<860 && ey>=250 && ey<272 {
                                 destroy(fd,handle,&mut id,&mut frame); exit(0);
                             }
