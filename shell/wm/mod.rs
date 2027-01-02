@@ -3077,13 +3077,11 @@ pub fn gui_run() {
                 draw_now();
             }
             // poll keyboard, mouse and touchscreen
-            let mut pf = [
-                PollFd { fd: KFD as i32, events: 1, revents: 0 },
-                PollFd { fd: MFD as i32, events: 1, revents: 0 },
-                PollFd { fd: TFD as i32, events: 1, revents: 0 },
-                PollFd { fd: -1, events: 0, revents: 0 };
-                crate::zds::ipc::MAX_ZDS_IPC_CLIENTS + 1
-            ];
+            let mut pf = [PollFd { fd: -1, events: 0, revents: 0 };
+                3 + crate::zds::ipc::MAX_ZDS_IPC_CLIENTS + 1];
+            pf[0] = PollFd { fd: KFD as i32, events: 1, revents: 0 };
+            pf[1] = PollFd { fd: MFD as i32, events: 1, revents: 0 };
+            pf[2] = PollFd { fd: TFD as i32, events: 1, revents: 0 };
             let nfd = if TFD >= 0 { 3 } else if MFD >= 0 { 2 } else { 1 };
             if KFD < 0 && MFD < 0 && TFD < 0 {
                 break;
