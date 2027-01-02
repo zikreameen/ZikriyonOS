@@ -293,6 +293,7 @@ fn c_dim() -> Rgb { theme().muted }
 
 static mut DRAW_PENDING: bool = false;
 static mut APP_COMPOSITOR_DIAG_EMITTED: bool = false;
+static mut APP_SCENE_PIXEL_DIAG_EMITTED: bool = false;
 static mut F1_INPUT_DIAG_EMITTED: bool = false;
 static mut LAST_DRAWN_CURSOR_X: u32 = 0;
 static mut LAST_DRAWN_CURSOR_Y: u32 = 0;
@@ -2512,6 +2513,24 @@ unsafe fn draw_now() {
             crate::fb::fb_target_set(BACK, FB_W, FB_H, FB_STRIDE, FB_BPP, FB_LEN, 0, 0);
             crate::fb::fb_clip_set(rect.x, rect.y, rect.width, rect.height);
             draw_scene_region();
+            // Capture the compositor backbuffer at the first app-pixel acceptance
+            // coordinate before scanout. This separates scene composition from
+            // framebuffer flush/QEMU screenshot behavior.
+            if !APP_SCENE_PIXEL_DIAG_EMITTED
+                && rect.x <= 50 && rect.y <= 50
+                && rect.x.saturating_add(rect.width) > 50
+                && rect.y.saturating_add(rect.height) > 50
+                && !BACK.is_null()
+            {
+                let sample = (50usize).saturating_mul(FB_STRIDE as usize)
+                    .saturating_add(50usize.saturating_mul((FB_BPP / 8) as usize));
+                if sample + 2 < FB_LEN {
+                    crate::diag_code("ZDM scene sample B: ", *BACK.add(sample) as isize);
+                    crate::diag_code("ZDM scene sample G: ", *BACK.add(sample + 1) as isize);
+                    crate::diag_code("ZDM scene sample R: ", *BACK.add(sample + 2) as isize);
+                }
+                APP_SCENE_PIXEL_DIAG_EMITTED = true;
+            }
             crate::fb::fb_clip_clear();
             if !crate::fb::fb_flush_rect(rect.x, rect.y, rect.width, rect.height) {
                 flush_failed = true;
