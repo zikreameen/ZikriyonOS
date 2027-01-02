@@ -408,8 +408,9 @@ pub extern "C" fn zds_probe_main() -> ! {
             let _ = write_all(1, key_status);
             let _ = write_all(1, b" pointer=");
             let _ = write_all(1, pointer_status);
-            let _ = write_all(1, b" attempts=400\\n");
-            close_and_exit(fd, 22);
+            let _ = write_all(1, b" attempts=400\n");
+            let failure_code = if !key_seen && !pointer_seen { 24 } else if !key_seen { 22 } else { 23 };
+            close_and_exit(fd, failure_code);
         }
 
         // Destroy every server-issued handle; disconnect cleanup remains the fail-safe.
