@@ -255,6 +255,50 @@ def main() -> int:
         print("GUI input diagnostics:", diagnostic_lines[-30:])
         failed += 1
 
+    # Launch the standalone Files process from the app launcher and verify
+    # its independently submitted ZDS surface appears in the framebuffer.
+    files_ok = False
+    mcmd("sendkey down", 0.25)
+    mcmd("sendkey ret", 0.5)
+    files_deadline = time.time() + 25
+    files_shot = os.path.join(tmp, "files-app.ppm")
+    while time.time() < files_deadline and not files_ok:
+        mcmd("screendump " + files_shot, 0.4)
+        try:
+            fw, fh, fpx = read_ppm(files_shot)
+            sample = pixel_at(fpx, fw, 402, 242)
+            files_ok = fw >= 900 and fh >= 600 and all(abs(a-b) <= 12 for a,b in zip(sample,(220,105,42)))
+        except Exception:  # noqa: BLE001
+            files_ok = False
+        if not files_ok:
+            drain(0.25)
+    print("%s  standalone Zikriyon Files process and ZDS surface" % ("PASS" if files_ok else "FAIL"))
+    if not files_ok:
+        failed += 1
+    if files_ok:
+        mcmd("sendkey esc", 0.5)
+        mcmd("sendkey f1", 0.4)
+        for _ in range(3):
+            mcmd("sendkey down", 0.2)
+        mcmd("sendkey ret", 0.5)
+        settings_ok = False
+        settings_deadline = time.time() + 25
+        settings_shot = os.path.join(tmp, "settings-app.ppm")
+        while time.time() < settings_deadline and not settings_ok:
+            mcmd("screendump " + settings_shot, 0.4)
+            try:
+                sw, sh, spx = read_ppm(settings_shot)
+                sample = pixel_at(spx, sw, 402, 242)
+                settings_ok = sw >= 900 and sh >= 600 and all(abs(a-b) <= 12 for a,b in zip(sample,(210,82,150)))
+            except Exception:  # noqa: BLE001
+                settings_ok = False
+            if not settings_ok:
+                drain(0.25)
+        print("%s  standalone Settings process and ZDS surface" % ("PASS" if settings_ok else "FAIL"))
+        if not settings_ok:
+            failed += 1
+        mcmd("sendkey esc", 0.5)
+
     # close the launcher, move focus off the terminal, quit the desktop
     mcmd("sendkey esc", 0.4)
     mcmd("sendkey tab", 0.4)
