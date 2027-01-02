@@ -2372,6 +2372,7 @@ unsafe fn draw_scene_region() {
                         crate::diag_code("ZDM app blit scene G: ", *BACK.add(sample + 1) as isize);
                         crate::diag_code("ZDM app blit scene R: ", *BACK.add(sample + 2) as isize);
                     }
+                    APP_BLIT_PIXEL_DIAG_EMITTED = true;
                 }
                 crate::zdm::ZDM.mark_rendered(slot);
             }
