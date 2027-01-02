@@ -137,7 +137,7 @@ fn text(buf:&mut [u8],mut x:usize,y:usize,s:&str,scale:usize,c:[u8;4]) {
 fn paint(buf:&mut [u8],settings:bool,entries:&[u8]) {
     rect(buf,0,0,W,H,[245,249,253,255]);
     rect(buf,0,0,W,38,[226,238,250,255]);
-    rect(buf,0,0,5,H,[42,105,220,255]);
+    rect(buf,0,0,5,H,if settings {[150,82,210,255]} else {[42,105,220,255]});
     text(buf,18,13,if settings {"SETTINGS"} else {"ZIKRIYON FILES"},2,[24,43,70,255]);
     rect(buf,430,10,28,20,[252,230,230,255]);
     text(buf,438,16,"X",1,[160,35,35,255]);
