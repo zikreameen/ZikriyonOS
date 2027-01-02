@@ -294,6 +294,7 @@ fn c_dim() -> Rgb { theme().muted }
 static mut DRAW_PENDING: bool = false;
 static mut APP_COMPOSITOR_DIAG_EMITTED: bool = false;
 static mut APP_SCENE_PIXEL_DIAG_EMITTED: bool = false;
+static mut APP_BLIT_PIXEL_DIAG_EMITTED: bool = false;
 static mut F1_INPUT_DIAG_EMITTED: bool = false;
 static mut LAST_DRAWN_CURSOR_X: u32 = 0;
 static mut LAST_DRAWN_CURSOR_Y: u32 = 0;
@@ -2356,7 +2357,7 @@ unsafe fn draw_scene_region() {
                     surface.origin_x,
                     surface.origin_y,
                 );
-                if slot == 8 && !APP_SCENE_PIXEL_DIAG_EMITTED
+                if slot == 8 && !APP_BLIT_PIXEL_DIAG_EMITTED
                     && surface.bounds.x <= 50 && surface.bounds.y <= 50
                     && surface.bounds.x.saturating_add(surface.bounds.width) > 50
                     && surface.bounds.y.saturating_add(surface.bounds.height) > 50
