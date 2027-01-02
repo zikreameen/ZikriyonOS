@@ -245,7 +245,7 @@ pub fn run(kind:AppKind)->! {
                         }
                         if kind==9 && code==272 && value==1 {
                             let ex=get32(&frame,at+8) as i32; let ey=get32(&frame,at+12) as i32;
-                            if ex>=430 && ex<460 && ey>=10 && ey<32 {
+                            if ex>=830 && ex<860 && ey>=250 && ey<272 {
                                 destroy(fd,handle,&mut id,&mut frame); exit(0);
                             }
                         }
