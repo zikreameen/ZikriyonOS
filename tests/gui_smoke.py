@@ -250,6 +250,7 @@ def main() -> int:
         diagnostic_lines = [
             line for line in buf.decode("utf-8", "replace").replace("\\r", "").splitlines()
             if "F1" in line or "keyboard=" in line or "pointer=" in line
+            or "keyboard FIFO" in line or "ZIN1 input server" in line
             or "evdev" in line or "inputd" in line
         ]
         print("GUI input diagnostics:", diagnostic_lines[-30:])

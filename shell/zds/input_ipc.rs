@@ -262,6 +262,9 @@ impl InputProducerServer {
     pub unsafe fn dispatch_events(&mut self) {
         while let Some(event) = self.hub.pop_event() {
             let Some(generation) = self.zds_generation(event.source_id) else { continue; };
+            if event.event_type == crate::input::EV_KEY && event.code == 59 && event.value == 1 {
+                crate::diag("ZIN1 input server received F1 press\\n");
+            }
             match crate::input::producer::classify_input_event(event) {
                 Some(crate::input::producer::InputRouteAction::Key { source_id, code, pressed }) => {
                     let _ = ZDS.route_key_from_device(source_id, generation, code, pressed);

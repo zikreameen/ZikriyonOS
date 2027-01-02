@@ -299,6 +299,7 @@ static mut APP_COMPOSITOR_DIAG_EMITTED: bool = false;
 static mut APP_SCENE_PIXEL_DIAG_EMITTED: bool = false;
 static mut APP_BLIT_PIXEL_DIAG_EMITTED: bool = false;
 static mut F1_INPUT_DIAG_EMITTED: bool = false;
+static mut KEYBOARD_FIFO_DIAG_EMITTED: bool = false;
 static mut LAST_DRAWN_CURSOR_X: u32 = 0;
 static mut LAST_DRAWN_CURSOR_Y: u32 = 0;
 static mut CURSOR_DRAWN: bool = false;
@@ -3151,6 +3152,11 @@ pub fn gui_run() {
                     let etype = event.event_type;
                     let code = event.code;
                     let value = event.value;
+                    if etype == 1 && !KEYBOARD_FIFO_DIAG_EMITTED {
+                        KEYBOARD_FIFO_DIAG_EMITTED = true;
+                        crate::diag_code("ZDM WM keyboard FIFO first key code: ", code as isize);
+                        crate::diag_code("ZDM WM keyboard FIFO first key value: ", value as isize);
+                    }
                     if etype == 1 && code == 59 && !F1_INPUT_DIAG_EMITTED {
                         F1_INPUT_DIAG_EMITTED = true;
                         crate::diag_code("ZDM WM received F1 value: ", value as isize);

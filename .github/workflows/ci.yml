@@ -127,7 +127,7 @@ jobs:
             mtools qemu-system-x86 ovmf python3
       - name: Build static userland
         run: bash scripts/build-userland.sh
-      - name: Build kernel from this checkout's pinned source branch
+      - name: Build kernel from this checkout's pinned source commit
         run: bash scripts/build-kernel.sh
       - name: Build initramfs with checkout identity
         env:
