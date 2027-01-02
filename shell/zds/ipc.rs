@@ -286,6 +286,29 @@ impl ZdsIpcServer {
     }
 
     pub const fn active_clients(&self) -> usize { self.sessions.len() }
+
+    /// Copy the listener and active client descriptors into the WM's poll set.
+    /// This lets app IPC wake the compositor immediately instead of waiting for
+    /// the next 60 Hz input tick between every bounded protocol request.
+    pub fn append_poll_descriptors(&self, out: &mut [crate::sys::PollFd]) -> usize {
+        let mut count = 0usize;
+        if self.listener_fd >= 0 && count < out.len() {
+            out[count] = crate::sys::PollFd { fd: self.listener_fd as i32, events: 1, revents: 0 };
+            count += 1;
+        }
+        let mut index = 0usize;
+        while index < self.clients.len() && count < out.len() {
+            let client = self.clients[index];
+            if client.fd >= 0 {
+                let events = if client.tx_offset < client.tx_len { 4 } else { 1 };
+                out[count] = crate::sys::PollFd { fd: client.fd as i32, events, revents: 0 };
+                count += 1;
+            }
+            index += 1;
+        }
+        count
+    }
+
     pub const fn rejected_peers(&self) -> u32 { self.rejected_peers }
     pub const fn protocol_errors(&self) -> u32 { self.protocol_errors }
 
@@ -720,6 +743,20 @@ pub static mut SERVER: ZdsIpcServer = ZdsIpcServer::new();
 #[cfg(test)]
 mod transport_tests {
     use super::*;
+
+    #[test]
+    fn poll_descriptors_include_listener_and_client_readiness() {
+        let mut server = ZdsIpcServer::new();
+        server.listener_fd = 9;
+        server.clients[0] = ZdsIpcClient { fd: 11, ..ZdsIpcClient::EMPTY };
+        server.clients[1] = ZdsIpcClient { fd: 12, tx_len: 22, tx_offset: 0, ..ZdsIpcClient::EMPTY };
+        let mut descriptors = [crate::sys::PollFd { fd: -1, events: 0, revents: 0 }; 8];
+        let count = server.append_poll_descriptors(&mut descriptors);
+        assert_eq!(count, 3);
+        assert_eq!((descriptors[0].fd, descriptors[0].events), (9, 1));
+        assert_eq!((descriptors[1].fd, descriptors[1].events), (11, 1));
+        assert_eq!((descriptors[2].fd, descriptors[2].events), (12, 4));
+    }
 
     #[test]
     fn hello_response_uses_bounded_v1_response_frame() {
