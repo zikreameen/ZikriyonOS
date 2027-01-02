@@ -292,6 +292,7 @@ fn c_text() -> Rgb { theme().text }
 fn c_dim() -> Rgb { theme().muted }
 
 static mut DRAW_PENDING: bool = false;
+static mut APP_COMPOSITOR_DIAG_EMITTED: bool = false;
 static mut LAST_DRAWN_CURSOR_X: u32 = 0;
 static mut LAST_DRAWN_CURSOR_Y: u32 = 0;
 static mut CURSOR_DRAWN: bool = false;
@@ -2456,6 +2457,43 @@ unsafe fn draw_now() {
 
     if !BACK.is_null() {
         render_zdm_surfaces();
+        // One-shot live diagnostic for the ZDM app-surface acceptance test.
+        // It distinguishes missing ZDS->ZDM registration/pixels from a
+        // framebuffer compositing or scanout fault without dumping frame data.
+        if !APP_COMPOSITOR_DIAG_EMITTED {
+            let mut order = [0usize; crate::zdm::MAX_ZDM_SURFACES];
+            let count = crate::zdm::ZDM.compositor_order(&mut order);
+            let mut app_count = 0usize;
+            let mut order_index = 0usize;
+            while order_index < count {
+                let slot = order[order_index];
+                if slot >= crate::zdm::MAX_ZDM_APP_SURFACES + crate::zdm::MAX_ZDM_WM_SURFACES {
+                    crate::diag_code("ZDM compositor invalid slot: ", slot as isize);
+                } else if slot >= crate::zdm::MAX_ZDM_WM_SURFACES {
+                    app_count += 1;
+                    crate::diag_code("ZDM compositor app slot: ", slot as isize);
+                    if let Some(surface) = crate::zdm::ZDM.get(slot) {
+                        crate::diag_code("ZDM compositor app z-index: ", surface.z_index as isize);
+                        if !surface.buffer.is_null() {
+                            let sample = if slot == 8 { (10usize * 64 + 10) * 4 }
+                                else if slot == 9 { (5usize * 64 + 10) * 4 }
+                                else { (10usize * 64 + 10) * 4 };
+                            if sample + 3 < surface.buffer_len {
+                                crate::diag_code("ZDM app sample B: ", *surface.buffer.add(sample) as isize);
+                                crate::diag_code("ZDM app sample G: ", *surface.buffer.add(sample + 1) as isize);
+                                crate::diag_code("ZDM app sample R: ", *surface.buffer.add(sample + 2) as isize);
+                                crate::diag_code("ZDM app sample A: ", *surface.buffer.add(sample + 3) as isize);
+                            }
+                        }
+                    }
+                }
+                order_index += 1;
+            }
+            crate::diag_code("ZDM compositor app count: ", app_count as isize);
+            crate::diag_code("ZDM compositor framebuffer width: ", FB_W as isize);
+            crate::diag_code("ZDM compositor framebuffer height: ", FB_H as isize);
+            APP_COMPOSITOR_DIAG_EMITTED = app_count != 0;
+        }
         let queued_full = crate::zdm::ZDM.needs_full_redraw();
         let damage_count = crate::zdm::ZDM.damage_len();
         let fallback_full = queued_full || damage_count == 0;
