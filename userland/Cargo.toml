@@ -23,3 +23,11 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[[bin]]
+name = "zik-files"
+path = "src/bin/zik-files.rs"
+
+[[bin]]
+name = "zik-settings"
+path = "src/bin/zik-settings.rs"
