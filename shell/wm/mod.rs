@@ -14,8 +14,8 @@ static ZDS_PROBE_ARGV: [&[u8]; 1] = [b"zds-probe\0"];
 static ZDS_PROBE_ENVP: [&[u8]; 0] = [];
 static ZIK_INPUTD_ARGV: [&[u8]; 1] = [b"zik-inputd\0"];
 static ZIK_INPUTD_ENVP: [&[u8]; 0] = [];
-static ZIK_FILES_ARGV: [&[u8]; 1] = [b"zik-files\\0"];
-static ZIK_SETTINGS_ARGV: [&[u8]; 1] = [b"zik-settings\\0"];
+static ZIK_FILES_ARGV: [&[u8]; 1] = [b"zik-files\0"];
+static ZIK_SETTINGS_ARGV: [&[u8]; 1] = [b"zik-settings\0"];
 static ZIK_APP_ENVP: [&[u8]; 0] = [];
 const APP_ID_FILES: u16 = 0x0201;
 const APP_ID_SETTINGS: u16 = 0x0202;
@@ -1703,7 +1703,7 @@ unsafe fn launch_standalone_app(app_id: u16, path: &'static [u8], argv: &'static
     let mut index = 0usize;
     while index < crate::process::MAX_MANAGED_PROCESSES {
         if crate::PROCESS_MANAGER.registry().record_at(index).map(|record| record.app_id == app_id).unwrap_or(false) {
-            crate::diag("Zikriyon app is already running; existing process focused by ZDS.\\n");
+            crate::diag("Zikriyon app is already running; existing process focused by ZDS.\n");
             return;
         }
         index += 1;
@@ -1715,7 +1715,7 @@ unsafe fn launch_standalone_app(app_id: u16, path: &'static [u8], argv: &'static
             crate::diag(" (PID ");
             crate::diag_code("", pid as isize);
         }
-        Err(_) => crate::diag("Zikriyon standalone app launch failed; check process capacity and initramfs binaries.\\n"),
+        Err(_) => crate::diag("Zikriyon standalone app launch failed; check process capacity and initramfs binaries.\n"),
     }
 }
 
@@ -1727,7 +1727,7 @@ unsafe fn launch_choose() {
             FOCUS = 0;
         }
         1 => {
-            launch_standalone_app(APP_ID_FILES, b"/usr/bin/zik-files\\0", &ZIK_FILES_ARGV, "Zikriyon Files");
+            launch_standalone_app(APP_ID_FILES, b"/usr/bin/zik-files\0", &ZIK_FILES_ARGV, "Zikriyon Files");
         }
         2 => {
             ZK = true;
@@ -1735,7 +1735,7 @@ unsafe fn launch_choose() {
             ZK_N = 0;
         }
         3 => {
-            launch_standalone_app(APP_ID_SETTINGS, b"/usr/bin/zik-settings\\0", &ZIK_SETTINGS_ARGV, "Settings");
+            launch_standalone_app(APP_ID_SETTINGS, b"/usr/bin/zik-settings\0", &ZIK_SETTINGS_ARGV, "Settings");
         }
         4 => {
             STORE = true;
