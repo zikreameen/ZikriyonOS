@@ -401,7 +401,6 @@ pub extern "C" fn zds_probe_main() -> ! {
         if !key_seen || !pointer_seen {
             let key_status = if key_seen { b"1" } else { b"0" };
             let pointer_status = if pointer_seen { b"1" } else { b"0" };
-            let _ = write_all(fd, b"");
             let _ = write_all(
                 1,
                 b"ZDS probe input diagnostics: key=",
