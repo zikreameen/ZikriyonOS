@@ -1718,6 +1718,66 @@ unsafe fn launch_standalone_app(app_id: u16, path: &'static [u8], argv: &'static
     }
 }
 
+/// Dispatch authenticated keyboard input that belongs to the window manager.
+/// App-focused keys continue to their ZDS surface; launcher keys are consumed here.
+pub unsafe fn handle_zin1_key_event(code: u16, pressed: bool) -> bool {
+    if !pressed {
+        return false;
+    }
+    if code == 59 {
+        crate::diag("ZDM WM handled ZIN1 F1 press\n");
+        crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms());
+        LAUNCHER = true;
+        LAUNCH_SEL = 0;
+        draw_all();
+        return true;
+    }
+    if !LAUNCHER {
+        return false;
+    }
+    match code {
+        103 => {
+            let mut k = 0usize;
+            while k < LAUNCH_ITEMS.len() {
+                let candidate = if LAUNCH_SEL == 0 { LAUNCH_ITEMS.len() - 1 } else { LAUNCH_SEL - 1 };
+                LAUNCH_SEL = candidate;
+                if lq_match(candidate) { break; }
+                k += 1;
+            }
+        }
+        108 => {
+            let mut k = 0usize;
+            while k < LAUNCH_ITEMS.len() {
+                LAUNCH_SEL = (LAUNCH_SEL + 1) % LAUNCH_ITEMS.len();
+                if lq_match(LAUNCH_SEL) { break; }
+                k += 1;
+            }
+        }
+        28 => launch_choose(),
+        1 => {
+            if LQLEN > 0 { LQLEN = 0; } else { LAUNCHER = false; }
+        }
+        14 => {
+            if LQLEN > 0 { LQLEN -= 1; }
+        }
+        _ => {
+            if let Some(c) = key_char(code) {
+                if LQLEN < 20 && (c.is_ascii_alphanumeric() || c == b' ' || c == b'-') {
+                    LQ[LQLEN] = c;
+                    LQLEN += 1;
+                    let mut k = 0usize;
+                    while k < LAUNCH_ITEMS.len() {
+                        if lq_match(k) { LAUNCH_SEL = k; break; }
+                        k += 1;
+                    }
+                }
+            }
+        }
+    }
+    draw_all();
+    true
+}
+
 unsafe fn launch_choose() {
     match LAUNCH_SEL {
         0 => {
