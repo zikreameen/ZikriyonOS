@@ -2461,7 +2461,7 @@ unsafe fn draw_now() {
         // One-shot live diagnostic for the ZDM app-surface acceptance test.
         // It distinguishes missing ZDS->ZDM registration/pixels from a
         // framebuffer compositing or scanout fault without dumping frame data.
-        if !APP_COMPOSITOR_DIAG_EMITTED {
+        if !APP_COMPOSITOR_DIAG_EMITTED && crate::zdm::ZDM.allocated_app_slots() >= 4 {
             let mut order = [0usize; crate::zdm::MAX_ZDM_SURFACES];
             let count = crate::zdm::ZDM.compositor_order(&mut order);
             let mut app_count = 0usize;
