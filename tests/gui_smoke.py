@@ -193,9 +193,9 @@ def main() -> int:
     if probe_marker not in buf:
         print("gui_smoke: FAIL — ZDS app surface lifecycle probe did not exit successfully")
         print("GUI diagnostic tail:", buf[-5000:].decode("utf-8", "replace").replace("\\r", ""))
-        proc.kill()
-        return 1
-    print("PASS  ZDS app surface create/pixels/focus/events/destroy lifecycle")
+        failed += 1
+    else:
+        print("PASS  ZDS app surface create/pixels/focus/events/destroy lifecycle")
     shot1 = os.path.join(tmp, "s1.ppm")
     mcmd("screendump " + shot1, 1.0)
 
