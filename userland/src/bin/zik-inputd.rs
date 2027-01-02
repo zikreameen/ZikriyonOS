@@ -254,6 +254,7 @@ unsafe fn discover_devices(fds: &mut [isize; 3]) {
                     let bytes = &name[..count as usize];
                     // Kernel capability bitmaps are authoritative when present;
                     // device names provide a compatibility fallback.
+                    let _ = write_all(1, b"zik-inputd: sysfs event node found\n");
                     let capability_kind = classify_capabilities(index);
                     let kind = if capability_kind < 3 {
                         capability_kind
@@ -280,7 +281,12 @@ unsafe fn discover_devices(fds: &mut [isize; 3]) {
                         let mut device_path = [0u8; 32];
                         if append_event_path(&mut device_path, b"/dev/input/event", index, b"\0") {
                             let fd = openat(device_path.as_ptr(), O_RDONLY | O_NONBLOCK);
-                            if fd >= 0 { fds[slot] = fd; }
+                            if fd >= 0 {
+                                fds[slot] = fd;
+                                let _ = write_all(1, b"zik-inputd: evdev device opened\n");
+                            } else {
+                                let _ = write_all(1, b"zik-inputd: evdev device open failed\n");
+                            }
                         }
                     }
                 }
@@ -418,6 +424,7 @@ unsafe fn send_event(fd: isize, id: u8, kind: u8, generation: u32, bytes: &[u8; 
 #[no_mangle]
 pub extern "C" fn zik_inputd_main() -> ! {
     unsafe {
+        let _ = write_all(1, b"zik-inputd: daemon entered\n");
         let mut fds = [-1isize; 3];
         // PID-derived generations advance across supervised process restarts;
         // per-device reconnects increment this seed within the same process.
@@ -429,7 +436,8 @@ pub extern "C" fn zik_inputd_main() -> ! {
             discover_devices(&mut fds);
             if fds.iter().all(|fd| *fd < 0) {
                 if !discovery_reported {
-                    let _ = write_all(1, b"zik-inputd: no evdev input devices discovered yet\\n");
+                    let _ = write_all(1, b"zik-inputd: no evdev input devices discovered yet
+");
                     discovery_reported = true;
                 }
                 sleep_ms(1000);
