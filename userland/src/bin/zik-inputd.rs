@@ -294,15 +294,14 @@ unsafe fn open_wm_fifo(index: usize) -> isize {
 }
 
 unsafe fn report_evdev_sources(fds: &[isize; 3]) {
-    let _ = write(1, b"zik-inputd: evdev keyboard=");
-    let _ = write(1, if fds[0] >= 0 { b"1" } else { b"0" });
-    let _ = write(1, b" pointer=");
-    let _ = write(1, if fds[1] >= 0 { b"1" } else { b"0" });
-    let _ = write(1, b" touch=");
-    let _ = write(1, if fds[2] >= 0 { b"1" } else { b"0" });
-    let _ = write(1, b"\n");
+    let _ = write_all(1, b"zik-inputd: evdev keyboard=");
+    let _ = write_all(1, if fds[0] >= 0 { b"1" } else { b"0" });
+    let _ = write_all(1, b" pointer=");
+    let _ = write_all(1, if fds[1] >= 0 { b"1" } else { b"0" });
+    let _ = write_all(1, b" touch=");
+    let _ = write_all(1, if fds[2] >= 0 { b"1" } else { b"0" });
+    let _ = write_all(1, b"\n");
 }
-
 unsafe fn write_wm_event(fd: isize, record: &[u8; 24]) -> bool {
     let is_critical = u16::from_ne_bytes([record[16], record[17]]) == EV_KEY;
     let mut attempts = 0usize;
@@ -430,7 +429,7 @@ pub extern "C" fn zik_inputd_main() -> ! {
             discover_devices(&mut fds);
             if fds.iter().all(|fd| *fd < 0) {
                 if !discovery_reported {
-                    let _ = write(1, b"zik-inputd: no evdev input devices discovered yet\\n");
+                    let _ = write_all(1, b"zik-inputd: no evdev input devices discovered yet\\n");
                     discovery_reported = true;
                 }
                 sleep_ms(1000);
