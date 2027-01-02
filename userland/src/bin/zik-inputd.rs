@@ -436,8 +436,7 @@ pub extern "C" fn zik_inputd_main() -> ! {
             discover_devices(&mut fds);
             if fds.iter().all(|fd| *fd < 0) {
                 if !discovery_reported {
-                    let _ = write_all(1, b"zik-inputd: no evdev input devices discovered yet
-");
+                    let _ = write_all(1, b"zik-inputd: no evdev input devices discovered yet\n");
                     discovery_reported = true;
                 }
                 sleep_ms(1000);
