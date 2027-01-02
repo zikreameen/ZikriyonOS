@@ -245,6 +245,14 @@ def main() -> int:
             drain(0.2)
     print("%s  F1 opens the launcher (%d changed channel bytes)" % ("PASS" if ok2 else "FAIL", changed))
     if not ok2:
+        # Preserve input-path evidence in CI output to distinguish a visual
+        # failure from a key that never reached the window manager.
+        diagnostic_lines = [
+            line for line in buf.decode("utf-8", "replace").replace("\\r", "").splitlines()
+            if "F1" in line or "keyboard=" in line or "pointer=" in line
+            or "evdev" in line or "inputd" in line
+        ]
+        print("GUI input diagnostics:", diagnostic_lines[-30:])
         failed += 1
 
     # close the launcher, move focus off the terminal, quit the desktop
