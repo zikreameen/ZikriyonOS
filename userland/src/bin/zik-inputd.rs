@@ -503,9 +503,24 @@ pub extern "C" fn zik_inputd_main() -> ! {
                     if used[slot] == 24 {
                         if slot < 3 {
                             if wm_fds[slot] < 0 { wm_fds[slot] = open_wm_fifo(slot); }
-                            if wm_fds[slot] >= 0 && !write_wm_event(wm_fds[slot], &records[slot]) {
-                                close(wm_fds[slot]);
-                                wm_fds[slot] = -1;
+                            let is_f1_press = slot == 0
+                                && u16::from_ne_bytes([records[slot][16], records[slot][17]]) == EV_KEY
+                                && u16::from_ne_bytes([records[slot][18], records[slot][19]]) == 59
+                                && i32::from_ne_bytes(records[slot][20..24].try_into().unwrap()) == 1;
+                            if is_f1_press {
+                                let _ = write_all(1, b"zik-inputd: forwarding F1 to WM FIFO\\n");
+                            }
+                            if wm_fds[slot] >= 0 {
+                                let written = write_wm_event(wm_fds[slot], &records[slot]);
+                                if is_f1_press {
+                                    let _ = write_all(1, if written { b"zik-inputd: WM FIFO accepted F1\\n" } else { b"zik-inputd: WM FIFO rejected F1\\n" });
+                                }
+                                if !written {
+                                    close(wm_fds[slot]);
+                                    wm_fds[slot] = -1;
+                                }
+                            } else if is_f1_press {
+                                let _ = write_all(1, b"zik-inputd: WM keyboard FIFO unavailable\\n");
                             }
                         }
                         if !send_event(socket, SOURCE_IDS[slot], SOURCE_KINDS[slot], generations[slot], &records[slot]) {
