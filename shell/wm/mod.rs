@@ -293,6 +293,7 @@ fn c_dim() -> Rgb { theme().muted }
 
 static mut DRAW_PENDING: bool = false;
 static mut APP_COMPOSITOR_DIAG_EMITTED: bool = false;
+static mut F1_INPUT_DIAG_EMITTED: bool = false;
 static mut LAST_DRAWN_CURSOR_X: u32 = 0;
 static mut LAST_DRAWN_CURSOR_Y: u32 = 0;
 static mut CURSOR_DRAWN: bool = false;
@@ -3083,6 +3084,10 @@ pub fn gui_run() {
                     let etype = event.event_type;
                     let code = event.code;
                     let value = event.value;
+                    if etype == 1 && code == 59 && !F1_INPUT_DIAG_EMITTED {
+                        F1_INPUT_DIAG_EMITTED = true;
+                        crate::diag_code("ZDM WM received F1 value: ", value as isize);
+                    }
                     let overlay_focused = ZK || STORE || OV || INST || CAL || NOTIF
                         || QS || ABOUT || POWER || KEYS || VIEW || CTX || LAUNCHER;
                     let system_shortcut = code == 59 || code == 61 || code == 64
@@ -3334,6 +3339,7 @@ pub fn gui_run() {
                         continue;
                     }
                     if code == 59 {
+                        crate::diag_code("ZDM WM handled F1 launcher state: ", LAUNCHER as isize);
                         // F1: toggle the launcher
                         crate::zdm::audio::trigger(crate::zdm::audio::AudioCue::PopupOpen, mono_ms());
                         LAUNCHER = true;
