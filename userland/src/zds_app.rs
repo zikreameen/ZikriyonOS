@@ -258,6 +258,7 @@ pub fn run(kind:AppKind)->! {
         let handle=get32(&frame,22); if handle==0 { exit(15); } id+=1;
         let mut entries=[0u8;512];
         let mut entry_kinds=[0u8;6];
+        let mut entry_len=0usize;
         let mut entry_count=0usize;
         let mut directory_ok=true;
         let mut current_path=[0u8;192];
@@ -287,9 +288,9 @@ pub fn run(kind:AppKind)->! {
                 let count=get16(&frame,22) as usize;
                 if n==24+count*24 {
                     for i in 0..count {
-                        let at=24+i*24; let kind=frame[at]; let code=get16(&frame,at+2);
+                        let at=24+i*24; let event_kind=frame[at]; let code=get16(&frame,at+2);
                         let value=get32(&frame,at+4) as i32;
-                        if kind==7 && value==1 && matches!(kind,AppKind::Files) {
+                        if event_kind==7 && value==1 && matches!(kind,AppKind::Files) {
                             let mut changed=false;
                             match code {
                                 1 => { destroy(fd,handle,&mut id,&mut frame); exit(0); }
@@ -298,9 +299,9 @@ pub fn run(kind:AppKind)->! {
                                 14 => {
                                     if preview_len>0 { preview_len=0; preview_name_len=0; changed=true; }
                                     else if current_len>1 {
-                                        while current_len>1 && current_path[current_len-1]!=b'/' { current_len-=1; }
-                                        if current_len>1 { current_len-=1; }
-                                        while current_len>1 && current_path[current_len-1]!=b'/' { current_len-=1; }
+                                        let mut slash=current_len;
+                                        while slash>1 && current_path[slash-1]!=b'/' { slash-=1; }
+                                        current_len=if slash>1 { slash-1 } else { 1 };
                                         current_path[current_len]=0; selected=0;
                                         let loaded=load_directory(&current_path[..=current_len],&mut entries,&mut entry_kinds);
                                         entry_len=loaded.0; entry_count=loaded.1; directory_ok=loaded.2; changed=true;
@@ -340,10 +341,10 @@ pub fn run(kind:AppKind)->! {
                                 paint(&mut pixels,false,&entries[..entry_len],&entry_kinds,selected,label,directory_ok,&preview[..preview_len],core::str::from_utf8(&preview_name[..preview_name_len]).unwrap_or(""));
                                 if !submit_pixels(fd,handle,&mut id,&pixels,&mut frame) { destroy(fd,handle,&mut id,&mut frame); exit(20); }
                             }
-                        } else if kind==7 && code==1 && value==1 {
+                        } else if event_kind==7 && code==1 && value==1 {
                             destroy(fd,handle,&mut id,&mut frame); exit(0);
                         }
-                        if kind==9 && code==272 && value==1 {
+                        if event_kind==9 && code==272 && value==1 {
                             let ex=get32(&frame,at+8) as i32; let ey=get32(&frame,at+12) as i32;
                             if ex>=830 && ex<860 && ey>=250 && ey<272 {
                                 destroy(fd,handle,&mut id,&mut frame); exit(0);
