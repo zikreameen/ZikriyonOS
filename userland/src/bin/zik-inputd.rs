@@ -300,7 +300,7 @@ unsafe fn report_evdev_sources(fds: &[isize; 3]) {
     let _ = write(1, if fds[1] >= 0 { b"1" } else { b"0" });
     let _ = write(1, b" touch=");
     let _ = write(1, if fds[2] >= 0 { b"1" } else { b"0" });
-    let _ = write(1, b"\\n");
+    let _ = write(1, b"\n");
 }
 
 unsafe fn write_wm_event(fd: isize, record: &[u8; 24]) -> bool {
