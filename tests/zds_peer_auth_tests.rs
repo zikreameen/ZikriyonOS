@@ -11,6 +11,9 @@ mod zds {
 }
 mod sys {
     use core::ffi::{c_int, c_void};
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[repr(C)]
+    pub struct PollFd { pub fd: i32, pub events: i16, pub revents: i16 }
     extern "C" {
         #[link_name = "read"]
         fn host_read(fd: c_int, buffer: *mut c_void, count: usize) -> isize;
