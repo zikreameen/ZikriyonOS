@@ -3081,6 +3081,8 @@ pub fn gui_run() {
                 PollFd { fd: KFD as i32, events: 1, revents: 0 },
                 PollFd { fd: MFD as i32, events: 1, revents: 0 },
                 PollFd { fd: TFD as i32, events: 1, revents: 0 },
+                PollFd { fd: -1, events: 0, revents: 0 };
+                crate::zds::ipc::MAX_ZDS_IPC_CLIENTS + 1
             ];
             let nfd = if TFD >= 0 { 3 } else if MFD >= 0 { 2 } else { 1 };
             if KFD < 0 && MFD < 0 && TFD < 0 {
@@ -3090,7 +3092,20 @@ pub fn gui_run() {
                 pf[0] = PollFd { fd: MFD as i32, events: 1, revents: 0 };
                 pf[1].fd = -1;
             }
-            let pr = poll(pf.as_mut_ptr(), nfd, 16); // 60 fps tick
+            // ZDS app sockets join the same poll set as physical input. App
+            // requests now wake the WM immediately instead of paying one 16 ms
+            // frame delay per pixel chunk during initial surface rendering.
+            let mut zds_pfds = [PollFd { fd: -1, events: 0, revents: 0 };
+                crate::zds::ipc::MAX_ZDS_IPC_CLIENTS + 1];
+            let zds_count = crate::zds::ipc::SERVER.append_poll_descriptors(&mut zds_pfds);
+            let mut poll_count = nfd;
+            let mut zds_index = 0usize;
+            while zds_index < zds_count {
+                pf[poll_count] = zds_pfds[zds_index];
+                poll_count += 1;
+                zds_index += 1;
+            }
+            let pr = poll(pf.as_mut_ptr(), poll_count, 16); // 60 fps input fallback
             // console (serial) input: 'q' or Ctrl+C exits the desktop (back to the shell)
             {
                 let mut k2 = 0usize;
