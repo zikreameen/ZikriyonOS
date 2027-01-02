@@ -134,14 +134,18 @@ fn text(buf:&mut [u8],mut x:usize,y:usize,s:&str,scale:usize,c:[u8;4]) {
         if x>=W { break; }
     }
 }
-fn paint(buf:&mut [u8],settings:bool,entries:&[u8]) {
+fn paint(
+    buf:&mut [u8], settings:bool, entries:&[u8], kinds:&[u8;6], selected:usize,
+    path:&str, directory_ok:bool, preview:&[u8], preview_name:&str
+) {
     rect(buf,0,0,W,H,[245,249,253,255]);
     rect(buf,0,0,W,38,[226,238,250,255]);
     rect(buf,0,0,5,H,if settings {[150,82,210,255]} else {[42,105,220,255]});
     text(buf,18,13,if settings {"SETTINGS"} else {"ZIKRIYON FILES"},2,[24,43,70,255]);
     rect(buf,430,10,28,20,[252,230,230,255]);
     text(buf,438,16,"X",1,[160,35,35,255]);
-    text(buf,20,58,if settings {"SYSTEM PREFERENCES"} else {"HOME"},1,[52,76,108,255]);
+    text(buf,20,58,if settings {"SYSTEM PREFERENCES"} else {"LOCATION"},1,[52,76,108,255]);
+    if !settings { text(buf,112,58,path,1,[35,66,112,255]); }
     rect(buf,18,76,444,1,[205,218,232,255]);
     if settings {
         let labels=["DISPLAY","PAPER GLASS THEME","RESOLUTION","INPUT","KEYBOARD AND POINTER","ABOUT","ZIKRIYONOS 32"];
@@ -151,35 +155,52 @@ fn paint(buf:&mut [u8],settings:bool,entries:&[u8]) {
             text(buf,34,y+9,label,1,[45,64,88,255]);
             if i==1 { rect(buf,414,y+7,28,12,[54,116,224,255]); }
         }
-    } else {
-        rect(buf,22,94,436,25,[232,241,250,255]);
-        text(buf,34,103,"NAME",1,[60,85,115,255]);
-        text(buf,300,103,"TYPE",1,[60,85,115,255]);
-        let mut row=0usize; let mut at=0usize;
-        while at<entries.len() && row<6 {
-            let mut end=at; while end<entries.len() && entries[end]!=0 { end+=1; }
-            if end>at {
-                let y=126+row*28;
-                rect(buf,22,y,436,24,[255,255,255,255]);
-                if let Ok(name)=core::str::from_utf8(&entries[at..end]) { text(buf,34,y+9,name,1,[45,64,88,255]); }
-                text(buf,300,y+9,"ITEM",1,[110,128,150,255]);
-                row+=1;
+    } else if !preview.is_empty() {
+        rect(buf,22,88,436,24,[232,241,250,255]);
+        text(buf,32,97,preview_name,1,[45,64,88,255]);
+        let mut at=0usize; let mut row=0usize;
+        while at<preview.len() && row<10 {
+            let mut end=at; while end<preview.len() && preview[end]!=b'\n' { end+=1; }
+            let line=&preview[at..end];
+            if let Ok(s)=core::str::from_utf8(line) {
+                rect(buf,22,116+row*16,436,15,[255,255,255,255]);
+                text(buf,30,120+row*16,s,1,[45,64,88,255]);
             }
-            at=end+1;
+            at=end+1; row+=1;
         }
-        if row==0 { text(buf,34,140,"THIS FOLDER IS EMPTY",1,[110,128,150,255]); }
+    } else {
+        rect(buf,22,88,436,24,[232,241,250,255]);
+        text(buf,32,97,"NAME",1,[60,85,115,255]);
+        text(buf,365,97,"TYPE",1,[60,85,115,255]);
+        if !directory_ok {
+            text(buf,34,132,"FOLDER COULD NOT BE READ",1,[180,55,55,255]);
+        } else if entries.is_empty() {
+            text(buf,34,132,"THIS FOLDER IS EMPTY",1,[110,128,150,255]);
+        } else {
+            let mut at=0usize; let mut row=0usize;
+            while at<entries.len() && row<6 {
+                let mut end=at; while end<entries.len() && entries[end]!=0 { end+=1; }
+                if end>at {
+                    let y=116+row*27;
+                    rect(buf,22,y,436,24,if row==selected {[218,233,252,255]} else {[255,255,255,255]});
+                    if let Ok(name)=core::str::from_utf8(&entries[at..end]) { text(buf,32,y+9,name,1,[45,64,88,255]); }
+                    text(buf,365,y+9,if kinds[row]==4 {"FOLDER"} else {"FILE"},1,[110,128,150,255]);
+                    row+=1;
+                }
+                at=end+1;
+            }
+        }
     }
     rect(buf,18,286,444,1,[205,218,232,255]);
-    text(buf,20,300,"ESC TO CLOSE",1,[90,110,135,255]);
+    text(buf,20,300,if settings {"ESC TO CLOSE"} else {"UP DOWN SELECT  ENTER OPEN  BACKSPACE UP"},1,[90,110,135,255]);
 }
-unsafe fn load_home(out:&mut [u8])->usize {
-    let path=b"/home\0";
-    let fd=syscall4(SYS_OPENAT,AT_FDCWD as usize,path.as_ptr() as usize,0,0);
-    if fd<0 { return 0; }
-    let mut raw=[0u8;2048];
+unsafe fn load_directory(path:&[u8],out:&mut [u8],kinds:&mut [u8;6])->(usize,usize,bool) {
+    let fd=syscall4(SYS_OPENAT,AT_FDCWD as usize,path.as_ptr() as usize,0o200000,0);
+    if fd<0 { return (0,0,false); }
+    let mut raw=[0u8;4096];
     let n=syscall3(SYS_GETDENTS64,fd as usize,raw.as_mut_ptr() as usize,raw.len());
     let _=syscall3(SYS_CLOSE,fd as usize,0,0);
-    if n<=0 { return 0; }
+    if n<0 { return (0,0,false); }
     let mut off=0usize; let mut used=0usize; let mut count=0usize;
     while off+19<n as usize && count<6 {
         let reclen=u16::from_le_bytes([raw[off+16],raw[off+17]]) as usize;
@@ -187,11 +208,30 @@ unsafe fn load_home(out:&mut [u8])->usize {
         let mut end=off+19; while end<off+reclen && raw[end]!=0 { end+=1; }
         let name=&raw[off+19..end];
         if name!=b"." && name!=b".." && !name.is_empty() && used+name.len()+1<out.len() {
-            out[used..used+name.len()].copy_from_slice(name); used+=name.len(); out[used]=0; used+=1; count+=1;
+            out[used..used+name.len()].copy_from_slice(name); used+=name.len(); out[used]=0; used+=1;
+            kinds[count]=raw[off+18]; count+=1;
         }
         off+=reclen;
     }
-    used
+    (used,count,true)
+}
+unsafe fn read_preview(path:&[u8],out:&mut [u8])->usize {
+    let fd=syscall4(SYS_OPENAT,AT_FDCWD as usize,path.as_ptr() as usize,0,0);
+    if fd<0 { return 0; }
+    let n=syscall3(SYS_READ,fd as usize,out.as_mut_ptr() as usize,out.len());
+    let _=syscall3(SYS_CLOSE,fd as usize,0,0);
+    if n>0 { n as usize } else { 0 }
+}
+unsafe fn submit_pixels(fd:isize,handle:u32,id:&mut u32,pixels:&[u8],frame:&mut [u8;MAX_FRAME])->bool {
+    let mut offset=0usize;
+    while offset<pixels.len() {
+        let chunk=(pixels.len()-offset).min(MAX_CHUNK);
+        let mut payload=[0u8;8+MAX_CHUNK]; put32(&mut payload,0,handle); put32(&mut payload,4,offset as u32);
+        payload[8..8+chunk].copy_from_slice(&pixels[offset..offset+chunk]);
+        if !send(fd,SURFACE_PIXELS,*id,&payload[..8+chunk]) || !ok(fd,*id,frame) { return false; }
+        offset+=chunk; *id+=1;
+    }
+    true
 }
 unsafe fn destroy(fd:isize,handle:u32,id:&mut u32,frame:&mut [u8;MAX_FRAME]) {
     let mut p=[0u8;4]; put32(&mut p,0,handle);
@@ -217,17 +257,26 @@ pub fn run(kind:AppKind)->! {
         if n!=26 || get16(&frame,6)!=0x8000 || get32(&frame,12)!=id || get16(&frame,HEADER)!=0 { exit(14); }
         let handle=get32(&frame,22); if handle==0 { exit(15); } id+=1;
         let mut entries=[0u8;512];
-        let entry_len=if matches!(kind,AppKind::Files) { load_home(&mut entries) } else { 0 };
-        let mut pixels=[0u8;W*H*4];
-        paint(&mut pixels,matches!(kind,AppKind::Settings),&entries[..entry_len]);
-        let mut offset=0usize;
-        while offset<pixels.len() {
-            let chunk=(pixels.len()-offset).min(MAX_CHUNK);
-            let mut payload=[0u8;8+MAX_CHUNK]; put32(&mut payload,0,handle); put32(&mut payload,4,offset as u32);
-            payload[8..8+chunk].copy_from_slice(&pixels[offset..offset+chunk]);
-            if !send(fd,SURFACE_PIXELS,id,&payload[..8+chunk]) || !ok(fd,id,&mut frame) { destroy(fd,handle,&mut id,&mut frame); exit(16); }
-            offset+=chunk; id+=1;
+        let mut entry_kinds=[0u8;6];
+        let mut entry_count=0usize;
+        let mut directory_ok=true;
+        let mut current_path=[0u8;192];
+        let mut current_len=0usize;
+        let mut preview=[0u8;2048];
+        let mut preview_len=0usize;
+        let mut preview_name=[0u8;128];
+        let mut preview_name_len=0usize;
+        let mut selected=0usize;
+        if matches!(kind,AppKind::Files) {
+            current_path[..5].copy_from_slice(b"/home");
+            current_len=5; current_path[current_len]=0;
+            let loaded=load_directory(&current_path[..=current_len],&mut entries,&mut entry_kinds);
+            entry_len=loaded.0; entry_count=loaded.1; directory_ok=loaded.2;
         }
+        let mut pixels=[0u8;W*H*4];
+        let path_label=core::str::from_utf8(&current_path[..current_len]).unwrap_or("/home");
+        paint(&mut pixels,matches!(kind,AppKind::Settings),&entries[..entry_len],&entry_kinds,selected,path_label,directory_ok,&preview[..preview_len],core::str::from_utf8(&preview_name[..preview_name_len]).unwrap_or(""));
+        if !submit_pixels(fd,handle,&mut id,&pixels,&mut frame) { destroy(fd,handle,&mut id,&mut frame); exit(16); }
         let mut p=[0u8;4]; put32(&mut p,0,handle);
         if !send(fd,FOCUS_REQUEST,id,&p) || !ok(fd,id,&mut frame) { destroy(fd,handle,&mut id,&mut frame); exit(17); } id+=1;
         loop {
@@ -240,7 +289,58 @@ pub fn run(kind:AppKind)->! {
                     for i in 0..count {
                         let at=24+i*24; let kind=frame[at]; let code=get16(&frame,at+2);
                         let value=get32(&frame,at+4) as i32;
-                        if kind==7 && code==1 && value==1 {
+                        if kind==7 && value==1 && matches!(kind,AppKind::Files) {
+                            let mut changed=false;
+                            match code {
+                                1 => { destroy(fd,handle,&mut id,&mut frame); exit(0); }
+                                103 => { if entry_count>0 { selected=selected.saturating_sub(1); changed=true; } }
+                                108 => { if entry_count>0 { selected=(selected+1).min(entry_count-1); changed=true; } }
+                                14 => {
+                                    if preview_len>0 { preview_len=0; preview_name_len=0; changed=true; }
+                                    else if current_len>1 {
+                                        while current_len>1 && current_path[current_len-1]!=b'/' { current_len-=1; }
+                                        if current_len>1 { current_len-=1; }
+                                        while current_len>1 && current_path[current_len-1]!=b'/' { current_len-=1; }
+                                        current_path[current_len]=0; selected=0;
+                                        let loaded=load_directory(&current_path[..=current_len],&mut entries,&mut entry_kinds);
+                                        entry_len=loaded.0; entry_count=loaded.1; directory_ok=loaded.2; changed=true;
+                                    }
+                                }
+                                28 => {
+                                    if preview_len>0 { preview_len=0; preview_name_len=0; changed=true; }
+                                    else if selected<entry_count {
+                                        let mut at=0usize; let mut row=0usize;
+                                        while row<selected && at<entry_len { while at<entry_len && entries[at]!=0 { at+=1; } at+=1; row+=1; }
+                                        let mut end=at; while end<entry_len && entries[end]!=0 { end+=1; }
+                                        if end>at {
+                                            let name=&entries[at..end];
+                                            if entry_kinds[selected]==4 && current_len+name.len()+2<current_path.len() {
+                                                if current_len>1 { current_path[current_len]=b'/'; current_len+=1; }
+                                                current_path[current_len..current_len+name.len()].copy_from_slice(name);
+                                                current_len+=name.len(); current_path[current_len]=0; selected=0;
+                                                let loaded=load_directory(&current_path[..=current_len],&mut entries,&mut entry_kinds);
+                                                entry_len=loaded.0; entry_count=loaded.1; directory_ok=loaded.2; changed=true;
+                                            } else if entry_kinds[selected]!=4 {
+                                                let mut full=[0u8;320]; full[..current_len].copy_from_slice(&current_path[..current_len]);
+                                                let mut plen=current_len;
+                                                if plen>1 { full[plen]=b'/'; plen+=1; }
+                                                full[plen..plen+name.len()].copy_from_slice(name); plen+=name.len(); full[plen]=0;
+                                                preview_len=read_preview(&full[..=plen],&mut preview);
+                                                preview_name_len=name.len().min(preview_name.len());
+                                                preview_name[..preview_name_len].copy_from_slice(&name[..preview_name_len]);
+                                                changed=true;
+                                            }
+                                        }
+                                    }
+                                }
+                                _=>{}
+                            }
+                            if changed {
+                                let label=core::str::from_utf8(&current_path[..current_len]).unwrap_or("/home");
+                                paint(&mut pixels,false,&entries[..entry_len],&entry_kinds,selected,label,directory_ok,&preview[..preview_len],core::str::from_utf8(&preview_name[..preview_name_len]).unwrap_or(""));
+                                if !submit_pixels(fd,handle,&mut id,&pixels,&mut frame) { destroy(fd,handle,&mut id,&mut frame); exit(20); }
+                            }
+                        } else if kind==7 && code==1 && value==1 {
                             destroy(fd,handle,&mut id,&mut frame); exit(0);
                         }
                         if kind==9 && code==272 && value==1 {
